@@ -216,6 +216,11 @@ line of its own under it).
   each frame takes. The settings screen's graphics preset caps that level
   either way (Low, Medium, High; Auto leaves the pin and the card's own
   limits). See **RAM and GPU**.
+- `cargo run --release -- --surfaces <classic|procedural|unfiltered>` forces how
+  the ground and the hangar's surfaces are drawn (normally `classic` on Modest
+  cards and the graphics preset Low, else `procedural`; `unfiltered` is the
+  shimmer measurement's control). `playtest/settings-4k.txt` is the 4K window
+  for surface walks (`--settings`). See **RAM and GPU**.
 - `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
   (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
   it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.
@@ -228,7 +233,8 @@ line of its own under it).
   most 60): 30 on a weak card spends its GPU on quality at 30 FPS.
 - `cargo run --profile playtest -- --trace-frames <FILE>` writes one CSV row per
   in-game frame (time, camera height, scans admitted, evicted and landed on the
-  GPU, GPU time, VRAM use, shadow level) for hunting hitches; TraceLab reads it. See **RAM and GPU**.
+  GPU, GPU time, VRAM use, shadow level, the opaque pass's GPU time) for hunting
+  hitches; TraceLab reads it. See **RAM and GPU**.
 - `cargo run --profile playtest -- --dump-colliders <FILE>` enters the Zone on
   its own, sweeps a stream anchor over the whole map, writes every posed
   collider pillar to a CSV and quits, leaving the save alone. See **Collision**.
@@ -382,7 +388,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
-| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, the start-up GPU check and `--allow-slow-gpu`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/{streaming,vram,tier}.rs` (on `gt_stream`), `launch.rs`, `render/{mod,rigs,governor}.rs` (on `gt_gpu`), `frame_trace.rs` |
+| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, `SurfaceDetail` and `--surfaces`, the GPU governor and `--target-fps`, the start-up GPU check and `--allow-slow-gpu`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/{streaming,vram,tier}.rs` (on `gt_stream`), `launch.rs`, `render/{mod,rigs,governor,surfaces}.rs` (on `gt_gpu`), `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
 | Saves (slots, format, the remains, claimed, wreck and damage lines, mark and stroke lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
@@ -579,6 +585,9 @@ src/
 ├── audio/           # synthesized ambience, effects, positional creature cues
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
 ├── render/          # renderer tuning (CPU light clustering, unseen rigs' animation)
+├── surface/         # procedural surfaces: the wet model's ramps (water.rs: `Ramp`, `level`) and,
+│                    #   in assets/shaders/surface/wet.wesl, its hollows; as an ignored test only, the
+│                    #   bake of the surface maps (bake/; tools/encode_surface_maps.py)
 ├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
 │                    #   spots, Chapter 4's hazards and the crater seal, the saved
 │                    #   victim remains (remains.rs); the artifacts the

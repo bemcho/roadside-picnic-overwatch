@@ -1045,44 +1045,57 @@ flowchart TD
     LT --> FG["distance fog times the low-ground mask"]
 ```
 
-The fragment (`terrain.wesl:524-673`):
+The fragment (`terrain.wesl:615-825`):
 
-1. **Slope.** A facet normal from screen derivatives (`:536-539`) decides
-   `steep` (`:540`); the projection normal blends toward the facet by `steep`
-   but keeps the smooth heading (`:541-545`). Lighting keeps the smooth normal:
-   "lit by the facets, the ground would show its triangles" (`:534-535`).
-2. **Rock** (`rock_layer`, `:549-551`) only where steep, gated on the smooth
+1. **Slope.** A facet normal from screen derivatives (`:626-628`) decides
+   `steep` (`:630`); the projection normal blends toward the facet by `steep`
+   but keeps the smooth heading (`:631-635`). Lighting keeps the smooth normal:
+   "lit by the facets, the ground would show its triangles" (`:624-625`).
+2. **Rock** (`rock_layer`, `:639-641`) only where steep, gated on the smooth
    slope: "a facet's own slope would be sharper but flips triangle by triangle
-   on rough hillsides, a checkerboard of rock" (`:84-86`). Triplanar so quarry
-   walls do not stretch (`:494`).
-3. **Grass and earth** (`:553-584`) with patch-noise warp, two rotations, a
+   on rough hillsides, a checkerboard of rock" (`:96-97`). Triplanar so quarry
+   walls do not stretch (`:472`).
+3. **Grass and earth** (`:642-673`) with patch-noise warp, two rotations, a
    parallax slide and a moss-to-stone mix by exposure.
-4. **Roads** (`:587-614`): the world mask at the fragment's xz; old asphalt is
+4. **Roads** (`:677-704`): the world mask at the fragment's xz; old asphalt is
    a stochastic grain, crack decals and a 12-step relief march. In the Zone
-   `old_road_wear` (`terrain.wesl:269`) rises from 0 at 20 m inside the
-   Perimeter to 1 at 35 m, and `old_road` (`:414`) paints the retired road
-   kit there: `old_road_legs` (`:311`) picks the texel's leg or a route
+   `old_road_wear` (`terrain.wesl:243`) rises from 0 at 20 m inside the
+   Perimeter to 1 at 35 m, and `old_road` (`:388`) paints the retired road
+   kit there: `old_road_legs` (`:285`) picks the texel's leg or a route
    neighbour by the side of the bend's bisector a point lies on
-   (`past_bend`, `:306`) and blends their frames within `OLD_ROAD_BEND` of it,
-   `strip_uv` (`:362`) maps across and along the road into the strip (with
-   explicit gradients, so the modulo seam keeps its mip), `kit_hit` (`:400`)
+   (`past_bend`, `:280`) and blends their frames within `OLD_ROAD_BEND` of it,
+   `strip_uv` (`:336`) maps across and along the road into the strip (with
+   explicit gradients, so the modulo seam keeps its mip), `kit_hit` (`:374`)
    takes one parallax step near the camera, and two-octave noise under the
    wear lets the kit in, low spots first. Its gaps show the bare ground;
    today's grain modulates it only under 16 mm per pixel. One parallax step
    instead of a march: it looked the same in the playtest for one fetch.
-5. **Climate** (`:615-621`): wetness darkening, alpine tint from 32 to 100 m,
+5. **Climate** (`:705-710`): wetness darkening, alpine tint from 32 to 100 m,
    snow above `112 + noise x 29 + (1 - n.y) x 72`.
-6. **Surface** (`:624-650`): roughness, AO and normals mixed the same way;
+6. **Surface** (`:751-792`): roughness, AO and normals mixed the same way;
    roads flatten the ground normal.
-7. **Fog** (`:652-671`): Bevy's `apply_fog` mixed in by
+7. **Rain** (`wet_ground`, `:794-802`; the procedural detail only, classic
+   returns the ground as it is): over all the dressing above, it returns at
+   once when neither the wet lane nor the puddle lane of `surface_weather` is
+   above 0 (puddles drain over four hours, the ground dries in three), or under
+   the hangar's shell (`outside_hall`) or where `WetCover.taken` is 1 (snow,
+   mud, the marsh, a heat patch, bolt glass). Otherwise `wet_surface` darkens
+   and glosses by the porosity (soil 0.85, tar 0.4, rock 0.5), puddles stand on
+   level ground in the hollows of `hollow_at` (never on a road, gravel or tar,
+   or a bank) and ripple while it rains, the ripple's gradient tilting the
+   normal. The forward pass reads the clock for the ripples from `globals`; the
+   deferred prepass does not bind it there, so `wet_time` is 0 under
+   `PREPASS_PIPELINE`.
+8. **Fog** (`:809-821`): Bevy's `apply_fog` mixed in by
    `low_ground = 1 - smoothstep(fog_top - 0.7 x height, fog_top, p.y)`.
-   `fog_top`/`fog_height` come from `follow_terrain_fog` (`ground_fog.rs:138-153`),
-   written only on a change of 0.25 or more (`terrain_material.rs:148-152`).
+   `fog_top`/`fog_height` come from `follow_terrain_fog`
+   (`ground_fog.rs:238-254`), written only on a change of 0.25 or more
+   (`terrain_material.rs:177-194`).
 
 **Why a masked distance fog.** It rolls the low ground into a cloud shelf while
 the ridges stay crisp; re-enabling the material's own fog bypasses the mask and
 washes the ridges out. `map_mean` reads each map's 1x1 mip, so "no per-map
-constant has to be kept in step with the bake" (`:187-189`).
+constant has to be kept in step with the bake" (`layers.wesl:31-33`).
 
 ### 5.9 The pit roads and the cut scans
 

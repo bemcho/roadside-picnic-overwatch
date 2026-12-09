@@ -581,7 +581,18 @@ the stalker stands still.
   are clear (60%) or humid; the first day is always humid. Temperature follows the sun (coldest at 05:00); relative humidity
   comes from the day's dew point (Magnus), so it peaks late at night and at dawn,
   or stays high on humid and rainy days. The HUD shows time, temperature,
-  humidity and sky.
+  humidity and sky. *Ground water* (`Weather::ground_water`, `GroundWater`):
+  what the surfaces draw of the rain. A rain day starts at midnight; `wet`
+  rises over its first 0.5 h and, once the rain stops, is `ground_wetness`
+  (which is unchanged: the Zone's tells read it); `puddles` fill over 2 h of
+  rain and drain over 4 h after it (the ramps are `surface::water`, plain
+  Rust: `Ramp { rise_h, drain_h }` and `level`); `raining` is 1 while the sky
+  is rain (rain days are on or off for now). A rain day that follows another
+  starts wet and full. `world/surface_sync.rs` writes them as `surface_weather`
+  (wet, puddles, raining) on the terrain material in `InGame`, paused too, only
+  in `Procedural`/`Unfiltered`, when a lane moved by more than 1/512 or should
+  be exactly dry (0) or full (1) and is not; the hangar shell's uniform stays
+  unwritten until its surfaces read it.
 - **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/{field,render}.rs`,
   `assets/shaders/ground_fog.wesl`): a custom render pass (after the main pass)
   raymarches a thin layer that follows the terrain or open water. Its top sits
@@ -4764,23 +4775,68 @@ the stalker stands still.
   `gt_playtest` writes the file; native only): `--trace-frames <FILE>`
   writes one CSV row per in-game frame, flushed at once so a killed run keeps
   it, with no header:
-  `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed,gpu_ms,vram_mb,shadows`.
-  `elapsed_s` is `Time<Real>`. The last three list scan paths (`;`-joined) from
+  `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed,gpu_ms,vram_mb,shadows,opaque_ms`.
+  `elapsed_s` is `Time<Real>`. `admitted`, `evicted` and `landed` list scan paths (`;`-joined) from
   the `ScanTraffic` message: `admitted` started loading this frame, `evicted`
   left the GPU, `landed` showed up on it, so the time gap before a `landed`
   row is the frame that uploaded the scan's last parts (the upload is spread
   over the frames since it was measured). `gpu_ms` is the GPU time of the
   newest frame Bevy's timestamp queries reported (a few frames behind; empty
   in frames where none arrived), `vram_mb` the game's VRAM use at the
-  driver's last reading, `shadows` the governor's level (0 Low to 5 Precision). TraceLab
+  driver's last reading, `shadows` the governor's level (0 Low to 5 Precision),
+  `opaque_ms` the same frame's `render/main_opaque_pass_3d` span (every view
+  that ran it, summed; empty like `gpu_ms`): the ground and the hangar are
+  drawn there, which `gpu_ms` hides among shadows and fog. TraceLab
   (`~/Projects/Hobby/julia-projects`, `--frames`) reads the first five
   columns. On the RTX 2060 by the hangar a landing was a 115-200 ms gap at
   full clocks and 1.1-2.4 s while the driver held the GPU at P3/P5, before
   uploads were paced; it is now at most about 80 ms. Tests:
   `a_row_lists_each_kind_of_scan_traffic_in_its_column`,
   `a_quiet_frame_leaves_the_scan_columns_empty`,
-  `the_camera_cell_reads_nan_without_a_camera` (`frame_trace.rs`); the file
+  `the_camera_cell_reads_nan_without_a_camera`,
+  `opaque_ms_is_the_newest_frames_opaque_pass_once` (`frame_trace.rs`); the file
   and the flag are tested in `gt_playtest`.
+  *Surface detail* (`src/render/surfaces.rs`, `SurfaceDetail`): how the terrain
+  and the hangar shell are drawn. Modest cards and the graphics preset Low get
+  `Classic`, every other card `Procedural`; `--surfaces
+  classic|procedural|unfiltered` overrides both (`unfiltered` is procedural
+  without the fade by pixel footprint, the shimmer measurement's control).
+  Chosen in `PreStartup` after the tier settles, again on each preset change,
+  and logged as `Surfaces: <detail> (tier <tier>)`. The detail is part of both
+  surface materials' pipeline key (`SurfaceKey`, `#[bind_group_data]` on
+  `GroundLayers` and `Cutaway`; `specialize` sets the shader defs
+  `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED`), each built with the detail of
+  the day, and `world/surface_sync.rs` sets it again when the resource changes,
+  which specializes them again (a hitch, once). `Classic` runs today's shaders
+  and maps; `Procedural` adds, so far, the wet ground: in the open (not under
+  the hangar's shell, not on snow, mud or the marsh) `terrain.wesl`'s
+  `wet_ground` darkens the ground by its porosity, glosses it, stands puddles
+  in the hollows of level ground (`hollow_at`, 1-2.4 m noise, fuller hollows
+  as `puddles` rise) and rings them while it rains (`ripples`). The shader
+  library is `assets/shaders/surface/{noise,filter,layers,wet}.wesl`, imported
+  as `package::shaders::surface::<module>`; the shaders' own functions
+  (`band`, `stripes`, `grating`, `stochastic`, `map_mean`, `patch_hash`) moved
+  there. `SURFACE_UNFILTERED` makes `shows` always 1: the feature fade by
+  pixel footprint off. `tests/surface_check.wesl` is a test-only harness (kept out of
+  `assets/`) that calls every library function; `tests/terrain_shader.rs` compiles terrain, cutaway
+  and the harness in every variant (`cargo test --release --test terrain_shader
+  -- --ignored`). The wet model skips any road (`WetCover.road` is gravel or tar,
+  `max(road.r, road.b)`; gravel still drinks, only tar sets the porosity), and
+  heat patches and bolt glass (`dry`, `glass`) like snow, mud and the marsh. It
+  returns early when both `surface_weather.x` (wet) and `.y` (puddles) are 0, the
+  puddles draining past the ground's drying; the sync writes only in a
+  procedural detail, snaps a lane that should be exactly 0 or 1, and leaves the
+  hangar shell's uniform alone until its surfaces read it.
+  *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
+  `assets/textures/surface/`): three generated sets, `steel_plate` (3 m tile,
+  1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
+  field) and `concrete` (4 m, 1.95 mm, A the crack depth), each an albedo, a
+  normal and a surface map (R AO, G roughness, B height, A the set's own
+  channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. No material
+  loads them yet. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
+  cargo test --profile playtest bake_surface_maps -- --ignored --nocapture`,
+  then `python3 tools/encode_surface_maps.py target/surface-bake
+  assets/textures/surface --sources <png dir>`.
   *GPU governor* (`gt_gpu`'s `GpuGovernorPlugin`, on Roadside's ladder and
   glue in `src/render/governor.rs`): the card's size picks
   where quality starts; the time the GPU actually spends per frame moves it.

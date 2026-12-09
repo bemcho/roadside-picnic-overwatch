@@ -1,0 +1,6 @@
+# A 4K window for walks that judge or time the surfaces: `-- --settings playtest/settings-4k.txt`.
+version = 1
+display.mode = windowed
+display.size = 3840x2160
+display.vsync = off
+graphics.preset = High

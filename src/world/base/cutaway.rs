@@ -6,14 +6,20 @@
 //! plates with yellow walkway lines, the parked car's bay, a trench grate and
 //! a hazard band at the door, and painted-steel walls with a hazard kick band.
 
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::AsBindGroup;
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 use crate::assets;
 use crate::player::PlayerCamera;
 use crate::player::vehicle::parked_vehicle;
+use crate::render::{SurfaceDetail, SurfaceKey};
 use crate::world::ViewFocus;
 
 use super::Hall;
@@ -28,7 +34,9 @@ const CUT_HEIGHT: f32 = 6.5;
 const INTERIOR_HALF_EXTENTS: Vec2 = Vec2::new(19.0, 21.0);
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+#[bind_group_data(SurfaceKey)]
 pub(in crate::world) struct Cutaway {
+    pub(in crate::world) detail: SurfaceDetail,
     /// x: world height above which fragments are discarded.
     #[uniform(100)]
     pub(super) height: Vec4,
@@ -49,14 +57,18 @@ pub(in crate::world) struct Cutaway {
     /// The parked car's painted bay: x, z and yaw from the floor's middle.
     #[uniform(108)]
     pub(super) bay: Vec4,
+    /// The weather's water: wet, puddles, raining (`surface_sync`).
+    #[uniform(109)]
+    pub(in crate::world) surface_weather: Vec4,
 }
 
 impl Cutaway {
     /// The uncut shell of a hall whose floor's middle lies at `floor`.
-    pub(super) fn new(server: &AssetServer, floor: Vec3) -> Self {
+    pub(super) fn new(server: &AssetServer, floor: Vec3, detail: SurfaceDetail) -> Self {
         let parked = parked_vehicle(Vec3::ZERO);
         let (yaw, _, _) = parked.rotation.to_euler(EulerRot::YXZ);
         Self {
+            detail,
             floor: floor.extend(0.0),
             bay: Vec4::new(parked.translation.x, parked.translation.z, yaw, 0.0),
             plate_albedo: assets::load_repeating(server, assets::HANGAR_FLOOR_ALBEDO, true),
@@ -70,13 +82,21 @@ impl Cutaway {
 impl Default for Cutaway {
     fn default() -> Self {
         Self {
+            detail: SurfaceDetail::default(),
             height: Vec4::new(UNCUT, 0.0, 0.0, 0.0),
             floor: Vec4::ZERO,
             plate_albedo: Handle::default(),
             plate_normal: Handle::default(),
             plate_surface: Handle::default(),
             bay: Vec4::ZERO,
+            surface_weather: Vec4::ZERO,
         }
+    }
+}
+
+impl From<&Cutaway> for SurfaceKey {
+    fn from(cutaway: &Cutaway) -> Self {
+        cutaway.detail.into()
     }
 }
 
@@ -87,6 +107,16 @@ impl MaterialExtension for Cutaway {
 
     fn deferred_fragment_shader() -> ShaderRef {
         assets::CUTAWAY_SHADER.into()
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        key.bind_group_data.define(descriptor);
+        Ok(())
     }
 }
 

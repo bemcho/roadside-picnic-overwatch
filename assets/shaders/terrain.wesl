@@ -4,6 +4,13 @@ import bevy_pbr::render::{
 };
 @if(DISTANCE_FOG) import bevy_pbr::render::pbr_functions::apply_fog;
 @if(DISTANCE_FOG) import bevy_pbr::render::mesh_view_bindings::{fog, view};
+// The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
+@if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
+import package::shaders::surface::layers::{map_mean, stochastic};
+import package::shaders::surface::noise::patch_hash;
+import package::shaders::surface::wet::{
+    Wetted, hollow_at, puddle_cover, puddle_rim, ripples, wet_surface,
+};
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
@@ -38,6 +45,8 @@ import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 @group(constants::MATERIAL_BIND_GROUP) @binding(122) var<uniform> old_road_band: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(123) var influence: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(124) var<uniform> influence_grid: vec4<f32>;
+// x: how wet the ground is, y: how full its hollows are, z: 1 while it rains.
+@group(constants::MATERIAL_BIND_GROUP) @binding(125) var<uniform> surface_weather: vec4<f32>;
 
 const TAU: f32 = 6.2831855;
 
@@ -88,12 +97,6 @@ const ROCK_TILE: f32 = 3.5;
 // flips triangle by triangle on rough hillsides, a checkerboard of rock.
 const ROCK_FROM: f32 = 0.3;
 const ROCK_FULL: f32 = 0.42;
-
-fn patch_hash(cell: vec2<f32>) -> f32 {
-    let p = fract(vec3<f32>(cell.xyx) * vec3<f32>(0.1031, 0.1030, 0.0973));
-    let q = p + dot(p, p.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-}
 
 fn patch_noise(p: vec2<f32>) -> f32 {
     let cell = floor(p);
@@ -159,44 +162,11 @@ fn asphalt_tilt(xy: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(xy.x, -xy.y) / max(z, 0.3);
 }
 
-// A tiling map without a visible lattice: every lattice point of the tiling has its own random
-// offset into the map, and the four around the pixel blend bilinearly. Independent copies lose
-// contrast where they blend, so the blend is rescaled from the map's average (`mean`) by the
-// weights' energy. The offsets are hashed per pixel because they follow the world position:
-// a baked offset map would be larger than the grain maps themselves.
-fn stochastic(
-    tex: texture_2d<f32>, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, mean: vec4<f32>,
-) -> vec4<f32> {
-    let cell = floor(uv);
-    let t = fract(uv);
-    let w = t * t * (3.0 - 2.0 * t);
-    var blend = vec4<f32>(0.0);
-    var energy = 0.0;
-    for (var j = 0; j < 2; j++) {
-        for (var i = 0; i < 2; i++) {
-            let lattice = cell + vec2<f32>(f32(i), f32(j));
-            let weight = select(1.0 - w.x, w.x, i == 1) * select(1.0 - w.y, w.y, j == 1);
-            let offset = vec2<f32>(
-                patch_hash(lattice + vec2<f32>(7.0, 19.0)), patch_hash(lattice + vec2<f32>(31.0, 2.0)),
-            );
-            blend += textureSampleGrad(tex, ground_sampler, uv + offset, dx, dy) * weight;
-            energy += weight * weight;
-        }
-    }
-    return mean + (blend - mean) / sqrt(energy);
-}
-
-// The averages of the grain maps, from the last mip level. They are not computed here: the shipped KTX2
-// maps already carry each average as their 1 x 1 mip (baked once by `ctt`), so this is one texel fetch,
-// and no per-map constant has to be kept in step with the bake (Precalculate once).
-fn map_mean(tex: texture_2d<f32>) -> vec4<f32> {
-    return textureSampleLevel(tex, ground_sampler, vec2<f32>(0.5), 16.0);
-}
-
 // How far the grain's surface lies under its top at a world point.
 fn grain_depth(xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, height_mean: f32) -> f32 {
     let height = stochastic(
-        asphalt_surface, xz / ASPHALT_TILE, dx / ASPHALT_TILE, dy / ASPHALT_TILE, vec4<f32>(height_mean),
+        asphalt_surface, ground_sampler, xz / ASPHALT_TILE, dx / ASPHALT_TILE, dy / ASPHALT_TILE,
+        vec4<f32>(height_mean),
     ).b;
     return (1.0 - clamp(height, 0.0, 1.0)) * GRAIN_DEPTH;
 }
@@ -246,16 +216,18 @@ fn old_asphalt(
     // Cracks keep to the broken middle of the road and fade out with distance.
     let fade = smoothstep(0.6, 1.0, old) * (1.0 - smoothstep(0.08, 0.25, pixel_size));
     let crack = crack_of(xz, fade);
-    let surface_mean = map_mean(asphalt_surface);
+    let surface_mean = map_mean(asphalt_surface, ground_sampler);
     let at = xz + along * asphalt_hit(crack, xz, dx, dy, along, pixel_size, surface_mean.b);
     let uv = at / ASPHALT_TILE;
     let grad_x = dx / ASPHALT_TILE;
     let grad_y = dy / ASPHALT_TILE;
+    let albedo_mean = map_mean(asphalt_albedo, ground_sampler);
     let albedo = max(
-        stochastic(asphalt_albedo, uv, grad_x, grad_y, map_mean(asphalt_albedo)).rgb, vec3<f32>(0.0),
+        stochastic(asphalt_albedo, ground_sampler, uv, grad_x, grad_y, albedo_mean).rgb, vec3<f32>(0.0),
     );
-    let normal = stochastic(asphalt_normal, uv, grad_x, grad_y, map_mean(asphalt_normal)).xy;
-    let surface = stochastic(asphalt_surface, uv, grad_x, grad_y, surface_mean).rgb;
+    let normal_mean = map_mean(asphalt_normal, ground_sampler);
+    let normal = stochastic(asphalt_normal, ground_sampler, uv, grad_x, grad_y, normal_mean).xy;
+    let surface = stochastic(asphalt_surface, ground_sampler, uv, grad_x, grad_y, surface_mean).rgb;
     let notch = crack_at(crack, at, dx, dy);
     // The decal's tilt is in its own turned frame; turn it back into the world's.
     let notch_tilt = transpose(crack.turn) * asphalt_tilt(notch.xy * 2.0 - 1.0);
@@ -435,8 +407,9 @@ fn old_road(
     let take = smoothstep(noise - 0.06, noise + 0.06, wear * 1.2 - 0.1)
         * mix(lows, 1.0, smoothstep(0.35, 0.75, wear));
     let detail = 1.0 - smoothstep(0.5 * OLD_ROAD_TEXEL, OLD_ROAD_TEXEL, pixel_size);
+    let albedo_mean = map_mean(asphalt_albedo, ground_sampler);
     let grain = mix(
-        vec3<f32>(1.0), current.albedo / max(map_mean(asphalt_albedo).rgb, vec3<f32>(1.0e-3)), detail,
+        vec3<f32>(1.0), current.albedo / max(albedo_mean.rgb, vec3<f32>(1.0e-3)), detail,
     );
     let pit = ground * mix(0.45, 0.8, kit.height);
     var road: OldAsphalt;
@@ -466,9 +439,12 @@ fn rock_plane(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, weight: f32) -> Rock 
     if weight <= 0.0 {
         return rock;
     }
-    let albedo = stochastic(rock_albedo, uv, dx, dy, map_mean(rock_albedo)).rgb;
-    let surface = stochastic(rock_surface, uv, dx, dy, map_mean(rock_surface)).rgb;
-    let n = stochastic(rock_normal, uv, dx, dy, map_mean(rock_normal)).xyz * 2.0 - 1.0;
+    let albedo_mean = map_mean(rock_albedo, ground_sampler);
+    let surface_mean = map_mean(rock_surface, ground_sampler);
+    let normal_mean = map_mean(rock_normal, ground_sampler);
+    let albedo = stochastic(rock_albedo, ground_sampler, uv, dx, dy, albedo_mean).rgb;
+    let surface = stochastic(rock_surface, ground_sampler, uv, dx, dy, surface_mean).rgb;
+    let n = stochastic(rock_normal, ground_sampler, uv, dx, dy, normal_mean).xyz * 2.0 - 1.0;
     rock.albedo = max(albedo, vec3<f32>(0.0)) * weight;
     rock.surface = surface * weight;
     rock.tilt = vec3<f32>(n.x, -n.y, 0.0) / max(n.z, 0.3) * weight;
@@ -521,6 +497,77 @@ fn ground_normal(
         + vec3<f32>(ny.x, 0.0, ny.y) * weights.y
         + vec3<f32>(nz.x, nz.y, 0.0) * weights.z;
     return normalize(normal + (gradient - normal * dot(gradient, normal)) * 0.8);
+}
+
+// The hangar's pad (terrain.rs BASE) and the box of its shell round it, which hides the
+// ground: x half-width, z from and to, from the pad's middle. A test keeps them in step.
+const HALL_X: f32 = 840.0;
+const HALL_Z: f32 = -113.0;
+const HALL_HALF_X: f32 = 17.5;
+const HALL_FROM_Z: f32 = -19.0;
+const HALL_TO_Z: f32 = 14.5;
+
+// What dresses the ground already, so rain leaves it alone: `road` (0 to 1) any road, gravel
+// or paved, and `paved` its tar alone (gravel still drinks), rock on `steep` ground, and `taken`,
+// snow, mud, the marsh's own dampness, a heat patch or bolt glass.
+struct WetCover {
+    road: f32,
+    paved: f32,
+    steep: f32,
+    taken: f32,
+}
+
+// The clock the ripples run on. The deferred prepass has no globals binding to read it from.
+@if(PREPASS_PIPELINE)
+fn wet_time() -> f32 {
+    return 0.0;
+}
+@else
+fn wet_time() -> f32 {
+    return globals.time;
+}
+
+// How far a world point lies outside the hangar's shell: 0 under it, 1 a metre beyond.
+fn outside_hall(xz: vec2<f32>) -> f32 {
+    let local = xz - vec2<f32>(HALL_X, HALL_Z);
+    let beyond = max(abs(local.x) - HALL_HALF_X, max(local.y - HALL_TO_Z, HALL_FROM_Z - local.y));
+    return smoothstep(0.0, 1.0, beyond);
+}
+
+// The ground in the rain. Classic draws none: the ground comes back as it was.
+@if(SURFACE_PROCEDURAL)
+fn wet_ground(
+    p: vec3<f32>, normal: vec3<f32>, pixel_size: f32, cover: WetCover, ground: Wetted,
+) -> Wetted {
+    let open = (1.0 - cover.taken) * outside_hall(p.xz);
+    // Puddles outlast the wet ground (they drain over four hours, it dries in three).
+    if max(surface_weather.x, surface_weather.y) <= 0.0 || open <= 0.0 {
+        return ground;
+    }
+    // Soil and grass drink most; asphalt and rock less.
+    let porosity = mix(mix(0.85, 0.4, cover.paved), 0.5, cover.steep);
+    // Puddles stand on level ground in its hollows, not on roads (their ruts come later) or banks.
+    let level_ground = smoothstep(0.975, 0.995, normal.y) * (1.0 - cover.steep) * (1.0 - cover.road);
+    var puddle = 0.0;
+    var rim = 0.0;
+    if surface_weather.y > 0.0 && level_ground > 0.0 {
+        let depth = hollow_at(p.xz, pixel_size);
+        puddle = puddle_cover(depth, surface_weather.y) * level_ground * open;
+        rim = puddle_rim(depth, surface_weather.y) * level_ground * open;
+    }
+    let wet = max(surface_weather.x * open, rim);
+    var wetted = wet_surface(ground.albedo, ground.roughness, ground.normal, porosity, wet, puddle);
+    if puddle > 0.0 && surface_weather.z > 0.0 {
+        let slope = ripples(p.xz, wet_time(), pixel_size) * (surface_weather.z * puddle);
+        wetted.normal = normalize(wetted.normal - vec3<f32>(slope.x, 0.0, slope.y));
+    }
+    return wetted;
+}
+@else
+fn wet_ground(
+    p: vec3<f32>, normal: vec3<f32>, pixel_size: f32, cover: WetCover, ground: Wetted,
+) -> Wetted {
+    return ground;
 }
 
 struct GroundSignature {
@@ -743,6 +790,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if glass > 0.0 {
         pbr_input.N = normalize(mix(pbr_input.N, normal, glass * 0.75));
     }
+
+    // The weather's water, over everything else the ground is dressed in.
+    let wetted = wet_ground(
+        p, normal, pixel_size,
+        WetCover(max(road.r, road.b), road.b, steep, max(max(snow, max(churn, wetness)), max(dry, glass))),
+        Wetted(pbr_input.material.base_color.rgb, pbr_input.material.perceptual_roughness, pbr_input.N),
+    );
+    pbr_input.material.base_color = vec4<f32>(wetted.albedo, 1.0);
+    pbr_input.material.perceptual_roughness = wetted.roughness;
+    pbr_input.N = wetted.normal;
 
     var out: FragmentOutput;
 @if(PREPASS_PIPELINE) {

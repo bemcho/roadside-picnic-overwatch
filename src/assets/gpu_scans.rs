@@ -27,6 +27,7 @@ pub use gt_stream::VramReading;
 pub use gt_stream::{StreamRules, StreamTraffic as ScanTraffic, StreamedModels as GpuScans};
 pub use streaming::GpuScansPlugin;
 pub use tier::{GpuTier, TierLevel};
+pub(crate) use vram::settle_gpu_tier;
 
 /// Metres short of the range where a scan shows at which callers start wanting
 /// it, so it is on the GPU by the time it is needed.

@@ -1,0 +1,316 @@
+//! Keeps the two surface materials, the terrain's and the hangar shell's, in
+//! step with the game.
+
+use bevy::prelude::*;
+
+use crate::render::SurfaceDetail;
+
+use super::base::CutawayMaterial;
+use super::terrain_material::TerrainMaterial;
+use super::weather::{Weather, WorldClock};
+
+/// A change of the weather's water under this shows nowhere, so the material
+/// is not rewritten (and prepared again) for it. A game hour is a minute, so
+/// even at this step the rise to wet (30 s) writes about 17 times a second,
+/// the puddles filling (2 h) about 4 and draining (4 h) about 2, and the
+/// time-lapse (T) many times that; a write a frame would be 60.
+const WEATHER_EPSILON: f32 = 1.0 / 512.0;
+
+/// Whether a lane of the uniform must be written: it has moved by a step, or
+/// it should be exactly dry (0) or full (1) and is not, so the last small
+/// step is never left in the uniform (the shader's early out tests for 0).
+fn lane_stale(current: f32, target: f32) -> bool {
+    let moved = (current - target).abs();
+    moved > WEATHER_EPSILON || (moved > 0.0 && (target == 0.0 || target == 1.0))
+}
+
+fn water_stale(current: Vec4, target: Vec4) -> bool {
+    current
+        .to_array()
+        .into_iter()
+        .zip(target.to_array())
+        .any(|(current, target)| lane_stale(current, target))
+}
+
+/// Draws both materials at the `SurfaceDetail` in force. Run it when that
+/// changes; each material takes the detail of the day when it is built.
+pub(super) fn sync_surface_detail(
+    detail: Res<SurfaceDetail>,
+    mut terrains: ResMut<Assets<TerrainMaterial>>,
+    mut shells: ResMut<Assets<CutawayMaterial>>,
+) {
+    update_where(
+        &mut terrains,
+        |material| material.extension.detail != *detail,
+        |material| material.extension.detail = *detail,
+    );
+    update_where(
+        &mut shells,
+        |material| material.extension.detail != *detail,
+        |material| material.extension.detail = *detail,
+    );
+}
+
+/// Gives the terrain the water the weather has put on the ground. Classic
+/// draws none, so it writes nothing then: the first frame of a procedural
+/// detail catches the uniform up. The hangar shell's own `surface_weather`
+/// is left alone until its surfaces read it (batch 2 writes it here too).
+pub(super) fn sync_surface_weather(
+    detail: Res<SurfaceDetail>,
+    clock: Res<WorldClock>,
+    weather: Res<Weather>,
+    mut terrains: ResMut<Assets<TerrainMaterial>>,
+) {
+    if *detail == SurfaceDetail::Classic {
+        return;
+    }
+    let water = weather.ground_water(*clock).uniform();
+    update_where(
+        &mut terrains,
+        |material| water_stale(material.extension.surface_weather, water),
+        |material| material.extension.surface_weather = water,
+    );
+}
+
+/// Updates the `outdated` assets only: `get_mut` alone would mark each one
+/// changed, and it would be prepared and specialized again.
+fn update_where<A: Asset>(
+    assets: &mut Assets<A>,
+    outdated: impl Fn(&A) -> bool,
+    update: impl Fn(&mut A),
+) {
+    let stale: Vec<AssetId<A>> = assets
+        .iter()
+        .filter(|(_, asset)| outdated(asset))
+        .map(|(id, _)| id)
+        .collect();
+    for id in stale {
+        if let Some(mut asset) = assets.get_mut(id) {
+            update(&mut asset);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::asset::AssetPlugin;
+
+    use super::super::weather::Sky;
+    use super::*;
+
+    /// The sync on a terrain and a shell material, and how often each was
+    /// modified.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<TerrainMaterial>()
+            .init_asset::<CutawayMaterial>()
+            .insert_resource(SurfaceDetail::Classic)
+            .init_resource::<Modified>()
+            .add_systems(
+                Update,
+                sync_surface_detail.run_if(resource_changed::<SurfaceDetail>),
+            )
+            .add_systems(Last, count_modified);
+        app
+    }
+
+    #[derive(Resource, Default)]
+    struct Modified(usize);
+
+    fn count_modified(
+        mut terrains: MessageReader<AssetEvent<TerrainMaterial>>,
+        mut shells: MessageReader<AssetEvent<CutawayMaterial>>,
+        mut modified: ResMut<Modified>,
+    ) {
+        modified.0 += terrains
+            .read()
+            .filter(|event| matches!(event, AssetEvent::Modified { .. }))
+            .count();
+        modified.0 += shells
+            .read()
+            .filter(|event| matches!(event, AssetEvent::Modified { .. }))
+            .count();
+    }
+
+    /// Frames enough for the asset events to arrive.
+    fn settle(app: &mut App) -> usize {
+        for _ in 0..3 {
+            app.update();
+        }
+        app.world().resource::<Modified>().0
+    }
+
+    #[test]
+    fn a_detail_change_reaches_both_materials_once() {
+        let mut app = app();
+        let terrain = app
+            .world_mut()
+            .resource_mut::<Assets<TerrainMaterial>>()
+            .add(TerrainMaterial::default());
+        let shell = app
+            .world_mut()
+            .resource_mut::<Assets<CutawayMaterial>>()
+            .add(CutawayMaterial::default());
+        assert_eq!(settle(&mut app), 0, "built at the detail in force");
+
+        app.insert_resource(SurfaceDetail::Procedural);
+        assert_eq!(settle(&mut app), 2);
+        let world = app.world();
+        let terrains = world.resource::<Assets<TerrainMaterial>>();
+        let shells = world.resource::<Assets<CutawayMaterial>>();
+        let drawn = [
+            terrains
+                .get(&terrain)
+                .map(|material| material.extension.detail),
+            shells.get(&shell).map(|material| material.extension.detail),
+        ];
+        assert_eq!(drawn, [Some(SurfaceDetail::Procedural); 2]);
+
+        // Set again to the same: nothing to prepare.
+        app.insert_resource(SurfaceDetail::Procedural);
+        assert_eq!(settle(&mut app), 2);
+    }
+
+    /// The weather sync on one material of each kind, in a sky at an hour, at
+    /// the procedural detail.
+    fn rainy_app() -> (App, Handle<TerrainMaterial>, Handle<CutawayMaterial>) {
+        let mut app = app();
+        app.insert_resource(SurfaceDetail::Procedural)
+            .insert_resource(WorldClock::at(24.0 * 5.0 + 12.0))
+            .insert_resource(Weather {
+                sky: Sky::Rain,
+                ..default()
+            })
+            .add_systems(Update, sync_surface_weather);
+        let mut terrain_material = TerrainMaterial::default();
+        terrain_material.extension.detail = SurfaceDetail::Procedural;
+        let mut shell_material = CutawayMaterial::default();
+        shell_material.extension.detail = SurfaceDetail::Procedural;
+        let terrain = app
+            .world_mut()
+            .resource_mut::<Assets<TerrainMaterial>>()
+            .add(terrain_material);
+        let shell = app
+            .world_mut()
+            .resource_mut::<Assets<CutawayMaterial>>()
+            .add(shell_material);
+        (app, terrain, shell)
+    }
+
+    fn drawn_water(
+        app: &App,
+        terrain: &Handle<TerrainMaterial>,
+        shell: &Handle<CutawayMaterial>,
+    ) -> [Vec4; 2] {
+        let world = app.world();
+        let terrains = world.resource::<Assets<TerrainMaterial>>();
+        let shells = world.resource::<Assets<CutawayMaterial>>();
+        [
+            terrains.get(terrain).map(|m| m.extension.surface_weather),
+            shells.get(shell).map(|m| m.extension.surface_weather),
+        ]
+        .map(Option::unwrap_or_default)
+    }
+
+    #[test]
+    fn the_weathers_water_is_written_once_per_change() {
+        let (mut app, terrain, shell) = rainy_app();
+        // The first frame writes the terrain (the shell's turn comes with its
+        // surfaces); the frames after it, nothing.
+        assert_eq!(settle(&mut app), 1);
+        assert_eq!(settle(&mut app), 1, "the same weather writes nothing");
+        assert_eq!(
+            drawn_water(&app, &terrain, &shell),
+            [Vec4::new(1.0, 1.0, 1.0, 0.0), Vec4::ZERO]
+        );
+
+        // The rain stops at noon of another day: both are dry again.
+        app.insert_resource(WorldClock::at(24.0 * 6.0 + 12.0))
+            .insert_resource(Weather {
+                sky: Sky::Clear,
+                ..default()
+            });
+        assert_eq!(settle(&mut app), 2);
+        assert_eq!(drawn_water(&app, &terrain, &shell), [Vec4::ZERO; 2]);
+        assert_eq!(settle(&mut app), 2, "and then nothing more");
+    }
+
+    #[test]
+    fn classic_writes_no_weather() {
+        // Built at classic, in the rain.
+        let mut app = app();
+        app.insert_resource(WorldClock::at(24.0 * 5.0 + 12.0))
+            .insert_resource(Weather {
+                sky: Sky::Rain,
+                ..default()
+            })
+            .add_systems(Update, sync_surface_weather);
+        let terrain = app
+            .world_mut()
+            .resource_mut::<Assets<TerrainMaterial>>()
+            .add(TerrainMaterial::default());
+        assert_eq!(settle(&mut app), 0, "the rain writes nothing in classic");
+        let water = |app: &App| {
+            app.world()
+                .resource::<Assets<TerrainMaterial>>()
+                .get(&terrain)
+                .map(|material| material.extension.surface_weather)
+        };
+        assert_eq!(water(&app), Some(Vec4::ZERO));
+
+        // The first procedural frame catches the uniform up.
+        app.insert_resource(SurfaceDetail::Procedural);
+        settle(&mut app);
+        assert_eq!(water(&app), Some(Vec4::new(1.0, 1.0, 1.0, 0.0)));
+    }
+
+    #[test]
+    fn a_lane_that_should_be_exactly_dry_or_full_is_snapped() {
+        // A step under the epsilon is not worth a write...
+        assert!(!lane_stale(0.5, 0.5 + WEATHER_EPSILON / 2.0));
+        // ...unless the target is the end of the range, where the shader's
+        // early out and its full-strength cover wait for the exact value.
+        assert!(lane_stale(WEATHER_EPSILON / 2.0, 0.0));
+        assert!(lane_stale(1.0 - WEATHER_EPSILON / 2.0, 1.0));
+        assert!(!lane_stale(0.0, 0.0) && !lane_stale(1.0, 1.0));
+        assert!(water_stale(Vec4::new(0.0, 0.001, 0.0, 0.0), Vec4::ZERO));
+
+        // And in the sync: a material left a hair off dry is made dry.
+        let (mut app, terrain, shell) = rainy_app();
+        app.insert_resource(Weather {
+            sky: Sky::Clear,
+            ..default()
+        });
+        app.world_mut()
+            .resource_mut::<Assets<TerrainMaterial>>()
+            .get_mut(&terrain)
+            .expect("the terrain material is alive")
+            .extension
+            .surface_weather = Vec4::new(0.0, WEATHER_EPSILON / 2.0, 0.0, 0.0);
+        settle(&mut app);
+        assert_eq!(drawn_water(&app, &terrain, &shell)[0], Vec4::ZERO);
+    }
+
+    /// The hollows drain over four hours from midnight after the rain, and the
+    /// ground is dry from 03:00: at 03:00 the uniform must still carry the
+    /// puddles, for the shader's early out to let them be drawn.
+    #[test]
+    fn puddles_are_still_carried_after_the_ground_has_dried() {
+        let rain_day = (1..400)
+            .find(|&day| {
+                let sky_at = |day: i32| Weather::at(WorldClock::at(day as f32 * 24.0 + 12.0)).sky;
+                sky_at(day) == Sky::Rain && sky_at(day + 1) != Sky::Rain
+            })
+            .expect("the rain lets up");
+        let clock = WorldClock::at((rain_day + 1) as f32 * 24.0 + 3.0);
+        let (mut app, terrain, shell) = rainy_app();
+        app.insert_resource(clock)
+            .insert_resource(Weather::at(clock));
+        settle(&mut app);
+        let [water, _] = drawn_water(&app, &terrain, &shell);
+        assert_eq!(water.x, 0.0, "the ground is dry");
+        assert!(water.y > 0.0, "the hollows are not");
+        assert_eq!(water.z, 0.0);
+    }
+}

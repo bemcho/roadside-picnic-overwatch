@@ -2,6 +2,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import package::shaders::surface::filter::{band, grating, stripes};
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
@@ -24,6 +25,9 @@ import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var plate_surface_sampler: sampler;
 // The parked car's bay: x, z and yaw from the floor's middle.
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var<uniform> bay_pose: vec4<f32>;
+// x: how wet the weather leaves the ground, y: how full its hollows are, z: 1 while it rains.
+// The shell's own surfaces read it from the procedural detail on.
+@group(constants::MATERIAL_BIND_GROUP) @binding(109) var<uniform> surface_weather: vec4<f32>;
 
 // The floor paint, in meters from the floor's middle with +Z toward the door.
 // The walkway lines follow the exhibit rows (base/artifacts.rs); move them
@@ -47,12 +51,6 @@ const SAFETY_YELLOW: vec3<f32> = vec3<f32>(0.80, 0.45, 0.01);
 const HAZARD_BLACK: vec3<f32> = vec3<f32>(0.025, 0.025, 0.03);
 const WALL_PAINT: vec3<f32> = vec3<f32>(0.20, 0.23, 0.25);
 
-// Coverage of |d| < half, antialiased over the pixel's footprint.
-fn band(d: f32, half: f32) -> f32 {
-    let blur = max(fwidth(d), 1.0e-4);
-    return 1.0 - smoothstep(half - blur, half + blur, abs(d));
-}
-
 // A line along z at x = line.x, from z = line.y to line.z.
 fn walkway(p: vec2<f32>, line: vec3<f32>) -> f32 {
     let along = band(p.y - 0.5 * (line.y + line.z), 0.5 * (line.z - line.y));
@@ -67,24 +65,6 @@ fn bay(p: vec2<f32>) -> f32 {
     let outside = abs(q) - BAY_HALF;
     let edge = length(max(outside, vec2<f32>(0.0))) + min(max(outside.x, outside.y), 0.0);
     return band(edge, LINE_HALF);
-}
-
-// Alternating stripes, one per unit of t: 1 on one half, 0 on the other,
-// fading to their average where they get finer than a pixel.
-fn stripes(t: f32) -> f32 {
-    let blur = max(fwidth(t), 1.0e-4);
-    let wave = abs(fract(t) - 0.5) * 2.0;
-    let sharp = smoothstep(0.5 - 2.0 * blur, 0.5 + 2.0 * blur, wave);
-    return mix(sharp, 0.5, saturate(blur * 4.0 - 1.0));
-}
-
-// The bars of a square grating, likewise fading to their average.
-fn grating(p: vec2<f32>, period: f32, half: f32) -> f32 {
-    let d = abs(fract(p / period + 0.5) - 0.5) * period;
-    let blur = max(fwidth(p), vec2<f32>(1.0e-4));
-    let bars = vec2<f32>(1.0) - smoothstep(vec2<f32>(half) - blur, vec2<f32>(half) + blur, d);
-    let open = 1.0 - 2.0 * half / period;
-    return mix(max(bars.x, bars.y), 1.0 - open * open, saturate(max(blur.x, blur.y) / period * 2.0 - 1.0));
 }
 
 @fragment

@@ -277,7 +277,7 @@ flowchart LR
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Zone models | `src/assets/zone.rs` | The catalogue the remains, wrecks and ambient dressing spawn from: `ZoneProp::model()` (reused model, own `models/zone/` file, or a stand-in while one is awaited), `ZoneDecal` atlas cells, `zone::preload` |
-| Render tuning | `src/render/mod.rs`, `rigs.rs`, `governor.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `ShadowGovernorPlugin` puts Roadside's shadow `LADDER` on `gt_gpu::GpuGovernorPlugin`, which sums `RenderDiagnosticsPlugin`'s timestamps into `gt_gpu::GpuFrameTime` and steps `gt_gpu::GpuQuality` with GPU time against the frame budget (`--target-fps`), sizing the sun's map (`fit_view_to_zoom` maps the level through `LADDER` for the cascades); `start_shadows` (Startup) inserts `QualityStart` from the settled `GpuTier`, `--gpu-tier` pins the level (no governor, no ceiling or reserve systems); Ultra starts at Extended with 2048 px point maps and alone may climb to Precision (4 × 8192, reach 2.0, 1 GiB D32 per sun). The ceiling has two limits, `ShadowCaps { room, preset }`: `cap_shadows` (PreUpdate, every frame) writes `room` Precision only while `GpuScans::extra_room` holds and renews the reserve at Precision; `read_preset` (PreUpdate, after `gt_settings`' `Apply`) turns each `PresetChanged` into `preset` (`PRESET_CAPS`: Auto caps nothing, Low is rung 0, Medium Balanced, High BALANCED+1 — a pinned `--gpu-tier` level included); `apply_shadow_ceiling` writes `QualityCeiling(room.min(preset))` only when either changed, so a preset, a memory reading or a driver report steps the shadows the same frame. `hold_precision_room` (PostUpdate, on `QualityStepped`) reserves two new shadow arrays on the step up and releases on the step down, before scan admission, and a failed reserve sets `room` to Extended and the ceiling at once; measured retained arrays contract the scan budget, and memory pressure drops the room to Extended |
+| Render tuning | `src/render/mod.rs`, `rigs.rs`, `governor.rs`, `surfaces.rs` | `RenderTuningPlugin`: `SurfaceDetailPlugin` inserts `SurfaceDetail` (`classic`, `procedural` or `unfiltered`, from the tier and the graphics preset, or `--surfaces`) in PreStartup after `settle_gpu_tier` and again on each `PresetChanged`; lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `ShadowGovernorPlugin` puts Roadside's shadow `LADDER` on `gt_gpu::GpuGovernorPlugin`, which sums `RenderDiagnosticsPlugin`'s timestamps into `gt_gpu::GpuFrameTime` and steps `gt_gpu::GpuQuality` with GPU time against the frame budget (`--target-fps`), sizing the sun's map (`fit_view_to_zoom` maps the level through `LADDER` for the cascades); `start_shadows` (Startup) inserts `QualityStart` from the settled `GpuTier`, `--gpu-tier` pins the level (no governor, no ceiling or reserve systems); Ultra starts at Extended with 2048 px point maps and alone may climb to Precision (4 × 8192, reach 2.0, 1 GiB D32 per sun). The ceiling has two limits, `ShadowCaps { room, preset }`: `cap_shadows` (PreUpdate, every frame) writes `room` Precision only while `GpuScans::extra_room` holds and renews the reserve at Precision; `read_preset` (PreUpdate, after `gt_settings`' `Apply`) turns each `PresetChanged` into `preset` (`PRESET_CAPS`: Auto caps nothing, Low is rung 0, Medium Balanced, High BALANCED+1 — a pinned `--gpu-tier` level included); `apply_shadow_ceiling` writes `QualityCeiling(room.min(preset))` only when either changed, so a preset, a memory reading or a driver report steps the shadows the same frame. `hold_precision_room` (PostUpdate, on `QualityStepped`) reserves two new shadow arrays on the step up and releases on the step down, before scan admission, and a failed reserve sets `room` to Extended and the ceiling at once; measured retained arrays contract the scan budget, and memory pressure drops the room to Extended |
 | GPU check | `src/render/mod.rs` (`gpu_check`) | `gt_gpu::GpuCheckPlugin` (native, the cfg of the direct `wgpu` dependency) with the game's texts from `ui/text.rs`: in `PreStartup` it logs the chosen adapter and the sysfs display devices and applies `verdict` (CPU rasterizer, or integrated while an NVIDIA device is unmatched: `AppExit::error()` with a message on stderr and the desktop; `--allow-slow-gpu` or `ROADSIDE_ALLOW_SLOW_GPU=1` runs on) |
 | RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScansPlugin` (Roadside's values for `gt_stream`'s `StreamPlugin`, `note_respawn_coming`, the fill's sizes and the prefill over `UhdFiles`); `gt_stream` holds `GpuScans`' budget, admission, prefill and eviction, the held-back loads, paced upload (`UploadQueue`), render-world residency, the live `VK_EXT_memory_budget` reading and the out-of-memory recovery; `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV's columns (`FrameColumnsPlugin`; `gt_playtest` writes the file) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp with the **O** key's automatic/on/off toggle, galosh bow lamp) |
@@ -832,7 +832,8 @@ stash are one spot; the poster's wide warm lamp (`poster_lamp`) lights both.
 Move the locker only with the clearance tests in `props.rs` and `base.rs`.
 The static crawler, quarry truck, sedan, and train are in the level rear yard.
 
-The hall shell's `CutawayMaterial` (`base/cutaway.rs`, `shaders/cutaway.wesl`)
+The hall shell's `CutawayMaterial` (`base/cutaway.rs`, `shaders/cutaway.wesl`;
+its filters, `band`, `stripes` and `grating`, come from the surface library)
 does two jobs: it cuts the roof for the tactical view, and it repaints the
 scan. Fragments are sorted by their geometric normal and height above the
 floor (`Cutaway::floor`). Floor fragments get the tiling steel plates from
@@ -1759,6 +1760,41 @@ preloaded and verify that the wall and approach stay clear.
    edges.
 
 ## How to add a shader or material feature
+
+The game's two surface materials (the terrain's `GroundLayers` and the hangar
+shell's `Cutaway`) share a library, `assets/shaders/surface/{noise,filter,layers,wet}.wesl`
+(`import package::shaders::surface::filter::{band};`), and a key: their `detail`
+(`render::SurfaceDetail`) is `#[bind_group_data(SurfaceKey)]`, so `specialize`
+defines `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED` and a change of detail
+specializes them again (`world/surface_sync.rs`). Put procedural code in
+whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
+@else fn ...` (a statement-level `@if` block is flattened and its `let`s
+collide), take derivatives at the top of the fragment, and add each new
+library function to `tests/surface_check.wesl` so the offline test type-checks it.
+The weather's water reaches the terrain as the `surface_weather` uniform
+(`world/surface_sync.rs`; the hangar shell's own is written once its surfaces read it).
+
+The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
+test, `bake_surface_maps`, like the world dumps) writes each set as float
+`.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
+a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
+AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
+chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far, none
+read by a material yet:
+
+| Set | Tile | Texel | A holds |
+|---|---|---|---|
+| `steel_plate` (hangar floor) | 3 m | 1.46 mm | the raised tread |
+| `painted_steel` (hangar walls) | 2 m | 0.98 mm | the chip field |
+| `concrete` (apron, helipad) | 4 m | 1.95 mm | the crack depth |
+
+```bash
+SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest bake_surface_maps -- --ignored --nocapture
+python3 tools/encode_surface_maps.py target/surface-bake assets/textures/surface --sources <png dir>
+```
+
+A new set is one `Recipe` in `src/surface/bake/sets.rs`; the bake is
+deterministic (one seed) and its tiles are seamless (tested).
 
 1. Keep runtime image paths in `src/assets/mod.rs`.
 2. Load file shaders through `AssetServer`.

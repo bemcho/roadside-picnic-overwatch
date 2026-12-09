@@ -1,6 +1,9 @@
-//! Compiles `assets/shaders/terrain.wesl` offline, the way Bevy's shader cache does
-//! (WESL imports and conditional translation, the material's shader defs as feature
-//! flags and a virtual `constants` module), then validates the result with naga.
+//! Compiles `assets/shaders/{terrain,cutaway}.wesl` offline, the way Bevy's shader cache
+//! does (WESL imports, among them the surface library `assets/shaders/surface/`, and
+//! conditional translation, the material's shader defs as feature flags and a virtual
+//! `constants` module), then validates the result with naga. `tests/surface_check.wesl`
+//! (kept out of `assets/`, which holds only what the game loads) calls every function of
+//! the library, so each is checked in each variant.
 //!
 //! A WESL error otherwise shows only when the game runs. Imports are resolved from
 //! the Bevy sources in the cargo registry, so the test is `#[ignore]`d (run it with
@@ -14,7 +17,8 @@ use wesl::{
     syntax::{ModulePath, PathOrigin},
 };
 
-/// Shader defs Bevy sets for the terrain's mesh pipeline and extended standard material.
+/// Shader defs Bevy sets for the mesh pipeline and extended standard material of the
+/// terrain and of the hangar shell.
 const DEFS: &[&str] = &[
     "VERTEX_POSITIONS",
     "VERTEX_NORMALS",
@@ -38,6 +42,18 @@ const INTS: &[(&str, u32)] = &[
     ("MAX_RECT_LIGHTS", 4),
     ("PER_OBJECT_BUFFER_BATCH_SIZE", 64),
 ];
+
+const PREPASS: &[&str] = &[
+    "PREPASS_PIPELINE",
+    "PREPASS_FRAGMENT",
+    "DEFERRED_PREPASS",
+    "NORMAL_PREPASS_OR_DEFERRED_PREPASS",
+];
+const NONE: &[&str] = &[];
+const FOG: &[&str] = &["DISTANCE_FOG"];
+/// What `SurfaceKey` sets for `SurfaceDetail::Procedural` and `Unfiltered`.
+const PROCEDURAL: &[&str] = &["SURFACE_PROCEDURAL"];
+const UNFILTERED: &[&str] = &["SURFACE_PROCEDURAL", "SURFACE_UNFILTERED"];
 
 struct Registry {
     constants: String,
@@ -93,10 +109,15 @@ impl Resolver for Registry {
             return Ok(Cow::Borrowed(&self.constants));
         }
         if path.origin == PathOrigin::Absolute {
+            // `tests/...` is a test-only shader; the rest lies under `assets/`.
             let name = path.components.join("/");
-            let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("assets")
-                .join(format!("{name}.wesl"));
+            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            let base = if name.starts_with("tests/") {
+                root
+            } else {
+                root.join("assets")
+            };
+            let file = base.join(format!("{name}.wesl"));
             return fs::read_to_string(file)
                 .map(Cow::Owned)
                 .map_err(|e| ResolveError::ModuleNotFound(path.clone(), e.to_string()));
@@ -111,7 +132,10 @@ impl Resolver for Registry {
     }
 }
 
-fn check(variant: &str, flags: &[&str]) {
+/// Compiles the shader at `assets/<shader>.wesl` (`tests/<name>.wesl` for `tests/<name>`)
+/// with `flags` set.
+fn check(shader: &str, variant: &str, flags: &[&str]) {
+    let variant = &format!("{shader} {variant}");
     let mut options = CompileOptions {
         imports: true,
         condcomp: true,
@@ -134,7 +158,7 @@ fn check(variant: &str, flags: &[&str]) {
     };
     let root = ModulePath {
         origin: PathOrigin::Absolute,
-        components: vec!["shaders".into(), "terrain".into()],
+        components: shader.split('/').map(Into::into).collect(),
     };
     let compiled = wesl::compile(&root, &options, &registry)
         .unwrap_or_else(|e| panic!("{variant}: WESL: {}", e.diagnostic().render_plain()));
@@ -149,28 +173,35 @@ fn check(variant: &str, flags: &[&str]) {
     .unwrap_or_else(|e| panic!("{variant}: naga: {}", e.emit_to_string(&source)));
 }
 
-#[test]
-#[ignore = "resolves Bevy's shaders from the cargo registry"]
-fn terrain_shader_compiles_forward() {
-    check("forward", &[]);
+/// The flags of every set in `sets`.
+fn together<'a>(sets: &[&[&'a str]]) -> Vec<&'a str> {
+    sets.concat()
 }
 
-#[test]
-#[ignore = "resolves Bevy's shaders from the cargo registry"]
-fn terrain_shader_compiles_forward_with_distance_fog() {
-    check("forward+fog", &["DISTANCE_FOG"]);
+/// A test per variant, so a failure names it.
+macro_rules! variants {
+    ($($name:ident: $shader:literal, $variant:literal, [$($flag:expr),*];)*) => {$(
+        #[test]
+        #[ignore = "resolves Bevy's shaders from the cargo registry"]
+        fn $name() {
+            check($shader, $variant, &together(&[$($flag),*]));
+        }
+    )*};
 }
 
-#[test]
-#[ignore = "resolves Bevy's shaders from the cargo registry"]
-fn terrain_shader_compiles_deferred_prepass() {
-    check(
-        "prepass",
-        &[
-            "PREPASS_PIPELINE",
-            "PREPASS_FRAGMENT",
-            "DEFERRED_PREPASS",
-            "NORMAL_PREPASS_OR_DEFERRED_PREPASS",
-        ],
-    );
+variants! {
+    terrain_shader_compiles_forward: "shaders/terrain", "forward", [NONE];
+    terrain_shader_compiles_forward_with_distance_fog: "shaders/terrain", "forward+fog", [FOG];
+    terrain_shader_compiles_deferred_prepass: "shaders/terrain", "prepass", [PREPASS];
+    terrain_shader_compiles_procedural: "shaders/terrain", "procedural", [FOG, PROCEDURAL];
+    terrain_shader_compiles_procedural_prepass: "shaders/terrain", "procedural prepass", [PREPASS, PROCEDURAL];
+    terrain_shader_compiles_unfiltered: "shaders/terrain", "unfiltered", [FOG, UNFILTERED];
+    cutaway_shader_compiles_forward: "shaders/cutaway", "forward", [NONE];
+    cutaway_shader_compiles_deferred_prepass: "shaders/cutaway", "prepass", [PREPASS];
+    cutaway_shader_compiles_procedural: "shaders/cutaway", "procedural", [PROCEDURAL];
+    cutaway_shader_compiles_procedural_prepass: "shaders/cutaway", "procedural prepass", [PREPASS, PROCEDURAL];
+    cutaway_shader_compiles_unfiltered: "shaders/cutaway", "unfiltered", [UNFILTERED];
+    surface_library_compiles_classic: "tests/surface_check", "classic", [NONE];
+    surface_library_compiles_procedural: "tests/surface_check", "procedural", [PROCEDURAL];
+    surface_library_compiles_unfiltered: "tests/surface_check", "unfiltered", [UNFILTERED];
 }

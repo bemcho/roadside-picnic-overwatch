@@ -296,6 +296,14 @@ another.
   cargo run --release -- --gpu-tier modest
   ```
 
+- `--surfaces <classic|procedural|unfiltered>` forces how the ground and the
+  hangar's surfaces are drawn (normally chosen from the card and the graphics
+  preset; `unfiltered` is a testing control):
+
+  ```bash
+  cargo run --release -- --surfaces classic
+  ```
+
 - `--trace-frames <FILE>` writes one CSV line per in-game frame: its time, the
   camera height, and the detailed models that started loading, left the GPU
   or arrived on it that frame. Use it to find what causes a stutter (the time

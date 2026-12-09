@@ -11,6 +11,8 @@ use bevy::light::light_consts::lux;
 use bevy::pbr::DistanceFog;
 use bevy::prelude::*;
 
+use crate::surface::water::{Ramp, level};
+
 use super::ground_fog::OutdoorCamera;
 use super::terrain::{lattice_hash, lerp, smoothstep};
 use super::{Moon, Sun};
@@ -110,6 +112,36 @@ pub enum Sky {
     Humid,
     Overcast,
     Rain,
+}
+
+/// How the ground's wetness rises in the rain; it dries by `ground_wetness`.
+const WET_RAMP: Ramp = Ramp {
+    rise_h: 0.5,
+    drain_h: 3.0,
+};
+/// How its hollows fill with rain and drain once it stops.
+const PUDDLE_RAMP: Ramp = Ramp {
+    rise_h: 2.0,
+    drain_h: 4.0,
+};
+
+/// The water the weather has put on the ground, for the surfaces to draw
+/// (`surface_weather` on the terrain and the hangar shell).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct GroundWater {
+    /// How wet the ground is, from 0.0 to 1.0.
+    pub wet: f32,
+    /// How full its hollows are, from 0.0 to 1.0.
+    pub puddles: f32,
+    /// 1.0 while it rains. Rain days are on or off for now.
+    pub raining: f32,
+}
+
+impl GroundWater {
+    /// The `surface_weather` uniform: wet, puddles, raining, a spare lane.
+    pub(crate) fn uniform(self) -> Vec4 {
+        Vec4::new(self.wet, self.puddles, self.raining, 0.0)
+    }
 }
 
 /// The weather right now, derived from the clock.
@@ -274,6 +306,33 @@ impl Weather {
             1.0 - smoothstep(0.0, 3.0, clock.hour())
         } else {
             0.0
+        }
+    }
+
+    /// The water on the ground. A rain day starts at midnight: the ground
+    /// wets over its first half hour and the hollows fill over two hours
+    /// (rain that went on from yesterday's has long done both). When it stops
+    /// the ground dries as `ground_wetness` has it, and the hollows drain over
+    /// four hours.
+    pub(crate) fn ground_water(&self, clock: WorldClock) -> GroundWater {
+        let raining = self.sky == Sky::Rain;
+        let rained_yesterday = Day::of(clock.day() - 1).sky == Sky::Rain;
+        let hour = clock.hour();
+        // Hours of rain so far, then hours without it since.
+        let (hours_wet, hours_dry) = match (raining, rained_yesterday) {
+            (true, true) => (24.0 + hour, 0.0),
+            (true, false) => (hour, 0.0),
+            (false, true) => (24.0, hour),
+            (false, false) => (0.0, 0.0),
+        };
+        GroundWater {
+            wet: if raining {
+                level(WET_RAMP, hours_wet, 0.0)
+            } else {
+                self.ground_wetness(clock)
+            },
+            puddles: level(PUDDLE_RAMP, hours_wet, hours_dry),
+            raining: f32::from(raining),
         }
     }
 
@@ -500,6 +559,78 @@ mod tests {
         assert!(wetness(following + 2.0) > 0.0);
         assert_eq!(wetness(following + 4.0), 0.0);
         assert_eq!(wetness(6.0), 0.0, "humidity alone is not soaked ground");
+    }
+
+    /// The first rain day that is not the second of a spell, as a clock at
+    /// `hours` into it.
+    fn rain_starting(hours: f32) -> WorldClock {
+        let day = (1..400)
+            .find(|&day| Day::of(day).sky == Sky::Rain && Day::of(day - 1).sky != Sky::Rain)
+            .expect("a rain day after a dry one");
+        WorldClock::at(day as f32 * 24.0 + hours)
+    }
+
+    fn water(clock: WorldClock) -> GroundWater {
+        Weather::at(clock).ground_water(clock)
+    }
+
+    #[test]
+    fn rain_wets_the_ground_in_half_an_hour_and_fills_the_hollows_in_two() {
+        let at = |hours| water(rain_starting(hours));
+        assert_eq!(
+            at(0.0),
+            GroundWater {
+                wet: 0.0,
+                puddles: 0.0,
+                raining: 1.0
+            },
+            "a dry start"
+        );
+        assert_eq!(at(0.25).wet, 0.5);
+        assert_eq!(at(0.5).wet, 1.0);
+        assert_eq!(at(0.5).puddles, 0.25);
+        assert_eq!(at(1.0).puddles, 0.5);
+        assert_eq!(at(2.0).puddles, 1.0);
+        assert_eq!(at(14.0).uniform(), Vec4::new(1.0, 1.0, 1.0, 0.0));
+    }
+
+    #[test]
+    fn the_hollows_drain_over_four_hours_the_next_morning_as_the_ground_dries() {
+        let last_rain = (1..400)
+            .find(|&day| Day::of(day).sky == Sky::Rain && Day::of(day + 1).sky != Sky::Rain)
+            .expect("the rain lets up");
+        let morning = |hours| {
+            let clock = WorldClock::at((last_rain + 1) as f32 * 24.0 + hours);
+            (water(clock), Weather::at(clock).ground_wetness(clock))
+        };
+        let (start, _) = morning(0.0);
+        assert_eq!((start.wet, start.puddles, start.raining), (1.0, 1.0, 0.0));
+        let (two, dry_ground) = morning(2.0);
+        assert_eq!(two.puddles, 0.5);
+        assert_eq!(two.wet, dry_ground, "the ground dries as before");
+        assert!(two.wet > 0.0);
+        assert_eq!(morning(4.0).0.puddles, 0.0);
+        assert_eq!(morning(12.0).0, GroundWater::default());
+    }
+
+    #[test]
+    fn a_second_rain_day_starts_wet_and_full() {
+        let second = (1..400)
+            .find(|&day| Day::of(day).sky == Sky::Rain && Day::of(day - 1).sky == Sky::Rain)
+            .expect("two rain days in a row");
+        let clock = WorldClock::at(second as f32 * 24.0);
+        assert_eq!(water(clock).uniform(), Vec4::new(1.0, 1.0, 1.0, 0.0));
+    }
+
+    #[test]
+    fn dry_days_leave_no_water() {
+        let dry = (1..400)
+            .find(|&day| Day::of(day).sky != Sky::Rain && Day::of(day - 1).sky != Sky::Rain)
+            .expect("two dry days in a row");
+        for hours in [0.0, 6.25, 12.0, 23.9] {
+            let clock = WorldClock::at(dry as f32 * 24.0 + hours);
+            assert_eq!(water(clock), GroundWater::default(), "{hours}");
+        }
     }
 
     #[test]
