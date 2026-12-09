@@ -348,13 +348,12 @@ impl MenuEffects<'_, '_> {
 /// What the list's dialog chose, acted on: a pick, a question's yes, Esc.
 fn act_on_save_list(
     mut chosen: MessageReader<DialogChosen>,
-    roots: Query<(), With<MenuRoot>>,
     mut dialogs: Query<&mut Dialog, With<MenuRoot>>,
     mut list: ResMut<SaveList>,
     mut effects: MenuEffects,
 ) {
     for &DialogChosen { dialog, choice } in chosen.read() {
-        if !roots.contains(dialog) {
+        if !dialogs.contains(dialog) {
             continue;
         }
         match choice {
