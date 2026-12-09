@@ -38,7 +38,7 @@ mod adapter {
         Deformation, VertexData, deformed_mesh, mix, sag, scorch, squash, twist, unit,
     };
 
-    /// Today `Deformation::choose`; after R3 `wreck::choose`.
+    /// Roadside's `wreck::choose`.
     pub(super) fn choose(kind: AnomalyKind, at: &Encounter) -> Option<Deformation> {
         super::super::wreck::choose(kind, at)
     }

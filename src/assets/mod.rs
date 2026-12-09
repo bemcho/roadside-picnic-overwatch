@@ -55,7 +55,7 @@ pub const TERRAIN_OLD_ROAD_HEIGHT: &str = "textures/terrain/old_road_height.ktx2
 pub const TERRAIN_ROCK_ALBEDO: &str = "textures/terrain/rock_albedo.ktx2";
 pub const TERRAIN_ROCK_NORMAL: &str = "textures/terrain/rock_normal.ktx2";
 pub const TERRAIN_ROCK_SURFACE: &str = "textures/terrain/rock_surface.ktx2";
-/// The open ground's baked soil and grass (`src/surface/bake`), which the procedural
+/// The open ground's baked soil and grass (`gt_surface::bake`), which the procedural
 /// detail draws in place of the swatches above.
 pub const SURFACE_SOIL_ALBEDO: &str = "textures/surface/soil_albedo.ktx2";
 pub const SURFACE_SOIL_NORMAL: &str = "textures/surface/soil_normal.ktx2";
@@ -107,7 +107,7 @@ pub fn ground_maps(detail: SurfaceDetail) -> GroundMaps {
 pub const HANGAR_FLOOR_ALBEDO: &str = "textures/hangar/floor_albedo.png";
 pub const HANGAR_FLOOR_NORMAL: &str = "textures/hangar/floor_normal.png";
 pub const HANGAR_FLOOR_SURFACE: &str = "textures/hangar/floor_surface.png";
-// The baked surface sets (`src/surface/bake`, `tools/encode_surface_maps.py`):
+// The baked surface sets (`gt_surface::bake`, `tools/encode_surface_maps.py`):
 // albedo, normal, and a surface map packing AO, roughness, height and the set's
 // own channel (the plates' tread, the paint's chip field, the concrete's cracks).
 // The steel plates are the hangar floor's from the procedural detail on.

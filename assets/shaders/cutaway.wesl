@@ -71,7 +71,7 @@ const HAZARD: vec2<f32> = vec2<f32>(13.3, 14.2);
 // The walls' hazard band at their foot, in meters.
 const KICK_BAND: f32 = 0.35;
 
-// The procedural floor (the `steel_plate` set, src/surface/bake: the plates'
+// The procedural floor (the `steel_plate` set, `gt_surface::bake`: the plates'
 // layout is pinned to `PLATE_M` and `PLATE_STAGGER_M` there by a test). The
 // tile holds three columns of plates one meter wide and 1.5 m long; the middle
 // column is shifted along z by PLATE_STAGGER.

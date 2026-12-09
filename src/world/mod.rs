@@ -189,7 +189,7 @@ impl Plugin for WorldPlugin {
         .init_asset::<Landscape>()
         .insert_resource(terrain.clone())
         // The ground a blast's sparks and shards meet is the drawn surface; the clone shares
-        // the terrain's caches.
+        // the open ground's caches.
         .add_plugins(gt_vfx::VfxPlugin::new(move |[x, z]| {
             terrain.mesh_height_at(Vec2::new(x, z))
         }))

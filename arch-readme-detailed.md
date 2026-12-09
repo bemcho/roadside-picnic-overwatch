@@ -1124,7 +1124,7 @@ The fragment (`terrain.wesl:615-825`):
 **Why a masked distance fog.** It rolls the low ground into a cloud shelf while
 the ridges stay crisp; re-enabling the material's own fog bypasses the mask and
 washes the ridges out. `map_mean` reads each map's 1x1 mip, so "no per-map
-constant has to be kept in step with the bake" (`layers.wesl:31-33`).
+constant has to be kept in step with the bake" (`gt_surface`'s `plugin/layers.wesl:31-33`).
 
 ### 5.9 The pit roads and the cut scans
 
@@ -3615,8 +3615,9 @@ the layers, set the exposure and clear the fogs in place, and give everything
 back on removal. The fogs stay on the camera because the fog pass's
 pipelines are specialised to the view's bind group layout: removing
 `DistanceFog` mid-scene drew `ground_fog_pipeline` against a layout without
-it and failed validation. `light_the_sky`, `update_ground_fog` and
-`update_distance_fog` filter `Without<Indoors>`.
+it and failed validation. `light_the_sky` lights only the `SkyCamera`
+camera (`world/indoors.rs` takes the marker off and gives it back);
+`update_ground_fog` and `update_distance_fog` filter `Without<Indoors>`.
 
 The collectible spheres are not the hangar showcase (section 6.8): don't
 conflate them. `ZoneRun.artifacts_collected` is still never incremented.
@@ -3830,8 +3831,8 @@ leaves alone is returned bit for bit, positions, normals and tangents, which is
 what lets a static wreck share its untouched parts and lets a test assert
 "unchanged outside the footprint" with `==`. `deformed_mesh(&Mesh, ..)` takes
 the shared source by reference and returns a clone, so two vehicles of one
-model never write through the loaded asset (test
-`two_vehicles_sharing_a_source_mesh_leave_it_as_loaded`). The mesh's own
+model never write through the loaded asset (`gt_vfx`'s test
+`two_copies_of_one_source_mesh_leave_it_as_loaded`). The mesh's own
 transform under the vehicle root is passed as `to_bounds`, because a child mesh's
 vertices are not in hull space (wheels sit at their axle centres). The same seed
 bends the same way, so a save keeps the encounter, never vertices. Cost, for

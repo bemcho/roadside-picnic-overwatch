@@ -21,7 +21,7 @@ from PIL import Image
 
 PAD_SIDE = 26.0  # meters: `PAD_SIDE` in src/world/rescue.rs
 SIZE = 2048
-TILE_M = 4.0  # the concrete set's tile (`CONCRETE.tile_m`, src/surface/bake/sets.rs)
+TILE_M = 4.0  # the concrete set's tile (`CONCRETE.tile_m`, `gt_surface::bake` sets)
 SEED = 0x4E11
 # Markings in fractions of the pad's side, from its centre.
 BORDER = (0.47, 0.49)  # inner and outer edge of the border stripe
