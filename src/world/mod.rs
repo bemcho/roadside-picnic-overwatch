@@ -1,5 +1,7 @@
 //! World environment: terrain, lighting, atmosphere, ambience.
 
+#[cfg(test)]
+mod atmos_trace;
 mod base;
 mod borscht;
 mod canopy;
