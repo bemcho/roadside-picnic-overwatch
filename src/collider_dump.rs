@@ -25,11 +25,11 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use bevy::diagnostic::FrameCount;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
+use gt_playtest::dump::source_commit;
 
 use crate::launch::LaunchOptions;
 use crate::states::{AppState, SplashPhase};
@@ -298,7 +298,7 @@ fn coverage(sweep: &Sweep) -> String {
          # tiles: {tiles} x {tiles} of {TILE_SIZE} m, swept by {stops} stops {STRIDE} tiles apart\n\
          # settled: {} of {stops}, timed out: {}\n\
          # complete: {}\n",
-        source(Path::new(".")),
+        source_commit(Path::new(".")),
         stops - sweep.timed_out,
         sweep.timed_out,
         if sweep.timed_out == 0 { "yes" } else { "no" },
@@ -352,27 +352,6 @@ fn csv(records: &[&Record], header: &str) -> String {
         }
     }
     out
-}
-
-/// The commit the checkout at `dir` is at, with `-dirty` for uncommitted
-/// changes, or `unknown` without git.
-pub(crate) fn source(dir: &Path) -> String {
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    };
-    match git(&["rev-parse", "HEAD"]) {
-        Some(commit) if git(&["status", "--porcelain"]).is_some_and(|s| !s.is_empty()) => {
-            format!("{commit}-dirty")
-        }
-        Some(commit) => commit,
-        None => "unknown".to_owned(),
-    }
 }
 
 #[cfg(test)]

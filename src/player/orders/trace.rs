@@ -19,11 +19,13 @@
 //! comparison is of strings, exact by design: the crate must give the same
 //! `f32`s, to the last bit. Only the [`adapter`] module is ported.
 
+use std::path::Path;
 use std::time::Duration;
 
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
+use gt_playtest::golden::{assert_lines_match, print_recording, read_fixture};
 
 use crate::player::camera::stalker_orbit;
 use crate::player::path::{Mobility, Reach, find_path};
@@ -706,14 +708,8 @@ fn order_rows() -> Vec<String> {
 #[ignore = "records the fixtures; the controller runs it"]
 fn record_path_traces() {
     let (trips, orders) = (trip_rows(), order_rows());
-    // The harness may have left its own words on the line.
-    println!();
-    for line in trips {
-        println!("TRACE trip {line}");
-    }
-    for line in orders {
-        println!("TRACE order {line}");
-    }
+    print_recording("trip", trips);
+    print_recording("order", orders);
 }
 
 /// Today's paths and orders against the committed recordings, line for line.
@@ -723,19 +719,14 @@ fn path_traces_match_the_fixtures() {
         ("trip_trace.csv", trip_rows as fn() -> Vec<String>),
         ("order_trace.csv", order_rows),
     ] {
-        let path = format!("{}/tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-            panic!(
-                "no path trace at {path} ({error}). Record it with:\n\
-                 pwq test --single \"golden baseline before the gt_path swap\" --nocapture \
-                 --ignored record_path_traces"
-            )
-        });
-        let replayed = replay();
-        let recorded: Vec<&str> = text.lines().collect();
-        for (line, (golden, new)) in recorded.iter().zip(&replayed).enumerate() {
-            assert_eq!(new, golden, "{file}, line {}", line + 1);
-        }
-        assert_eq!(replayed.len(), recorded.len(), "the lines of {file}");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(file);
+        let recorded = read_fixture(
+            &path,
+            "pwq test --single \"golden baseline before the gt_path swap\" --nocapture \
+             --ignored record_path_traces",
+        );
+        assert_lines_match(file, &recorded, &replay());
     }
 }

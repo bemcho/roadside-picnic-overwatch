@@ -17,6 +17,7 @@
 //! comparison is of strings, exact by design: the crate must give the same
 //! `f32`s, to the last bit. Only the [`adapter`] module is ported.
 
+use std::path::Path;
 use std::time::Duration;
 
 use avian3d::prelude::{Collider, Gravity, PhysicsPlugins, RigidBody, SubstepCount};
@@ -25,6 +26,7 @@ use bevy::{
     prelude::*,
     time::TimeUpdateStrategy,
 };
+use gt_playtest::golden::{assert_lines_match, print_recording, read_fixture};
 
 use super::super::rig::{Rig, tests::stalker_fixture};
 use super::{RestWindow, restore_pose};
@@ -381,32 +383,20 @@ fn trace() -> Vec<String> {
 #[test]
 #[ignore = "records the fixture; the controller runs it"]
 fn record_ragdoll_trace() {
-    let rows = trace();
-    // The harness may have left its own words on the line.
-    println!();
-    for row in rows {
-        println!("TRACE ragdoll {row}");
-    }
+    print_recording("ragdoll", trace());
 }
 
 /// Today's ragdoll against the committed recording, line for line.
 #[test]
 fn ragdoll_trace_matches_the_fixture() {
-    let path = concat!(
+    let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/ragdoll_trace.csv"
+    ));
+    let recorded = read_fixture(
+        path,
+        "pwq test --single \"golden baseline before the gt_ragdoll swap\" --nocapture \
+         --ignored record_ragdoll_trace",
     );
-    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-        panic!(
-            "no ragdoll trace at {path} ({error}). Record it with:\n\
-             pwq test --single \"golden baseline before the gt_ragdoll swap\" --nocapture \
-             --ignored record_ragdoll_trace"
-        )
-    });
-    let rows = trace();
-    let recorded: Vec<&str> = text.lines().collect();
-    for (index, (now, then)) in rows.iter().zip(&recorded).enumerate() {
-        assert_eq!(now.as_str(), *then, "{path}: line {}", index + 1);
-    }
-    assert_eq!(rows.len(), recorded.len(), "{path}: row count");
+    assert_lines_match("ragdoll_trace.csv", &recorded, &trace());
 }
