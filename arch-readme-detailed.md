@@ -3998,7 +3998,7 @@ production (test-only `add_message` calls left out):
 | `ThrowNut` | `zone/nuts.rs` | `ZonePlugin` | `cue_cutscene` (the bald's scene) | `throw_asked_nuts` (`zone/nuts.rs`) |
 | `NutLanded` | `zone/nuts.rs` | `ZonePlugin` and `GameAudioPlugin` | `fly_nuts`, as a nut comes to rest (`Landing::Ground`, `Water`, `Bald`) | `play_nut_sounds` (`audio/nuts.rs`) |
 | `CreatureSound` | `wildlife/sound.rs:18-23` | `GameAudioPlugin` (`audio/mod.rs:41`) | `move_wildlife` (`wildlife/movement.rs:323`), `move_mutants`, via `MotionSound::emit` (`sound.rs:48`) | `play_creature_sounds` (`audio/creatures.rs:129`) |
-| `GunSound` | `turrets/fire.rs:30-34` | Audio (`audio/mod.rs:42`) and turrets (`turrets.rs:82`) | `fire_turrets` | `play_gun_sounds` (`audio/guns.rs:85`) |
+| `GunSound` | `turrets/fire.rs:30-34` | Audio (`audio/mod.rs:42`) and turrets (`turrets.rs:82`) | `fire_turrets` | `play_gun_sounds` (`audio/guns.rs:47`) |
 | `TreeBreak` | `tree_fall.rs:46-52` | `WorldPlugin` (`world/mod.rs:131`) | `pick_tree_to_break` (`tree_fall.rs:54`), `knock_down_light_solids` (`crush.rs:73`) | `break_selected_trees` (`tree_fall.rs:104`) |
 | `Saved` | `gt_save` | `gt_save::SavePlugin` | `gt_save`'s `save` | `show_saved_notice` (`ui/mod.rs`) |
 | `SaveFailed` | `gt_save` | `gt_save::SavePlugin` | `gt_save`'s `save` | `report_failed_saves` (`save/mod.rs`) |

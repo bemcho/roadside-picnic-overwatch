@@ -393,6 +393,27 @@ mod tests {
     }
 
     #[test]
+    // `load_wind_sounds` builds its clips from `GustBank::default()` and
+    // `play_wind_gusts` picks variants with `GustScheduler::default()`'s own
+    // stock bank: two separate choices that must stay one. A scheduler
+    // naming a variant the clips lack is silent (`WindSounds::clip` gives
+    // `None`), so the counts must match for every family.
+    fn every_family_has_a_clip_for_each_variant_the_scheduler_can_pick() {
+        let app = wind_app(AudioMode::Audible, 0.0, 0.0);
+        let sounds = app.world().resource::<WindSounds>();
+        let bank = GustBank::default();
+        for (family, clips) in [
+            (Family::Puff, &sounds.puffs),
+            (Family::Flap, &sounds.flaps),
+            (Family::Whistle, &sounds.whistles),
+            (Family::Rustle, &sounds.rustles),
+            (Family::Creak, &sounds.creaks),
+        ] {
+            assert_eq!(clips.len(), bank.variants(family), "{family:?}");
+        }
+    }
+
+    #[test]
     // In a calm nothing sounds, and a gust outside a spell is not heard; in
     // a spell a gust plays one-shots, all leaving with the Zone.
     fn a_gust_is_heard_only_in_a_spell() {
