@@ -362,7 +362,7 @@ mod tests {
     use crate::world::InstitutePass;
     use crate::world::places::{Describe, Place};
     use crate::world::terrain::Terrain;
-    use crate::world::weather::{Weather, WorldClock};
+    use crate::world::{Weather, WorldClock};
 
     fn locked_gun(gun: Gun, stalker: bool) -> Turret {
         let effects = Effects {
@@ -669,7 +669,7 @@ mod tests {
                 // A clear noon: no ground fog to hide the Mutt.
                 .insert_resource(Weather {
                     fog: 0.0,
-                    ..Weather::at(noon)
+                    ..gt_atmos::Atmos::default().weather(&noon)
                 })
                 .insert_resource(line.terrain.clone())
                 .add_message::<Died>()

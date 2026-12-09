@@ -51,9 +51,9 @@ mod adapter {
     use crate::player::PlayerCamera;
 
     use super::super::ground_fog::camera_distance_fog;
-    use super::super::indoors;
-    use super::super::weather::{self, Weather, Wind, WorldClock};
-    use super::super::{Moon, Sun, spawn_sky};
+    use super::super::sky::atmos;
+    use super::super::weather;
+    use super::super::{Moon, Sun, Weather, Wind, WorldClock, indoors, spawn_sky};
     use super::{Conditions, FRAME, LightRow, Snapshot, Water};
 
     /// The weather a `weather` resource holds, as plain numbers.
@@ -70,40 +70,41 @@ mod adapter {
 
     /// The water on the ground and its wetness, for `weather` at `clock`.
     fn water_of(weather: &Weather, clock: WorldClock) -> Water {
-        let [wet, puddles, raining, spare] = weather.ground_water(clock).uniform().to_array();
+        let atmos = atmos();
+        let [wet, puddles, raining, spare] = atmos.ground_water(weather, &clock).lanes();
         Water {
             wet,
             puddles,
             raining,
             spare,
-            wetness: weather.ground_wetness(clock),
+            wetness: atmos.ground_wetness(weather, &clock),
         }
     }
 
     /// The weather `hours` into the run, as the clock gives it.
     pub(super) fn conditions_at(hours: f32) -> Conditions {
-        conditions_of(&Weather::at(WorldClock::at(hours)))
+        conditions_of(&atmos().weather(&WorldClock::at(hours)))
     }
 
     /// The water on the ground `hours` into the run.
     pub(super) fn water_at(hours: f32) -> Water {
         let clock = WorldClock::at(hours);
-        water_of(&Weather::at(clock), clock)
+        water_of(&atmos().weather(&clock), clock)
     }
 
     /// The direction of the sun at `hour`.
     pub(super) fn sun(hour: f32) -> [f32; 3] {
-        weather::sun_direction(hour).to_array()
+        atmos().sun_direction(hour).to_array()
     }
 
     /// The direction of the moon at `hour`.
     pub(super) fn moon(hour: f32) -> [f32; 3] {
-        weather::moon_direction(hour).to_array()
+        atmos().moon_direction(hour).to_array()
     }
 
     /// The daylight at `hour`.
     pub(super) fn daylight(hour: f32) -> f32 {
-        weather::daylight(hour)
+        atmos().sun.daylight(hour)
     }
 
     /// An app with the game's clock, wind and sky systems, in the game's
@@ -113,6 +114,7 @@ mod adapter {
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<ScatteringMedium>()
             .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(atmos())
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
             .add_observer(indoors::go_indoors)
             .add_observer(indoors::go_outdoors)
@@ -207,7 +209,7 @@ mod adapter {
             gust: wind.gust,
             seconds: wind.seconds,
             water: water_of(&weather, clock),
-            daylight: clock.daylight(),
+            daylight: atmos().daylight(&clock),
             sun: lamp::<Sun>(world),
             moon: lamp::<Moon>(world),
             ev100,

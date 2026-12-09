@@ -673,6 +673,7 @@ mod tests {
             .add_message::<KeyboardFocusLost>()
             .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(State::new(CutScene::Playing))
+            .init_resource::<gt_atmos::Atmos>()
             .insert_resource(WorldClock::at(0.0)) // midnight: automatic on
             .add_systems(
                 PreUpdate,

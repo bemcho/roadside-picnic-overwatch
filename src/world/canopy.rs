@@ -18,13 +18,13 @@ use crate::assets::gpu_scans::GpuScans;
 use crate::assets::{self, PreloadedAssets};
 use crate::player::PlayerCamera;
 
+use super::Wind;
 use super::collision::{Collider, Pillar, Weight};
 use super::cordon::{hangar_belt, inside_yard, near_wall_or_checkpoint, shelterbelt, tree_belt};
 use super::hydrology::SWAMP;
 use super::terrain::{
     BALD_CENTER, BASE, QUARRY_CENTER, TILE_SIZE, Terrain, lattice_hash, lerp, smoothstep,
 };
-use super::weather::Wind;
 use super::{detail_range, range_scene_meshes};
 
 const SEED: u32 = 0xD4EA_9021;
@@ -902,6 +902,7 @@ mod tests {
         app.insert_resource(time)
             .insert_resource(crate::world::Weather::default())
             .init_resource::<Wind>()
+            .init_resource::<gt_atmos::Atmos>()
             .add_systems(
                 Update,
                 (super::super::weather::blow_wind, update_canopy_motion).chain(),

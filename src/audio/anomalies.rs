@@ -23,6 +23,7 @@ use bevy::audio::{
     AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, SpatialListener, SpatialScale, Volume,
 };
 use bevy::prelude::*;
+use gt_atmos::Atmos;
 use gt_synth::{once, seamless};
 
 use crate::player::Player;
@@ -269,7 +270,12 @@ fn hear(
 pub(super) fn sync_anomaly_voices(
     mut commands: Commands,
     sounds: Res<AnomalySounds>,
-    (mode, phase, clock): (Res<AudioMode>, Res<State<InGamePhase>>, Res<WorldClock>),
+    (mode, phase, clock, atmos): (
+        Res<AudioMode>,
+        Res<State<InGamePhase>>,
+        Res<WorldClock>,
+        Res<Atmos>,
+    ),
     (senses, listener): (Senses, Query<&GlobalTransform, With<SpatialListener>>),
     places: Query<&GlobalTransform>,
     swarms: Query<(Entity, &GlobalTransform), With<Swarm>>,
@@ -288,7 +294,7 @@ pub(super) fn sync_anomaly_voices(
             commands.entity(cue).despawn();
         }
     }
-    let day = clock.daylight() > FLY_DAYLIGHT;
+    let day = atmos.daylight(&clock) > FLY_DAYLIGHT;
     let heard = match listener.single() {
         Ok(ear) if running => hear(
             &senses,
@@ -827,6 +833,7 @@ mod tests {
             .insert_resource(mode)
             .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(Time::<()>::default())
+            .init_resource::<gt_atmos::Atmos>()
             .insert_resource(WorldClock::at(12.0))
             .add_message::<AnomalyDischarged>()
             .add_message::<NutLanded>()

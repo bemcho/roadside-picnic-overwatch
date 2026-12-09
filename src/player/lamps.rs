@@ -1,5 +1,5 @@
 //! Lamps for the dark: the stalker's head lamp and the galosh's bow lamp,
-//! lit once the daylight goes (`WorldClock::daylight`). The head lamp shines
+//! lit once the daylight goes (`Atmos::daylight`). The head lamp shines
 //! wherever the stalker faces, on foot (aboard a vehicle the stalker is hidden
 //! and the lamp with them); the galosh's only while someone flies it or its
 //! course recorder brings it home. The O key toggles the head lamp: automatic
@@ -14,6 +14,7 @@
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
+use gt_atmos::Atmos;
 use gt_map::MapDraft;
 
 use super::Player;
@@ -219,7 +220,7 @@ pub(crate) fn capture_head_lamp_press(
 pub(crate) fn toggle_head_lamp(
     mut press: ResMut<HeadLampPress>,
     phase: Option<Res<State<InGamePhase>>>,
-    clock: Option<Res<WorldClock>>,
+    (clock, atmos): (Option<Res<WorldClock>>, Res<Atmos>),
     scene: Option<Res<State<CutScene>>>,
     draft: Option<Res<MapDraft>>,
     driver: Query<&Driving, With<Player>>,
@@ -245,7 +246,7 @@ pub(crate) fn toggle_head_lamp(
     if !press_acts(typing_note, in_scene, at_the_wheel) {
         return;
     }
-    let dark = clock.daylight() < DUSK;
+    let dark = atmos.daylight(&clock) < DUSK;
     for mut mode in &mut modes {
         *mode = mode.flipped(dark);
     }
@@ -256,11 +257,12 @@ pub(crate) fn toggle_head_lamp(
 /// by the dark alone, and only while someone flies it or it flies itself home.
 pub(super) fn light_night_lamps(
     clock: Res<WorldClock>,
+    atmos: Res<Atmos>,
     driver: Query<&Driving, With<Player>>,
     galoshes: Query<&Galosh>,
     mut lamps: Query<(&NightLamp, &ChildOf, &mut Visibility, Option<&HeadLampMode>)>,
 ) {
-    let dark = clock.daylight() < DUSK;
+    let dark = atmos.daylight(&clock) < DUSK;
     let driven = driver.single().ok().map(|driving| driving.0);
     for (&lamp, parent, mut visibility, mode) in &mut lamps {
         let owner = parent.parent();
@@ -423,6 +425,7 @@ mod tests {
             .add_message::<KeyboardInput>()
             .add_message::<KeyboardFocusLost>()
             .insert_resource(State::new(InGamePhase::Running))
+            .init_resource::<gt_atmos::Atmos>()
             .insert_resource(WorldClock::at(0.0)) // midnight: dark
             .add_systems(
                 PreUpdate,
@@ -505,6 +508,7 @@ mod tests {
             .init_state::<AppState>()
             .add_sub_state::<InGamePhase>()
             .add_sub_state::<CutScene>()
+            .init_resource::<gt_atmos::Atmos>()
             .insert_resource(WorldClock::at(0.0)) // midnight: dark
             .add_systems(
                 PreUpdate,

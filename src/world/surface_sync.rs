@@ -2,12 +2,13 @@
 //! step with the game.
 
 use bevy::prelude::*;
+use gt_atmos::Atmos;
 
 use crate::render::SurfaceDetail;
 
 use super::base::CutawayMaterial;
 use super::terrain_material::TerrainMaterial;
-use super::weather::{Weather, WorldClock};
+use super::{Weather, WorldClock};
 
 /// A change of the weather's water under this shows nowhere, so the material
 /// is not rewritten (and prepared again) for it. A game hour is a minute, so
@@ -64,13 +65,14 @@ pub(super) fn sync_surface_weather(
     detail: Res<SurfaceDetail>,
     clock: Res<WorldClock>,
     weather: Res<Weather>,
+    atmos: Res<Atmos>,
     mut terrains: ResMut<Assets<TerrainMaterial>>,
     mut shells: ResMut<Assets<CutawayMaterial>>,
 ) {
     if *detail == SurfaceDetail::Classic {
         return;
     }
-    let water = weather.ground_water(*clock).uniform();
+    let water = Vec4::from_array(atmos.ground_water(&weather, &clock).lanes());
     update_where(
         &mut terrains,
         |material| water_stale(material.extension.surface_weather, water),
@@ -106,7 +108,8 @@ fn update_where<A: Asset>(
 mod tests {
     use bevy::asset::AssetPlugin;
 
-    use super::super::weather::Sky;
+    use gt_atmos::Sky;
+
     use super::*;
 
     /// The sync on a terrain and a shell material, and how often each was
@@ -119,6 +122,7 @@ mod tests {
             .init_asset::<CutawayMaterial>()
             .insert_resource(SurfaceDetail::Classic)
             .init_resource::<Modified>()
+            .init_resource::<Atmos>()
             .add_systems(
                 Update,
                 sync_surface_detail.run_if(resource_changed::<SurfaceDetail>),
@@ -352,14 +356,18 @@ mod tests {
     fn puddles_are_still_carried_after_the_ground_has_dried() {
         let rain_day = (1..400)
             .find(|&day| {
-                let sky_at = |day: i32| Weather::at(WorldClock::at(day as f32 * 24.0 + 12.0)).sky;
+                let sky_at = |day: i32| {
+                    Atmos::default()
+                        .weather(&WorldClock::at(day as f32 * 24.0 + 12.0))
+                        .sky
+                };
                 sky_at(day) == Sky::Rain && sky_at(day + 1) != Sky::Rain
             })
             .expect("the rain lets up");
         let clock = WorldClock::at((rain_day + 1) as f32 * 24.0 + 3.0);
         let (mut app, terrain, shell) = rainy_app();
         app.insert_resource(clock)
-            .insert_resource(Weather::at(clock));
+            .insert_resource(Atmos::default().weather(&clock));
         settle(&mut app);
         let [water, _] = drawn_water(&app, &terrain, &shell);
         assert_eq!(water.x, 0.0, "the ground is dry");

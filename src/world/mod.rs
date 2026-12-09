@@ -39,6 +39,7 @@ mod scenery;
 mod shroud;
 mod site_covers;
 mod sites;
+mod sky;
 mod surface_sync;
 mod terrain;
 mod terrain_material;
@@ -84,6 +85,7 @@ pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
 pub(crate) use ground_fog::{
     CAMERA_FAR, VAPOR_SOURCES, VaporFog, camera_distance_fog, camera_fog, fog_tendency,
 };
+pub use gt_atmos::{Sky, Weather, Wind, WorldClock};
 pub(crate) use helicopters::Helicopter;
 #[cfg(test)]
 pub(crate) use hydrology::SWAMP;
@@ -120,7 +122,6 @@ pub(crate) use terrain::{MeshPatch, TILE_RADIUS, TILE_SIZE};
 pub(crate) use townsfolk::BODY as TOWNSFOLK_BODY;
 pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
-pub use weather::{Sky, Weather, Wind, WorldClock};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use wildlife::placing;
 pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKind};
@@ -147,9 +148,6 @@ use landscape::{Landscape, LandscapeSource, prepare_landscape, stream_ground_det
 use scenery::{Scenery, stream_scenery};
 use terrain_material::{TerrainMaterial, load_terrain_material, mipmap_filtered_textures};
 use water::WaterMaterial;
-
-/// Atmosphere density relative to Earth; thicker air reads as Zone haze.
-const HAZE: f32 = 2.5;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -196,6 +194,7 @@ impl Plugin for WorldPlugin {
         ))
         .add_observer(indoors::go_indoors)
         .add_observer(indoors::go_outdoors)
+        .insert_resource(sky::atmos())
         .init_asset::<Landscape>()
         .init_resource::<Terrain>()
         .init_resource::<crush::Trampled>()
@@ -609,9 +608,14 @@ fn spawn_world(
     });
 }
 
-fn spawn_sky(mut commands: Commands, mut mediums: ResMut<Assets<ScatteringMedium>>) {
+fn spawn_sky(
+    mut commands: Commands,
+    mut mediums: ResMut<Assets<ScatteringMedium>>,
+    atmos: Res<gt_atmos::Atmos>,
+) {
     // Earth-like sky, thickened so the Zone sits in a dusty haze.
-    let medium = mediums.add(ScatteringMedium::earth(256, 256).with_density_multiplier(HAZE));
+    let medium =
+        mediums.add(ScatteringMedium::earth(256, 256).with_density_multiplier(atmos.light.density));
     let atmosphere = Atmosphere::earth(medium);
     let planet_center = Transform::from_xyz(0.0, -atmosphere.inner_radius, 0.0);
 
@@ -622,7 +626,7 @@ fn spawn_sky(mut commands: Commands, mut mediums: ResMut<Assets<ScatteringMedium
 
             // Raw (unscattered) sunlight is the input the atmosphere expects;
             // it reddens and fades both lights near the horizon.
-            let hour = WorldClock::default().hour();
+            let hour = WorldClock::at(atmos.start_hour).hour();
             world.spawn((
                 Sun,
                 // The Golden Sphere's shadow caster's layer too.
@@ -633,14 +637,18 @@ fn spawn_sky(mut commands: Commands, mut mediums: ResMut<Assets<ScatteringMedium
                     ..default()
                 },
                 SunDisk::EARTH,
-                Transform::from_translation(weather::sun_direction(hour))
+                Transform::from_translation(atmos.sun_direction(hour))
                     .looking_at(Vec3::ZERO, Vec3::Y),
             ));
             world.spawn((
                 Moon,
                 DirectionalLight {
-                    illuminance: weather::MOON_LUX,
-                    color: Color::linear_rgb(0.62, 0.74, 1.0),
+                    illuminance: atmos.light.moon_lux,
+                    color: Color::linear_rgb(
+                        atmos.light.moon_colour[0],
+                        atmos.light.moon_colour[1],
+                        atmos.light.moon_colour[2],
+                    ),
                     shadow_maps_enabled: false,
                     ..default()
                 },
@@ -648,7 +656,7 @@ fn spawn_sky(mut commands: Commands, mut mediums: ResMut<Assets<ScatteringMedium
                     angular_size: 0.0125,
                     intensity: 1.0,
                 },
-                Transform::from_translation(weather::moon_direction(hour))
+                Transform::from_translation(atmos.moon_direction(hour))
                     .looking_at(Vec3::ZERO, Vec3::Y),
             ));
         });

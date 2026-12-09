@@ -17,6 +17,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::camera::Exposure;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
+use gt_atmos::Atmos;
 
 use crate::player::PlayerCamera;
 
@@ -24,8 +25,7 @@ use super::cordon::{EDGE, PERIMETER_X};
 use super::indoors::Indoors;
 use super::terrain::{BASE, Terrain};
 use super::terrain_material::{TerrainMaterial, update_terrain_fog_settings};
-use super::weather::{self, Weather, Wind, WorldClock};
-use super::{LandscapeMaterials, ViewFocus};
+use super::{LandscapeMaterials, ViewFocus, Weather, Wind, WorldClock};
 
 pub(super) use field::FogField;
 pub(crate) use render::{GroundFog, VAPOR_SOURCES};
@@ -186,7 +186,7 @@ pub(crate) fn camera_distance_fog() -> DistanceFog {
 /// thins the fog as the camera climbs to an overview.
 pub(super) fn update_ground_fog(
     time: Res<Time>,
-    clock: Res<WorldClock>,
+    (clock, atmos): (Res<WorldClock>, Res<Atmos>),
     (weather, wind, vapor): (Res<Weather>, Res<Wind>, Res<VaporFog>),
     terrain: Res<Terrain>,
     focus: Query<&Transform, With<ViewFocus>>,
@@ -198,9 +198,9 @@ pub(super) fn update_ground_fog(
         return;
     };
     let ground = terrain.mesh_height_at(focus.translation.xz());
-    let day = weather::daylight(clock.hour());
+    let day = atmos.daylight(&clock);
     let sky = Vec3::new(0.50, 0.60, 1.0).lerp(Vec3::new(0.80, 0.87, 1.0), day)
-        * (weather::MOON_LUX * 0.3).lerp(SKY_LUX, day)
+        * (atmos.light.moon_lux * 0.3).lerp(SKY_LUX, day)
         * (1.0 - 0.35 * weather.cloud);
     let dt = time.delta_secs();
     // Gusts drift the banks faster and churn them up.
@@ -341,7 +341,7 @@ mod tests {
     fn fog_covers_bodies_on_low_ground_only_while_it_is_out() {
         let clear_noon = Weather {
             fog: 0.0,
-            ..Weather::at(WorldClock::at(12.0))
+            ..Atmos::default().weather(&WorldClock::at(12.0))
         };
         let night = fog_tendency(&clear_noon, 23.0);
         assert!(night >= NIGHT_FOG, "night fog {night}");
