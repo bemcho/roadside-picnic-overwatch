@@ -171,14 +171,14 @@ pub(super) fn collect_on_foot(
     let allowed = motion.grounded
         && motion.posture == Posture::Standing
         && motion.gait == Gait::Idle
-        && matches!(motion.action, AvatarAction::Free | AvatarAction::Pickup)
+        && matches!(motion.action, AvatarAction::Free | AvatarAction::Busy)
         && !order.has_waypoints()
         && !driving
         && !dying
         && !slung
         && !scene.is_some_and(|scene| *scene.get() == CutScene::Playing)
         && !keys.any_pressed([KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD])
-        && crate::player::actions::RollDirection::pressed(&keys).is_none()
+        && crate::player::actions::roll_pressed(&keys).is_none()
         && !keys.any_just_pressed([KeyCode::Space, KeyCode::KeyF, KeyCode::KeyH]);
     if !allowed {
         motion.cancel_pickup();
@@ -241,7 +241,7 @@ pub(super) fn collect_on_foot(
             motion.cancel_pickup();
         } else {
             motion.pickup = Some(pickup);
-            motion.action = AvatarAction::Pickup;
+            motion.action = AvatarAction::Busy;
         }
     } else {
         // Stable ID tie-breaking makes the same scene select the same item.
@@ -283,7 +283,7 @@ pub(super) fn collect_on_foot(
                 elapsed: 0.0,
                 committed: false,
             });
-            motion.action = AvatarAction::Pickup;
+            motion.action = AvatarAction::Busy;
             if trace {
                 info!(
                     "Avatar pickup: t={:.4} reach target={:?} at={:?}",

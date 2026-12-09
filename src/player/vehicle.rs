@@ -570,7 +570,10 @@ pub(crate) fn interact_vehicle(
 
 pub(crate) fn grounded_idle() -> Locomotion {
     Locomotion {
-        grounded: true,
+        motion: gt_collision::Walker {
+            grounded: true,
+            ..default()
+        },
         ..default()
     }
 }

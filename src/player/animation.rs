@@ -31,63 +31,34 @@ pub(crate) use dying::{DeathClock, DeathMotion, Dying};
 pub(super) use feet::{plant_stalker_feet, remember_stalker_pose};
 pub(super) use pickup::pose_pickup_hand;
 
-/// How the stalker is moving; selects the animation clip.
-///
-/// The discriminants are the marks a trail point carries (`TrailMark`), so they
-/// are part of the save-free wire between Red and his follower: keep them when
-/// adding a gait.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Gait {
-    #[default]
-    Idle = 0,
-    Walk = 1,
-    Run = 2,
-    CrouchIdle = 3,
-    CrouchWalk = 4,
-    Jump = 5,
-    /// Crawling along the ground.
-    Crawl = 6,
-    /// Lying still, ready to crawl.
-    Prone = 7,
-    /// Scrambling up a solid: the crawl clip, upright.
-    Climb = 8,
+/// How the stalker is moving; selects the animation clip. This is the crate's `Gait`, whose
+/// discriminants are the marks a trail point carries (`TrailMark`): they are part of the
+/// save-free wire between Red and his follower, so keep them when adding a gait.
+pub use gt_collision::Gait;
+
+/// The gait a trail point's mark names: `gait as u32` where Red's gait is
+/// written, and `Walk` for a mark that names none.
+pub(crate) fn gait_from_mark(mark: u32) -> Gait {
+    match mark {
+        0 => Gait::Idle,
+        1 => Gait::Walk,
+        2 => Gait::Run,
+        3 => Gait::CrouchIdle,
+        4 => Gait::CrouchWalk,
+        5 => Gait::Jump,
+        6 => Gait::Crawl,
+        7 => Gait::Prone,
+        8 => Gait::Climb,
+        _ => Gait::Walk,
+    }
 }
 
-impl Gait {
-    /// The gait a trail point's mark names: `gait as u32` where Red's gait is
-    /// written, and `Walk` for a mark that names none.
-    pub(crate) fn from_mark(mark: u32) -> Gait {
-        match mark {
-            0 => Self::Idle,
-            1 => Self::Walk,
-            2 => Self::Run,
-            3 => Self::CrouchIdle,
-            4 => Self::CrouchWalk,
-            5 => Self::Jump,
-            6 => Self::Crawl,
-            7 => Self::Prone,
-            8 => Self::Climb,
-            _ => Self::Walk,
-        }
-    }
-
-    pub(crate) fn is_prone(self) -> bool {
-        matches!(self, Self::Crawl | Self::Prone)
-    }
-
-    /// Under way: anything but standing or lying still. What a crawling
-    /// shimmer takes.
-    pub(crate) fn is_moving(self) -> bool {
-        !matches!(self, Self::Idle | Self::CrouchIdle | Self::Prone)
-    }
-
-    /// The clip showing this gait; lying still holds the crawl pose, and
-    /// climbing plays the crawl standing up.
-    fn clip(self) -> Self {
-        match self {
-            Self::Prone | Self::Climb => Self::Crawl,
-            gait => gait,
-        }
+/// The clip showing this gait; lying still holds the crawl pose, and
+/// climbing plays the crawl standing up.
+fn gait_clip(gait: Gait) -> Gait {
+    match gait {
+        Gait::Prone | Gait::Climb => Gait::Crawl,
+        gait => gait,
     }
 }
 
@@ -111,7 +82,7 @@ impl From<Gait> for Pose {
 impl Pose {
     fn clip(self) -> Self {
         match self {
-            Self::Gait(gait) => Self::Gait(gait.clip()),
+            Self::Gait(gait) => Self::Gait(gait_clip(gait)),
             Self::WarmupSquat => Self::Gait(Gait::CrouchIdle),
             pose => pose,
         }
@@ -549,7 +520,7 @@ pub(super) fn animate_stalker(
 ) {
     let wants_movement = keys.as_ref().is_some_and(|keys| {
         keys.any_pressed([KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD])
-            || RollDirection::pressed(keys).is_some()
+            || super::actions::roll_pressed(keys).is_some()
     });
     let in_scene = scene
         .as_ref()
@@ -910,8 +881,11 @@ mod tests {
     fn avatar_actions_visual_phases_follow_controller_without_changing_gait() {
         use super::super::actions::{JumpPose, Posture};
         let mut locomotion = super::super::Locomotion {
-            gait: Gait::Jump,
-            jump_pose: JumpPose::Rising,
+            motion: gt_collision::Walker {
+                gait: Gait::Jump,
+                jump_pose: JumpPose::Rising,
+                ..default()
+            },
             ..default()
         };
         assert_eq!(visual_pose(&locomotion), Pose::Gait(Gait::Jump));
@@ -943,7 +917,14 @@ mod tests {
             (RollDirection::Right, "RollRight"),
         ] {
             let motion = super::super::Locomotion {
-                roll: Some(direction.start(Vec2::Y)),
+                motion: gt_collision::Walker {
+                    roll: Some(super::super::actions::RollState::new(
+                        direction,
+                        Vec2::Y,
+                        super::super::STALKER_WALK.roll,
+                    )),
+                    ..default()
+                },
                 ..default()
             };
             let pose = visual_pose(&motion);
@@ -1242,9 +1223,12 @@ mod tests {
             .spawn((
                 super::super::Player::default(),
                 super::super::Locomotion {
-                    gait: Gait::Walk,
-                    grounded: true,
-                    planar_velocity: Vec2::Y * 4.0,
+                    motion: gt_collision::Walker {
+                        gait: Gait::Walk,
+                        grounded: true,
+                        planar_velocity: Vec2::Y * 4.0,
+                        ..default()
+                    },
                     ..default()
                 },
                 Transform::default(),
@@ -1354,7 +1338,10 @@ mod tests {
             .spawn((
                 super::super::Player::default(),
                 super::super::Locomotion {
-                    grounded: true,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        ..default()
+                    },
                     ..default()
                 },
                 Transform::from_translation(start),

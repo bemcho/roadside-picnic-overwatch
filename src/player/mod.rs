@@ -36,6 +36,7 @@ use bevy::pbr::{AtmosphereSettings, ScreenSpaceTransmission};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
+use gt_collision::{RollRules, Surroundings, WalkIntent, WalkLimits, Walked, WalkerRules};
 use gt_cutscene::CutsceneCamera;
 use gt_npc::TrailMark;
 
@@ -46,9 +47,9 @@ use crate::world::{
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, Weight, camera_distance_fog, camera_fog,
 };
 
-use actions::{AvatarAction, JumpPose, PickupState, Posture, RollState};
+use actions::{AvatarAction, JumpPose, PickupState, Posture};
 pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
-pub(crate) use animation::{ExclusiveAvatarPose, Gait};
+pub(crate) use animation::{ExclusiveAvatarPose, Gait, gait_from_mark};
 use animation::{
     StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
     load_stalker_animations, pause_stalker_animation, plant_stalker_feet, pose_dying_bones,
@@ -107,16 +108,41 @@ const STALKER: Crusher = Crusher {
     half_size: Vec2::splat(0.35),
 };
 
-/// How fast the stalker climbs a solid they press against, in m/s.
-const CLIMB_SPEED: f32 = 1.2;
-
-/// The share of the walking pace left on a soft leg.
-const LIMP_PACE: f32 = 0.5;
-
-/// Reaches a full run from rest in 30 ms.
-const ACCELERATION: f32 = 150.0;
-/// Stops or begins reversing a full run within one 120 Hz update.
-const BRAKING: f32 = 600.0;
+/// How the stalker walks: `gt_collision`'s walker with the stalker's bodies and numbers.
+/// `Player` may change the four speeds (`Player::walk_rules`).
+///
+/// The climb chases a pressed solid's top at 1.2 m/s; a soft leg
+/// ([`Maimed`]) leaves half the walking pace; a full run is reached from rest
+/// in 30 ms and stopped or reversed within one 120 Hz update.
+pub(crate) const STALKER_WALK: WalkerRules = WalkerRules {
+    pillars: PILLARS,
+    standing: STANDING,
+    crouching: actions::CROUCH,
+    prone: PRONE,
+    rolling: actions::ROLL_BODY,
+    walk: 1.8,
+    run: 4.5,
+    crouch: actions::CROUCH_SPEED,
+    crawl: 0.7,
+    jump: 3.65,
+    limp_pace: 0.5,
+    climb: 1.2,
+    acceleration: 150.0,
+    braking: 600.0,
+    turn_rate: 10.0,
+    gravity: GRAVITY,
+    snap_down: 0.5,
+    wade_depth: 1.05,
+    crawl_wade_depth: 0.28,
+    landing_seconds: 0.2,
+    roll: RollRules {
+        speed: 7.5,
+        clip_seconds: 0.8,
+        tap_window: 0.1,
+        full_hold_seconds: 2.0,
+        steer_rate: 0.8,
+    },
+};
 
 /// Wading through a bog's mud (`world::dressing`): half the walking pace,
 /// and no running.
@@ -136,13 +162,16 @@ pub(crate) type Solids<'w, 's> = Query<
     ),
 >;
 
-fn solids<'a>(colliders: &'a Solids, fence: bool) -> impl Iterator<Item = Pillar> + 'a {
+/// The posed pillars that stop the stalker, in the query's order, each marked if it is a
+/// fence: the walker's `Surroundings`. Solids lighter than the stalker are left out.
+fn walk_pillars(colliders: &Solids) -> Vec<(Pillar, bool)> {
     colliders
         .iter()
-        .filter(move |&(_, _, weight, unclimbable, _)| {
-            unclimbable == fence && STALKER.blocked_by(weight)
+        .filter(|&(_, _, weight, _, _)| STALKER.blocked_by(weight))
+        .flat_map(|(collider, pose, _, fence, _)| {
+            collider.posed(pose).map(move |pillar| (pillar, fence))
         })
-        .flat_map(|(collider, transform, ..)| collider.posed(transform))
+        .collect()
 }
 
 /// Only solids that support the stalker also contribute their footstep tag.
@@ -169,29 +198,50 @@ pub struct Player {
 impl Default for Player {
     fn default() -> Self {
         Self {
-            walk_speed: 1.8,
-            run_speed: 4.5,
-            crawl_speed: 0.7,
-            jump_speed: 3.65,
+            walk_speed: STALKER_WALK.walk,
+            run_speed: STALKER_WALK.run,
+            crawl_speed: STALKER_WALK.crawl,
+            jump_speed: STALKER_WALK.jump,
         }
     }
 }
 
-/// The stalker's vertical motion and current gait.
+impl Player {
+    /// The walker's rules with this stalker's four speeds.
+    pub(crate) fn walk_rules(&self) -> WalkerRules {
+        WalkerRules {
+            walk: self.walk_speed,
+            run: self.run_speed,
+            crawl: self.crawl_speed,
+            jump: self.jump_speed,
+            ..STALKER_WALK
+        }
+    }
+}
+
+/// The stalker's motion (`gt_collision`'s walker, its fields read through `Deref`) and
+/// what Roadside adds: the pickup and the eased effort.
 #[derive(Component, Default)]
 pub struct Locomotion {
-    planar_velocity: Vec2,
-    pub vertical_speed: f32,
-    pub grounded: bool,
-    pub gait: Gait,
-    pub(crate) posture: Posture,
-    pub(crate) action: AvatarAction,
-    pub(crate) jump_pose: JumpPose,
-    pub(crate) roll: Option<RollState>,
+    pub(crate) motion: gt_collision::Walker,
     pub(crate) pickup: Option<PickupState>,
     /// Smoothed presentation only; capabilities apply immediately.
     pub(crate) effort: f32,
     mud_effort: f32,
+}
+
+impl std::ops::Deref for Locomotion {
+    type Target = gt_collision::Walker;
+
+    fn deref(&self) -> &Self::Target {
+        &self.motion
+    }
+}
+
+impl std::ops::DerefMut for Locomotion {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.motion
+    }
 }
 
 impl Locomotion {
@@ -205,7 +255,7 @@ impl Locomotion {
 
     pub(crate) fn cancel_pickup(&mut self) {
         self.pickup = None;
-        if self.action == AvatarAction::Pickup {
+        if self.action == AvatarAction::Busy {
             self.action = AvatarAction::Free;
         }
     }
@@ -213,7 +263,10 @@ impl Locomotion {
     /// Standing at rest: as the stalker is once winched up or set down.
     pub(crate) fn stand_still(&mut self) {
         *self = Self {
-            grounded: true,
+            motion: gt_collision::Walker {
+                grounded: true,
+                ..default()
+            },
             ..default()
         };
     }
@@ -447,7 +500,10 @@ fn spawn_player(mut commands: Commands, asset_server: Res<AssetServer>, terrain:
         .spawn((
             Player::default(),
             Locomotion {
-                grounded: true,
+                motion: gt_collision::Walker {
+                    grounded: true,
+                    ..default()
+                },
                 ..default()
             },
             // Red's gait at each point of his trail (`mark_red_trail`).
@@ -538,7 +594,10 @@ pub(crate) fn respawn_player(
         }
         *transform = spawn_transform(&terrain);
         *locomotion = Locomotion {
-            grounded: true,
+            motion: gt_collision::Walker {
+                grounded: true,
+                ..default()
+            },
             ..default()
         };
     }
@@ -594,16 +653,10 @@ pub(crate) fn move_player(
         return;
     };
     let overridden = dying || scene.is_some_and(|scene| *scene.get() == CutScene::Playing);
-    if AvatarAction::choose(overridden, locomotion.grounded, false) == AvatarAction::Overridden {
+    if overridden {
         order.cancel();
-        locomotion.planar_velocity = Vec2::ZERO;
-        locomotion.action = AvatarAction::Overridden;
-        locomotion.roll = None;
         locomotion.pickup = None;
-        locomotion.jump_pose = JumpPose::Grounded;
-        if !dying && locomotion.grounded {
-            locomotion.gait = ground_gait(locomotion.posture, false, false);
-        }
+        locomotion.hold(dying);
         return;
     }
     let before_posture = locomotion.posture;
@@ -611,32 +664,6 @@ pub(crate) fn move_player(
     let before_grounded = locomotion.grounded;
     let before_action = locomotion.action;
     let before_phase = std::mem::discriminant(&locomotion.jump_pose);
-    let old_feet = transform.translation;
-    if locomotion.grounded {
-        // All stock postures have the same radius: pose the local solids once
-        // and keep the lowest obstruction that can limit any of them.
-        let obstruction = PILLARS.obstruction(old_feet, STANDING, posed_solids(&colliders));
-        let requested = Posture::requested(&keys);
-        if requested == Posture::Prone || maimed {
-            locomotion.roll = None;
-        }
-        let requested = if locomotion.roll.is_some() {
-            Posture::Crouching
-        } else {
-            requested
-        };
-        locomotion.posture = locomotion.posture.resolve(requested, |body| {
-            if body.height == STANDING.height {
-                actions::can_stand(old_feet, obstruction)
-            } else {
-                PILLARS.fits(old_feet, body, obstruction)
-            }
-        });
-    }
-    let posture = locomotion.posture;
-    if posture == Posture::Prone || !locomotion.grounded || maimed {
-        locomotion.roll = None;
-    }
     let heading = cameras
         .single()
         .map_or(Quat::IDENTITY, |orbit| camera_heading(&orbit.0));
@@ -674,345 +701,111 @@ pub(crate) fn move_player(
     );
     let caps = effort::capabilities(context);
     let dt = time.delta_secs();
-
-    // Input edges are consumed here; an invalid airborne/low request cannot
-    // become a queued roll after landing. A simultaneous valid jump wins.
-    let jump = !maimed && posture == Posture::Standing && keys.just_pressed(KeyCode::Space);
-    let roll_key = actions::RollDirection::pressed(&keys);
-    if let Some(pose) = roll_key
-        && locomotion.roll.is_none()
-        && !maimed
-        && !jump
-        && posture != Posture::Prone
-        && locomotion.grounded
-        && PILLARS.fits(old_feet, actions::ROLL_BODY, posed_solids(&colliders))
-    {
-        locomotion.roll = Some(pose.start((transform.rotation * Vec3::Z).xz()));
-        order.cancel();
-    }
-    if let Some(roll) = &mut locomotion.roll {
-        roll.read_key(&keys);
-        locomotion.cancel_pickup();
-        move_roll(
-            &terrain,
-            &colliders,
-            &mut locomotion,
-            &mut transform,
-            direction.xz(),
-            caps.roll_scale,
-            dt,
-        );
-        if load.is_some() {
-            info!(
-                "Avatar roll: t={:.4} at={:?} roll={:?} scale={:.3} owner={:?}",
-                time.elapsed_secs(),
-                transform.translation,
-                locomotion.roll,
-                caps.roll_scale,
-                locomotion.action,
-            );
-        }
-        return;
-    }
-    if !locomotion.grounded
-        || posture != Posture::Standing
-        || direction != Vec3::ZERO
-        || keys.just_pressed(KeyCode::Space)
-        || roll_key.is_some()
-    {
-        locomotion.cancel_pickup();
-    }
-    let crawling = posture == Posture::Prone;
-    let crouching = posture == Posture::Crouching;
-    let running = posture == Posture::Standing
-        && !maimed
-        && caps.can_run
-        && (keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
-            || ordered.is_some() && order.runs());
-    let speed = if crawling {
-        player.crawl_speed
-    } else if crouching {
-        actions::CROUCH_SPEED * if maimed { LIMP_PACE } else { 1.0 }
-    } else if running {
-        player.run_speed
-    } else if maimed {
-        player.walk_speed * LIMP_PACE
-    } else {
-        player.walk_speed
+    let roll_key = actions::roll_pressed(&keys);
+    let intent = WalkIntent {
+        direction: direction.xz(),
+        posture: actions::requested_posture(&keys),
+        run: keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+            || ordered.is_some() && order.runs(),
+        jump: keys.just_pressed(KeyCode::Space),
+        roll: roll_key,
+        roll_keys: actions::roll_keys(&keys),
+        waypoint: ordered.and_then(|_| order.waypoints().next()),
     };
-    let speed = speed * caps.speed_scale;
-    // A smooth visible/sounded effort change never delays the cap itself.
-    let easing = response(8.0, dt);
-    locomotion.effort += (1.0 - caps.speed_scale - locomotion.effort) * easing;
-    locomotion.mud_effort += (effort::mud_effort(context) - locomotion.mud_effort) * easing;
-    let desired = direction.xz() * speed;
-    locomotion.planar_velocity =
-        steer_velocity(locomotion.planar_velocity, desired, dt).clamp_length_max(speed);
-    if ordered.is_some()
-        && dt > 0.0
-        && let Some(next) = order.waypoints().next()
+    let limits = WalkLimits {
+        speed_scale: caps.speed_scale,
+        jump_scale: caps.jump_scale,
+        roll_scale: caps.roll_scale,
+        can_run: caps.can_run,
+        limping: maimed,
+    };
+    let pillars = walk_pillars(&colliders);
+    let ground = |at: Vec2| ground_position(&terrain, Vec3::new(at.x, 0.0, at.y));
+    let water_depth = |at: Vec2| terrain.water_depth_at(at.x, at.y);
+    let around = Surroundings {
+        ground: &ground,
+        water_depth: &water_depth,
+        pillars: &pillars,
+    };
+    let rules = player.walk_rules();
+    match locomotion
+        .motion
+        .step(&rules, &mut transform, &intent, limits, &around, dt)
     {
-        // A long frame must not carry a click order past its waypoint.
-        let remaining = transform.translation.xz().distance(next);
-        locomotion.planar_velocity = locomotion.planar_velocity.clamp_length_max(remaining / dt);
-    }
-    // The stalker faces +Z in the rig's resting pose.
-    let velocity = locomotion.planar_velocity;
-    if velocity.length_squared() > 0.001 {
-        let target = Quat::from_rotation_y(velocity.x.atan2(velocity.y));
-        transform.rotation = transform.rotation.slerp(target, response(10.0, dt));
-    }
-    let step = Vec3::new(velocity.x, 0.0, velocity.y) * dt;
-    let target = transform.translation + step;
-    let feet = target.y;
-    let body = posture.body();
-    let from = transform.translation.xz();
-    let limit = if crawling { 0.28 } else { 1.05 };
-    // Keep a long frame from crossing a thin pillar between endpoint checks.
-    let pieces = (step.length() / (body.radius * 0.5)).ceil().max(1.0) as u32;
-    let stride = step.xz() / pieces as f32;
-    let mut clear = from;
-    let mut probe = target.xz();
-    for _ in 0..pieces {
-        probe = clear + stride;
-        let pushed = PILLARS.push_out(probe, feet, body, solids(&colliders, false));
-        let pushed = PILLARS.fence_out(pushed, feet, body, solids(&colliders, true));
-        if !terrain.can_wade(clear, pushed, limit) {
-            break;
+        Walked::Rolled { started } => {
+            if started {
+                order.cancel();
+            }
+            locomotion.cancel_pickup();
+            if load.is_some() {
+                info!(
+                    "Avatar roll: t={:.4} at={:?} roll={:?} scale={:.3} owner={:?}",
+                    time.elapsed_secs(),
+                    transform.translation,
+                    locomotion.roll,
+                    caps.roll_scale,
+                    locomotion.action,
+                );
+            }
         }
-        clear = pushed;
-    }
-    let mut ground = supported_ground(&terrain, &colliders, clear, feet, body);
-    let toward = direction.xz().normalize_or_zero();
-    locomotion.action = AvatarAction::choose(false, before_grounded, jump);
-    let climb = (posture == Posture::Standing
-        && locomotion.action == AvatarAction::Free
-        && toward != Vec2::ZERO)
-        .then(|| PILLARS.climb_top(probe, feet, body, toward, solids(&colliders, false)))
-        .flatten();
-    // Query overhead only if this update can rise. A planar clearance at the
-    // old feet cannot admit an uphill step into a roof. Reject the step or
-    // clamp a jump at its earliest overhead contact.
-    let mut ceiling = None;
-    if ground.y > feet
-        || locomotion.action == AvatarAction::Takeoff
-        || locomotion.vertical_speed > 0.0
-        || climb.is_some()
-    {
-        ceiling = PILLARS.ceiling(ground.with_y(feet), body, posed_solids(&colliders));
-        if ceiling.is_some_and(|limit| ground.y > limit + 1e-4) {
-            ground = supported_ground(&terrain, &colliders, from, feet, body);
-            ceiling = PILLARS.ceiling(ground.with_y(feet), body, posed_solids(&colliders));
+        Walked::Stepped { at, moved, planned } => {
+            order.track_progress(at, moved, planned, dt, Turning::InPlace);
+            // A smooth visible/sounded effort change never delays the cap itself.
+            let easing = response(8.0, dt);
+            locomotion.effort += (1.0 - caps.speed_scale - locomotion.effort) * easing;
+            locomotion.mud_effort += (effort::mud_effort(context) - locomotion.mud_effort) * easing;
+            if !before_grounded
+                || locomotion.posture != Posture::Standing
+                || direction != Vec3::ZERO
+                || keys.just_pressed(KeyCode::Space)
+                || roll_key.is_some()
+            {
+                locomotion.cancel_pickup();
+            }
+            if locomotion.grounded && locomotion.pickup.is_some() {
+                locomotion.action = AvatarAction::Busy;
+            }
+            // Use the established native load fixture for transition evidence. No
+            // extra logging is active in ordinary play.
+            if load.is_some()
+                && (locomotion.posture != before_posture
+                    || locomotion.gait != before_gait
+                    || locomotion.grounded != before_grounded
+                    || locomotion.action != before_action
+                    || std::mem::discriminant(&locomotion.jump_pose) != before_phase
+                    || keys.just_pressed(KeyCode::Space)
+                    || keys.any_just_pressed([
+                        KeyCode::AltLeft,
+                        KeyCode::ControlLeft,
+                        KeyCode::ControlRight,
+                    ])
+                    || keys.any_just_released([
+                        KeyCode::AltLeft,
+                        KeyCode::ControlLeft,
+                        KeyCode::ControlRight,
+                    ]))
+            {
+                info!(
+                    "Avatar action: t={:.4} at={:?} posture={:?} gait={:?} owner={:?} jump={:?} grounded={} vy={:.3} alt={} ctrl={} space_edge={}",
+                    time.elapsed_secs(),
+                    transform.translation,
+                    locomotion.posture,
+                    locomotion.gait,
+                    locomotion.action,
+                    locomotion.jump_pose,
+                    locomotion.grounded,
+                    locomotion.vertical_speed,
+                    keys.pressed(KeyCode::AltLeft),
+                    keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]),
+                    keys.just_pressed(KeyCode::Space),
+                );
+            }
         }
     }
-    if dt > 0.0 && ground.xz().distance_squared(target.xz()) > 1e-8 {
-        locomotion.planar_velocity = (ground.xz() - from).clamp_length_max(step.length()) / dt;
-    }
-    order.track_progress(
-        ground.xz(),
-        ground.xz().distance(from),
-        speed * dt,
-        dt,
-        Turning::InPlace,
-    );
-
-    if locomotion.action == AvatarAction::Takeoff {
-        locomotion.vertical_speed = player.jump_speed * caps.jump_scale;
-    }
-    let (mut y, mut vertical_speed, mut grounded) = match climb {
-        Some(top) => (
-            (feet + CLIMB_SPEED * caps.speed_scale * dt).min(top),
-            0.0,
-            true,
-        ),
-        None => fall(
-            transform.translation.y,
-            locomotion.vertical_speed,
-            locomotion.grounded,
-            ground.y,
-            dt,
-        ),
-    };
-    if let Some(limit) = ceiling
-        && y > limit
-        && y > feet
-    {
-        // Keep the head just below contact despite floating-point addition.
-        y = (limit - 1e-4).max(feet);
-        vertical_speed = 0.0;
-        grounded = y <= ground.y + 1e-4;
-    }
-    transform.translation = Vec3::new(ground.x, y, ground.z);
-    locomotion.vertical_speed = vertical_speed;
-    locomotion.grounded = grounded;
-    locomotion.jump_pose =
-        locomotion
-            .jump_pose
-            .advance(before_grounded, grounded, vertical_speed, dt);
-    if grounded {
-        locomotion.action = if locomotion.pickup.is_some() {
-            AvatarAction::Pickup
-        } else {
-            AvatarAction::Free
-        };
-    } else if locomotion.action != AvatarAction::Takeoff {
-        locomotion.action = AvatarAction::Airborne;
-    }
-    let moving = ground.xz().distance_squared(from) > 1e-8;
-    locomotion.gait = if climb.is_some() {
-        Gait::Climb
-    } else if !grounded {
-        Gait::Jump
-    } else {
-        ground_gait(posture, moving, running)
-    };
-    // Use the established native load fixture for transition evidence. No
-    // extra logging is active in ordinary play.
-    if load.is_some()
-        && (posture != before_posture
-            || locomotion.gait != before_gait
-            || grounded != before_grounded
-            || locomotion.action != before_action
-            || std::mem::discriminant(&locomotion.jump_pose) != before_phase
-            || keys.just_pressed(KeyCode::Space)
-            || keys.any_just_pressed([
-                KeyCode::AltLeft,
-                KeyCode::ControlLeft,
-                KeyCode::ControlRight,
-            ])
-            || keys.any_just_released([
-                KeyCode::AltLeft,
-                KeyCode::ControlLeft,
-                KeyCode::ControlRight,
-            ]))
-    {
-        info!(
-            "Avatar action: t={:.4} at={:?} posture={:?} gait={:?} owner={:?} jump={:?} grounded={} vy={:.3} alt={} ctrl={} space_edge={}",
-            time.elapsed_secs(),
-            transform.translation,
-            posture,
-            locomotion.gait,
-            locomotion.action,
-            locomotion.jump_pose,
-            grounded,
-            vertical_speed,
-            keys.pressed(KeyCode::AltLeft),
-            keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]),
-            keys.just_pressed(KeyCode::Space),
-        );
-    }
-}
-
-/// A roll is a bounded sweep of the crouching body, with the support height
-/// resampled at each substep. A blocked substep ends travel instead of
-/// squeezing around a pillar, climbing, or spending the remaining frame.
-fn move_roll(
-    terrain: &Terrain,
-    colliders: &Solids,
-    motion: &mut Locomotion,
-    transform: &mut Transform,
-    requested: Vec2,
-    scale: f32,
-    dt: f32,
-) {
-    let Some(mut roll) = motion.roll else { return };
-    let body = actions::ROLL_BODY;
-    let distance = roll.advance(requested, dt) * scale;
-    let pieces = (distance / (STANDING.radius * 0.5)).ceil().max(1.0) as u32;
-    let stride = roll.direction * (distance / pieces as f32);
-    let from = transform.translation;
-    let mut at = from;
-    let mut blocked = false;
-    for _ in 0..pieces {
-        let next = at.xz() + stride;
-        let pushed = PILLARS.push_out(next, at.y, body, solids(colliders, false));
-        let pushed = PILLARS.fence_out(pushed, at.y, body, solids(colliders, true));
-        let support = supported_ground(terrain, colliders, next, at.y, Posture::Crouching.body());
-        if pushed.distance_squared(next) > 1e-8
-            || support.xz().distance_squared(next) > 1e-8
-            || !terrain.can_wade(at.xz(), next, 0.28)
-            || (support.y - at.y).abs() > crate::world::STEP_HEIGHT
-            || !PILLARS.fits(support, body, posed_solids(colliders))
-        {
-            blocked = true;
-            break;
-        }
-        at = support;
-    }
-    motion.planar_velocity = Vec2::ZERO;
-    motion.vertical_speed = 0.0;
-    motion.jump_pose = JumpPose::Grounded;
-    motion.posture = Posture::Crouching;
-    motion.grounded = true;
-    motion.roll = (!blocked && !roll.finished()).then_some(roll);
-    motion.action = if motion.roll.is_some() {
-        AvatarAction::Roll
-    } else {
-        AvatarAction::Free
-    };
-    motion.gait = if at.xz().distance_squared(from.xz()) > 1e-8 {
-        Gait::CrouchWalk
-    } else {
-        Gait::CrouchIdle
-    };
-    transform.translation = at;
-}
-
-fn ground_gait(posture: Posture, moving: bool, running: bool) -> Gait {
-    match (posture, moving, running) {
-        (Posture::Prone, false, _) => Gait::Prone,
-        (Posture::Prone, true, _) => Gait::Crawl,
-        (Posture::Crouching, false, _) => Gait::CrouchIdle,
-        (Posture::Crouching, true, _) => Gait::CrouchWalk,
-        (Posture::Standing, false, _) => Gait::Idle,
-        (Posture::Standing, true, false) => Gait::Walk,
-        (Posture::Standing, true, true) => Gait::Run,
-    }
-}
-
-fn posed_solids<'a>(colliders: &'a Solids) -> impl Iterator<Item = Pillar> + 'a {
-    colliders
-        .iter()
-        .filter(|&(_, _, weight, _, _)| STALKER.blocked_by(weight))
-        .flat_map(|(collider, pose, ..)| collider.posed(pose))
-}
-
-fn supported_ground(
-    terrain: &Terrain,
-    colliders: &Solids,
-    point: Vec2,
-    feet: f32,
-    body: Body,
-) -> Vec3 {
-    let ground = ground_position(terrain, Vec3::new(point.x, feet, point.y));
-    let top = PILLARS.support_height(ground.xz(), feet, body.radius, solids(colliders, false));
-    ground.with_y(top.map_or(ground.y, |top| top.max(ground.y)))
-}
-
-fn steer_velocity(current: Vec2, desired: Vec2, dt: f32) -> Vec2 {
-    let braking = desired.length_squared() < current.length_squared() || current.dot(desired) < 0.0;
-    let rate = if braking { BRAKING } else { ACCELERATION };
-    current + (desired - current).clamp_length_max(rate * dt)
 }
 
 fn response(rate: f32, dt: f32) -> f32 {
     -(-rate * dt).exp_m1()
-}
-
-/// Advances height `y` with vertical speed `vy` over `dt` under gravity,
-/// landing on `ground`. Returns the new height, speed, and whether grounded.
-///
-/// The stalker follows ordinary steps downhill, but falls over larger drops.
-fn fall(y: f32, vy: f32, grounded: bool, ground: f32, dt: f32) -> (f32, f32, bool) {
-    if grounded && vy <= 0.0 && y <= ground + 0.5 {
-        return (ground, 0.0, true);
-    }
-    let (y, vy) = freefall(y, vy, dt);
-    if y <= ground {
-        (ground, 0.0, true)
-    } else {
-        (y, vy, false)
-    }
 }
 
 fn freefall(y: f32, vy: f32, dt: f32) -> (f32, f32) {
@@ -1080,7 +873,10 @@ mod tests {
             .spawn((
                 Player::default(),
                 Locomotion {
-                    grounded: true,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        ..default()
+                    },
                     ..default()
                 },
                 Transform::from_xyz(0.0, Terrain::new().height_at(0.0, 40.0), 40.0),
@@ -1147,7 +943,10 @@ mod tests {
                 Player::default(),
                 Maimed,
                 Locomotion {
-                    grounded: true,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        ..default()
+                    },
                     ..default()
                 },
                 Transform::from_translation(start),
@@ -1195,7 +994,10 @@ mod tests {
                 Player::default(),
                 Mired,
                 Locomotion {
-                    grounded: true,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        ..default()
+                    },
                     ..default()
                 },
                 Transform::from_translation(start),
@@ -1236,7 +1038,10 @@ mod tests {
             .spawn((
                 Player::default(),
                 Locomotion {
-                    grounded: true,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        ..default()
+                    },
                     ..default()
                 },
                 Transform::from_translation(start),
@@ -1274,36 +1079,6 @@ mod tests {
         assert_eq!(order.steer(at.xz()), None, "WASD cancels the order");
     }
 
-    #[test]
-    fn jump_rises_then_lands_on_the_ground() {
-        let dt = 1.0 / 60.0;
-        let (mut y, mut vy, mut grounded) = (0.0, Player::default().jump_speed, false);
-        let mut peak: f32 = 0.0;
-        let mut frames = 0;
-        while !grounded {
-            (y, vy, grounded) = fall(y, vy, grounded, 0.0, dt);
-            peak = peak.max(y);
-            frames += 1;
-            assert!(frames < 120, "never landed");
-        }
-        assert_eq!(y, 0.0);
-        assert!((0.5..1.0).contains(&peak), "jump peak {peak} m");
-    }
-
-    #[test]
-    fn walking_downhill_stays_grounded() {
-        let (y, vy, grounded) = fall(10.0, 0.0, true, 9.5, 1.0 / 60.0);
-        assert_eq!((y, vy, grounded), (9.5, 0.0, true));
-    }
-
-    #[test]
-    fn stepping_off_a_ledge_falls_instead_of_snapping_down() {
-        let (y, vy, grounded) = fall(5.0, 0.0, true, 0.0, 0.25);
-        assert!(!grounded);
-        assert!((y - 4.6934375).abs() < 0.001);
-        assert!((vy + 2.4525).abs() < 0.001);
-    }
-
     /// An app that runs [`move_player`] at 20 Hz for a stalker at (0, 0)
     /// facing -Z, holding `keys`.
     fn moving_app(keys: &[KeyCode]) -> (App, Entity) {
@@ -1326,7 +1101,10 @@ mod tests {
             .spawn((
                 Player::default(),
                 Locomotion {
-                    grounded: true,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        ..default()
+                    },
                     ..default()
                 },
                 Transform::from_xyz(0.0, Terrain::new().height_at(0.0, 0.0), 0.0),
@@ -1429,7 +1207,10 @@ mod tests {
             .spawn((
                 Player::default(),
                 Locomotion {
-                    grounded: true,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        ..default()
+                    },
                     ..default()
                 },
                 Transform::from_translation(start),
@@ -1881,7 +1662,7 @@ mod tests {
         assert_eq!(motion.gait, Gait::Crawl);
         assert_eq!(motion.action, AvatarAction::Free);
         assert!(motion.grounded);
-        assert_eq!(motion.posture.body().height, PRONE.height);
+        assert_eq!(STALKER_WALK.body(motion.posture).height, PRONE.height);
         assert!(planar_velocity(&app, player).length() <= Player::default().crawl_speed);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -1892,7 +1673,7 @@ mod tests {
         assert_eq!(motion.gait, Gait::CrouchWalk);
         assert!(!motion.gait.is_prone());
         assert!(motion.gait.is_moving());
-        assert!(motion.posture.body().height > PRONE.height);
+        assert!(STALKER_WALK.body(motion.posture).height > PRONE.height);
         assert!(planar_velocity(&app, player).length() <= actions::CROUCH_SPEED);
     }
 

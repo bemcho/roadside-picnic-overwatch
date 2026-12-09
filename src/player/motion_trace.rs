@@ -51,7 +51,10 @@ mod adapter {
     /// A stalker standing on the ground.
     pub fn grounded() -> Locomotion {
         Locomotion {
-            grounded: true,
+            motion: gt_collision::Walker {
+                grounded: true,
+                ..default()
+            },
             ..default()
         }
     }
@@ -59,7 +62,7 @@ mod adapter {
     /// What the stalker is doing; a pickup reads `busy`.
     pub fn action(locomotion: &Locomotion) -> String {
         match locomotion.action {
-            AvatarAction::Pickup => "busy".to_string(),
+            AvatarAction::Busy => "busy".to_string(),
             other => format!("{other:?}"),
         }
     }
@@ -98,7 +101,7 @@ mod adapter {
 
     /// A pickup under way, as the save's test builds one.
     pub fn set_pickup(locomotion: &mut Locomotion) {
-        locomotion.action = AvatarAction::Pickup;
+        locomotion.action = AvatarAction::Busy;
         locomotion.pickup = Some(PickupState {
             target: Collectible {
                 hoard: Hoard::Artifact,
