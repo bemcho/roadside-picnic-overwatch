@@ -117,7 +117,7 @@ impl Resolver for Registry {
             } else {
                 root.join("assets")
             };
-            let file = base.join(format!("{}.wesl", name.trim_start_matches("tests/")));
+            let file = base.join(format!("{name}.wesl"));
             return fs::read_to_string(file)
                 .map(Cow::Owned)
                 .map_err(|e| ResolveError::ModuleNotFound(path.clone(), e.to_string()));
