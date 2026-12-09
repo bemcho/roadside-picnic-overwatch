@@ -382,7 +382,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
-| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, the start-up GPU check and `--allow-slow-gpu`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs,governor}.rs` (on `gt_gpu`), `frame_trace.rs` |
+| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, the start-up GPU check and `--allow-slow-gpu`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/{streaming,vram,tier}.rs` (on `gt_stream`), `launch.rs`, `render/{mod,rigs,governor}.rs` (on `gt_gpu`), `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
 | Saves (slots, format, the remains, claimed, wreck and damage lines, mark and stroke lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
@@ -716,11 +716,14 @@ grid, which solids a route sees, the click, the markers and the motors);
 hit, rest, the get-up and its ground fit, on the crate's humanoid and default
 rules (`player/ragdoll/` keeps the knockdown lifecycle, the collision mirror,
 the impacts, where the stalker may stand and the vehicle back-off; the lab is
-`player/ragdoll_experiment/`); `gt_stream` owns the books of big models on the GPU,
-the live VRAM budget, the held-back glTF loads, the paced upload, residency and
-out-of-memory recovery (not yet used here: the scan swap follows); Roadside keeps
-which files are scans, the RAM fill, every caller's distance and stand-in, `GpuTier`
-and the death wiring.
+`player/ragdoll_experiment/`); `gt_stream` owns the books of big models on the GPU
+(`GpuScans` is its `StreamedModels`, `ScanTraffic` its `StreamTraffic`), the live
+VRAM budget, the held-back glTF loads, the paced upload, residency and
+out-of-memory recovery, on the crate's default `StreamRules`, which are Roadside's
+numbers (`assets/gpu_scans.rs` pins them); Roadside keeps which files are scans
+(`assets::uhd`, `UhdFiles`), the `ram://` fill, every caller's distance and
+stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
+(`assets/gpu_scans/` keeps the plugin's values).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all fourteen `rev`s together, run

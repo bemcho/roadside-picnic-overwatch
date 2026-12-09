@@ -501,7 +501,7 @@ mod tests {
     }
 
     /// A scan measures larger between the governor's step up and the reserve
-    /// in `PostUpdate`, as `measure_scans` can find it.
+    /// in `PostUpdate`, as `measure_models` can find it.
     fn grow_scan_at_precision(app: &mut App) {
         app.add_systems(
             Update,

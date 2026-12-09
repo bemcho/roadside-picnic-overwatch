@@ -9,6 +9,31 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
+## Out-of-memory recovery leaves a dropped scan's parts in the upload queue
+
+- **What:** `gt_stream::recover_from_out_of_memory` unloads every resident scan
+  and clears each from `ModelResidency` (`residency.lock().forget(path)`), but
+  not from `UploadQueue`, as Roadside's `handle_render_error` did before the
+  swap (`admit_models` does both for an ordinary eviction: `residency.forget`
+  and `uploads.forget`). A scan that was still waiting to upload when the
+  error came keeps its parts queued; `release_parts` later marks them
+  `RENDER_WORLD` only, up to 12 MiB a frame, though the scan's handles are
+  gone.
+- **How it shows:** after an out-of-memory recovery with a scan mid-upload, the
+  next frames still hand its meshes and images to the render world. They are
+  not shown (`scene` is `None`) but cost upload time and VRAM until the main
+  world's copies drop; if the scan is admitted again meanwhile its parts are
+  queued twice. Never seen in play: recoveries are rare.
+- **Where / when:** `plugin/recovery.rs` and `plugin/upload.rs` in `gt_stream`
+  (template `crates/gt_stream`), the loop at the end of
+  `recover_from_out_of_memory`; found 2026-12-09 by the independent review of
+  `gt_stream`, pre-existing Roadside behaviour carried over by the move.
+- **Suggested fix:** in the template, fetch `UploadQueue` beside
+  `ModelResidency` in the handler and call `uploads.forget(path)` for each
+  dropped path (both are `pub(crate)` in the same crate), with a test beside
+  `recovers_from_running_out_of_memory_a_few_times_only` that queues a scan's
+  parts, recovers and finds the queue empty. Then bump the pin.
+
 ## Frame trace cannot measure per-frame CPU cost
 
 - **What:** `src/frame_trace.rs` writes elapsed frame time, scan traffic,
