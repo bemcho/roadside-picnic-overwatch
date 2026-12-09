@@ -2167,7 +2167,9 @@ without competing story/death ownership. Stop the animator's active clips;
 `ExclusiveAvatarPose` suppresses movement, clip choice, pitch, coat, feet,
 effort and pickup overlays. FixedPostUpdate samples solver poses and measures
 rest. The interpolated skin uses the existing hierarchy and a stable player
-root; no camera follows a rigid body's orientation.
+root; no camera follows a rigid body's orientation. The body, its rest window,
+the get-up facing and its ground fit are `gt_ragdoll`'s; `ragdoll/rig.rs` only
+resolves the crate's humanoid and tags the playable segments for the bridge.
 
 ```mermaid
 flowchart LR

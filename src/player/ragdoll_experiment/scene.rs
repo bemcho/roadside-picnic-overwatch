@@ -10,7 +10,10 @@ use crate::player::vehicle::{HullModel, experiment_car_pose};
 use crate::world::{BOGS, Collider, Footing, Pillar, Terrain};
 use crate::zone::HullKind;
 
-use super::{ground, impact, rig::Rig};
+use super::{
+    ground, impact,
+    rig::{self, Rig},
+};
 
 const CENTER: Vec2 = Vec2::new(840.0, -108.0);
 const ROOF_STORAGE: Vec2 = Vec2::new(850.0, -100.0);
@@ -259,7 +262,7 @@ fn bind_actor(world: &mut World, lab: &mut Lab) {
         return;
     }
     let Some(root) = lab.root else { return };
-    let Some(rig) = Rig::resolve(world, root) else {
+    let Some(rig) = rig::resolve(world, root) else {
         return;
     };
     let Some(entity) = find_animator(world, root) else {
@@ -753,9 +756,10 @@ pub(super) fn advance_fixture(world: &mut World) {
 
 fn report_motion(world: &World, rig: &Rig, context: &str) {
     let (linear, angular) = rig.speed(world);
+    let metrics = rig.metrics();
     info!(
         "Experimental motion ({context}): gap={:.4} m floor_overlap_est={:.4} m angular_peak={:.2} rad/s current={linear:.3} m/s/{angular:.3} rad/s",
-        rig.max_joint_gap, rig.max_floor_penetration, rig.raw_angular_peak
+        metrics.max_joint_gap, metrics.max_floor_penetration, metrics.raw_angular_peak
     );
 }
 
@@ -958,16 +962,7 @@ fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
         return;
     };
     let Some(root) = lab.root else { return };
-    let front = basis * Vec3::Z;
-    let face_up = front.y > 0.0;
-    let head = (basis * Vec3::Y).xz().normalize_or_zero();
-    // Face down: push up towards the head. Face up: sit toward the feet.
-    let heading = if front.y.abs() > 0.5 {
-        if face_up { -head } else { head }
-    } else {
-        front.xz()
-    };
-    let yaw = heading.x.atan2(heading.y);
+    let (face_up, yaw) = gt_ragdoll::getup_facing(basis);
     if let Some(mut transform) = world.get_mut::<Transform>(root) {
         *transform = Transform::from_translation(stand).with_rotation(Quat::from_rotation_y(yaw));
     }
@@ -976,7 +971,7 @@ fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
     rig.write_pose(world, 1.0);
     lab.recovery_start = current_pose(world, rig);
     report_motion(world, rig, "begin recovery");
-    let angular_peak = rig.raw_angular_peak;
+    let angular_peak = rig.metrics().raw_angular_peak;
     rig.teardown(world);
     ground::reset_region(world);
     lab.mode = Mode::GettingUp;
@@ -1008,15 +1003,9 @@ fn proposed_pose_clear(world: &mut World, rig: &Rig, stand: Vec3) -> bool {
 fn resume_physics(world: &mut World, lab: &mut Lab, rig: &mut Rig, at: Vec3) {
     // An obstacle or the slope invalidated a recovery sample. Start from the
     // last clear pose, not from the rejected pose or the original impact.
-    let prior = (
-        rig.max_joint_gap,
-        rig.max_floor_penetration,
-        rig.raw_angular_peak,
-    );
+    let prior = rig.metrics();
     rig.activate(world, Vec3::ZERO, Vec3::ZERO, at, Vec3::ZERO);
-    rig.max_joint_gap = prior.0;
-    rig.max_floor_penetration = prior.1;
-    rig.raw_angular_peak = prior.2;
+    rig.set_metrics(prior);
     lab.recovery_start.clear();
     lab.stand = None;
     lab.mode = Mode::KnockedDown;
@@ -1042,15 +1031,9 @@ fn advance_recovery(world: &mut World, lab: &mut Lab, rig: &mut Rig, dt: f32) {
     };
     let last = current_pose(world, rig);
     rig.recovery_pose(world, fraction, lab.face_up, &lab.recovery_start, &target);
-    let terrain = world.resource::<Terrain>();
-    let correction = rig
-        .recovery_points(world)
-        .iter()
-        .map(|p| terrain.mesh_height_at(p.xz()) - p.y)
-        .fold(f32::NEG_INFINITY, f32::max);
-    if correction.abs() <= 0.18 {
-        rig.align_recovery_support(world, fraction, correction);
-    }
+    let correction = rig.align_rise_to_ground(world, fraction, |world, at| {
+        world.resource::<Terrain>().mesh_height_at(at)
+    });
     if !proposed_pose_clear(world, rig, stand) {
         info!(
             "Experimental recovery rejected: pose sample fraction={fraction:.3} original support correction={correction:.3} m"
@@ -1149,7 +1132,7 @@ mod tests {
         let mut app = proof_app();
         let world = app.world_mut();
         let root = stalker_fixture(world);
-        let rig = Rig::resolve(world, root).expect("real bind fixture");
+        let rig = rig::resolve(world, root).expect("real bind fixture");
         world.insert_resource(Terrain::new());
         world.init_resource::<ButtonInput<KeyCode>>();
         world.insert_resource(Lab {

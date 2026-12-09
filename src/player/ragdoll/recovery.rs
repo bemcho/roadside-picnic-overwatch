@@ -5,6 +5,7 @@ use avian3d::prelude::PhysicsSystems;
 use bevy::{
     app::AnimationSystems, ecs::message::MessageCursor, prelude::*, transform::TransformSystems,
 };
+use gt_ragdoll::{RestWindow, getup_facing};
 
 use crate::{
     player::{
@@ -15,7 +16,10 @@ use crate::{
     world::{Collider, Slung, Terrain},
 };
 
-use super::{placement, rig::Rig};
+use super::{
+    placement,
+    rig::{self, Rig},
+};
 
 /// World-space contact and requested whole-avatar change in velocity (m/s).
 /// The articulated rig converts this to a bounded point impulse.
@@ -69,37 +73,6 @@ struct ActiveRecovery {
     diagnostic_elapsed: f32,
 }
 
-// Require sustained, supported pose stability. Instantaneous velocity is
-// still a hard safety guard; low-amplitude contact jitter is judged by the
-// actual segment envelopes over the whole dwell, not its angular derivative.
-#[derive(Default)]
-struct RestWindow {
-    elapsed: f32,
-    anchor: Vec<(Vec3, Quat)>,
-}
-
-impl RestWindow {
-    fn admits(supported: bool, linear: f32, angular: f32, core: f32, limbs: f32) -> bool {
-        supported && linear < 0.50 && angular < 4.0 && core < 0.035 && limbs < 0.055
-    }
-
-    fn observe(&mut self, rig: &Rig, world: &World, dt: f32) -> bool {
-        if self.anchor.is_empty() {
-            self.anchor = rig.rest_pose();
-        }
-        let (linear, angular) = rig.speed(world);
-        let (core, limbs) = rig.rest_pose_change(&self.anchor);
-        if Self::admits(rig.supported(world), linear, angular, core, limbs) {
-            self.elapsed += dt;
-            true
-        } else {
-            self.elapsed = 0.0;
-            self.anchor.clear();
-            false
-        }
-    }
-}
-
 struct Rise {
     start: BonePose,
     stand: Vec3,
@@ -150,7 +123,7 @@ pub(crate) fn bind_playable_rig(
     if !world.contains_resource::<PlayableRecovery>() {
         return;
     }
-    let Some(rig) = Rig::resolve(world, player) else {
+    let Some(rig) = rig::resolve(world, player) else {
         warn!("Avatar A9: missing named bones; physical handoff unavailable");
         return;
     };
@@ -365,7 +338,7 @@ fn enter_knockdown(
     avatar
         .rig
         .activate(world, velocity, angular, impact.point, impact.impulse);
-    avatar.rig.set_collision_regions(world);
+    rig::set_collision_regions(world, &avatar.rig);
     animation::stop_for_physical_pose(world, avatar.animator);
     world
         .entity_mut(avatar.player)
@@ -412,14 +385,14 @@ fn sample_physics(world: &mut World) {
         avatar
             .rig
             .measure_floor(|point| terrain.mesh_height_at(point));
-        let settling = active.rest.observe(&avatar.rig, world, dt) && active.rest.elapsed >= 0.15;
+        let settling = active.rest.observe(&avatar.rig, world, dt) && active.rest.elapsed() >= 0.15;
         active.diagnostic_elapsed += dt;
         if active.diagnostic_elapsed >= 1.0 {
             active.diagnostic_elapsed = 0.0;
-            let (core, limbs) = avatar.rig.rest_pose_change(&active.rest.anchor);
+            let (core, limbs) = avatar.rig.rest_pose_change(active.rest.anchor());
             info!(
                 "Avatar A9: rest sample progress={:.3} supported={} core={core:.4} limbs={limbs:.4} segments={:?}",
-                active.rest.elapsed, avatar.rig.supported(world), avatar.rig.rest_diagnostics(world)
+                active.rest.elapsed(), avatar.rig.supported(world), avatar.rig.rest_diagnostics(world)
             );
         }
         let phase = if settling {
@@ -456,7 +429,7 @@ fn update_recovery(world: &mut World) {
                 advance_rise(world, avatar, &mut active, rise, dt);
             } else {
                 follow_physical_root(world, avatar, alpha);
-                if active.phase == RecoveryPhase::Settling && active.rest.elapsed >= 0.6 {
+                if active.phase == RecoveryPhase::Settling && active.rest.elapsed() >= 0.6 {
                     try_recover(world, avatar, &mut active);
                 }
                 avatar.active = Some(active);
@@ -519,15 +492,7 @@ fn try_recover(world: &mut World, avatar: &mut Avatar, active: &mut ActiveRecove
         super::clearance::try_retreat(world, hips.translation, &samples);
         return;
     };
-    let front = basis * Vec3::Z;
-    let face_up = front.y > 0.0;
-    let head = (basis * Vec3::Y).xz().normalize_or_zero();
-    let heading = if front.y.abs() > 0.5 {
-        if face_up { -head } else { head }
-    } else {
-        front.xz()
-    };
-    let yaw = heading.x.atan2(heading.y);
+    let (face_up, yaw) = getup_facing(basis);
     if let Some(mut root) = world.get_mut::<Transform>(avatar.player) {
         root.translation = stand;
         root.rotation = Quat::from_rotation_y(yaw);
@@ -587,7 +552,7 @@ fn advance_rise(
             avatar
                 .rig
                 .activate(world, Vec3::ZERO, Vec3::ZERO, rise.stand, Vec3::ZERO);
-            avatar.rig.set_collision_regions(world);
+            rig::set_collision_regions(world, &avatar.rig);
             active.phase = RecoveryPhase::KnockedDown;
             active.rest = RestWindow::default();
             change_phase(world, avatar, RecoveryPhase::KnockedDown);
@@ -625,18 +590,11 @@ fn sample_rise(
     avatar
         .rig
         .recovery_pose(world, fraction, rise.face_up, &rise.start, &idle.bones);
-    let terrain = world.resource::<Terrain>();
-    let correction = avatar
+    avatar
         .rig
-        .recovery_points(world)
-        .iter()
-        .map(|point| terrain.mesh_height_at(point.xz()) - point.y)
-        .fold(f32::NEG_INFINITY, f32::max);
-    if correction.abs() <= 0.18 {
-        avatar
-            .rig
-            .align_recovery_support(world, fraction, correction);
-    }
+        .align_rise_to_ground(world, fraction, |world, at| {
+            world.resource::<Terrain>().mesh_height_at(at)
+        });
     let points = avatar.rig.recovery_points(world);
     let samples = avatar.rig.recovery_clearance(world);
     placement::proposed_pose_clear(
@@ -684,28 +642,20 @@ fn finish_pose(world: &mut World, avatar: &mut Avatar, recovered: bool) {
 
 fn report_motion(world: &World, rig: &Rig, context: &str) {
     let (linear, angular) = rig.speed(world);
+    let metrics = rig.metrics();
     info!(
         "Avatar A9 ({context}): gap={:.4}m floor_overlap_est={:.4}m angular_peak={:.2}rad/s current={linear:.3}m/s/{angular:.3}rad/s",
-        rig.max_joint_gap, rig.max_floor_penetration, rig.raw_angular_peak
+        metrics.max_joint_gap, metrics.max_floor_penetration, metrics.raw_angular_peak
     );
 }
 
 #[cfg(test)]
+#[path = "trace.rs"]
+mod trace;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn avatar_recovery_rest_window_distinguishes_chatter_from_motion() {
-        // Instantaneous derivative from a tiny distal joint oscillation
-        // exceeds the old 0.8 rad/s gate. The actual stable envelope admits it.
-        assert!(RestWindow::admits(true, 0.18, 1.5, 0.012, 0.02));
-        // The same slow reading cannot conceal cumulative sliding or rolling.
-        assert!(!RestWindow::admits(true, 0.09, 0.4, 0.06, 0.02));
-        assert!(!RestWindow::admits(true, 0.09, 0.4, 0.01, 0.07));
-        assert!(!RestWindow::admits(false, 0.01, 0.1, 0.0, 0.0));
-        assert!(!RestWindow::admits(true, 0.6, 0.1, 0.0, 0.0));
-        assert!(!RestWindow::admits(true, 0.1, 5.0, 0.0, 0.0));
-    }
 
     #[test]
     fn avatar_recovery_rear_slope_solver_probe() {
@@ -726,7 +676,7 @@ mod tests {
         let root = stalker_fixture(world);
         *world.get_mut::<Transform>(root).expect("root") =
             Transform::from_translation(origin).with_rotation(Quat::from_rotation_y(0.20826));
-        let mut rig = Rig::resolve(world, root).expect("rig");
+        let mut rig = rig::resolve(world, root).expect("rig");
         let hit = origin + Vec3::new(-0.04964, 0.95, -0.23482);
         rig.activate(
             world,
@@ -742,7 +692,7 @@ mod tests {
             let world = app.world_mut();
             rig.sample(world);
             rest.observe(&rig, world, 1.0 / 120.0);
-            completed |= rest.elapsed >= 0.6;
+            completed |= rest.elapsed() >= 0.6;
             if tick % 120 == 119 {
                 println!(
                     "rear slope t={} hips={:?} segment speeds={:?}",
@@ -789,7 +739,7 @@ mod tests {
         let mut animation = AnimationPlayer::default();
         animation.play(AnimationNodeIndex::new(1)).repeat();
         let animator = world.spawn(animation).id();
-        let rig = Rig::resolve(world, player).expect("actual rig fixture");
+        let rig = rig::resolve(world, player).expect("actual rig fixture");
         let idle = rig.bind_pose();
         let arm = idle[6].0;
         world
@@ -894,7 +844,7 @@ mod tests {
         }
         let model = world.get::<Children>(player).expect("model")[0];
         let animator = world.spawn(AnimationPlayer::default()).id();
-        let rig = Rig::resolve(world, player).expect("rig");
+        let rig = rig::resolve(world, player).expect("rig");
         let idle = rig.bind_pose();
         let mut avatar = Avatar {
             player,

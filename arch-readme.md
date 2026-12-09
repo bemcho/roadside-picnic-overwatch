@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision` and `gt_path` come
-from the rust-game-template repo, each in `Cargo.toml` as
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path` and
+`gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "f136dccd698e45f861ecad8c58508a2bdb805186"` (tagged
-`roadside-pin-2026-12-09-2` there, so it stays reachable). `gt_settings` owns
+`rev = "41130bcc2d184e5dff8fcbce6fea5986ce1c734c"` (tagged
+`roadside-pin-2026-12-09-3` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -159,11 +159,16 @@ keeps the step height, what gives way (`Weight`, `Crusher`, `Unclimbable`), the
 generated pillar files, streaming and the motors. `gt_path` owns one mover's
 trip search and waypoint order, which Roadside calls `MoveOrder` and runs on the
 crate's default rules (`player/{path,orders}.rs` keep what fills the grid, which
-solids a route sees, the click, the markers and the motors).
+solids a route sees, the click, the markers and the motors). `gt_ragdoll` owns
+the stalker's ragdoll body: its parts and joints, the bounded hit, rest, the
+get-up and its ground fit, on the crate's humanoid and default rules;
+`player/ragdoll/` keeps the knockdown lifecycle, the collision mirror, the
+impacts, where the stalker may stand and the vehicle back-off, and
+`player/ragdoll_experiment/` the lab.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all twelve `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path`, then the Roadside gate.
+  so GitHub has the commit; change all thirteen `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -182,6 +187,7 @@ gt_map = { path = "/path/to/rust-game-template/crates/gt_map" }
 gt_npc = { path = "/path/to/rust-game-template/crates/gt_npc" }
 gt_path = { path = "/path/to/rust-game-template/crates/gt_path" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
+gt_ragdoll = { path = "/path/to/rust-game-template/crates/gt_ragdoll" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
@@ -1017,7 +1023,8 @@ consumed after animation and all ordinary pose overlays, before transforms
 propagate. Active animation clips stop and the player's exclusive marker
 prevents ordinary movement and bone writers. FixedPostUpdate samples solved
 poses at 120 Hz. PostUpdate reconstructs the skinned pose from interpolated
-bodies on a stable gameplay root tracking the pelvis. The shared rig and
+bodies on a stable gameplay root tracking the pelvis. The rig (`gt_ragdoll`'s
+`Ragdoll` on the crate's humanoid, bound by `player/ragdoll/rig.rs`) and the
 placement helpers are reused by the sandbox. Supported recovery rebases the
 root with the physical skin preserved, removes joints and bodies, and checks
 the authored rise's support and volume samples; then it restores the idle

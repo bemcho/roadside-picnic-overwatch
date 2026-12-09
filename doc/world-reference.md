@@ -4365,7 +4365,8 @@ the stalker stands still.
   source-update totals once per second; the web build uses its existing
   collision queries only.
 - **Playable avatar physical recovery (A9, native):**
-  `src/player/ragdoll/{recovery,rig,placement}.rs` shares the lab's 12
+  `src/player/ragdoll/{recovery,rig,placement}.rs` shares with the lab
+  `gt_ragdoll`'s humanoid (`rig.rs` resolves it with the default rules): 12
   articulated bodies, 11 anatomically limited joints and authored face-up/down
   rise key poses. The normal player begins controlled. A world-space
   `Knockdown` message targets the player at a contact point with a requested
@@ -4492,8 +4493,9 @@ the stalker stands still.
   cover gun targeting and other anomaly branches. The full release matrix
   and limitations are indexed in the retained report.
 - **Experimental ragdoll laboratory (A12, isolated app):**
-  `src/player/ragdoll_experiment/{mod,scene,ground,impact,timing}.rs`; shared
-  rig, anatomical limits and clearance under `src/player/ragdoll/`.
+  `src/player/ragdoll_experiment/{mod,scene,ground,impact,timing}.rs`; the rig
+  and anatomical limits are `gt_ragdoll`'s, bound in `src/player/ragdoll/rig.rs`,
+  and standing placement is shared from `src/player/ragdoll/`.
   The separate native app is enabled only by both Cargo's non-default
   `experimental-ragdoll` feature and `--experimental-ragdoll`; native stock
   builds use Avian for A8 collision and A9/A10 recovery, and flagged runs never install the
