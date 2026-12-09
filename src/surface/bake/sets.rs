@@ -250,18 +250,26 @@ fn ground_clods(sample: &Sample, cell_m: f32, share: f32, salt: u32) -> Stone {
     stones(sample, layer, salt)
 }
 
+/// How much of a soil clod's cover shows toward its foot: 0 at the rim, 1 from
+/// a fifth of the rise in, so a clod melts into the dirt round it instead of
+/// ending in a hard edge (a texel's `cover` steps from 0 to 1 there).
+const CLOD_RIM_RISE: f32 = 0.2;
+
 fn soil(sample: &Sample) -> Texel {
     let soil = soil_micro(sample);
     let mottle = sample.fbm(0.4, 3, 0.5, 149);
     let clods = ground_clods(sample, 0.10, 0.65, 191);
     // Gravel patches: -1 where the dirt shows, 1 where the gravel does.
     let patches = (saturate(0.5 + 1.6 * sample.fbm(0.12, 3, 0.55, 193)) - 0.5) * 2.0;
-    let clod_shade = clods.cover * (mix(-0.75, 1.45, clods.tone) + 0.3 * clods.rise);
+    let body = clods.cover * smoothstep(0.0, CLOD_RIM_RISE, clods.rise);
+    // The clods differ mostly in brightness (a wide span), and hardly in hue.
+    let clod_shade = body * (mix(-0.85, 1.6, clods.tone) + 0.3 * clods.rise);
     let shade = 1.0 + 1.05 * soil.shade + 0.85 * mottle + clod_shade + 0.65 * patches;
     // Pebbles are a little greyer than the dirt round them, and each clod
-    // leans warm or cool.
+    // leans a hair warm or cool: R and B move in opposite directions by a few
+    // per cent, so the hue stays in the swatch mean's family.
     let grey = (SOIL.albedo[0] + SOIL.albedo[1] + SOIL.albedo[2]) / 3.0;
-    let lean = 0.25 * (clods.tone - 0.5) * clods.cover;
+    let lean = 0.07 * (clods.tone - 0.5) * body;
     let color: [f32; 3] = std::array::from_fn(|i| {
         let channel = mix(SOIL.albedo[i], grey, 0.3 * soil.stone);
         channel * (1.0 + lean * [1.0, 0.0, -1.0][i])
