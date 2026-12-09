@@ -49,9 +49,14 @@ impl Plugin for SavesPlugin {
                 Update,
                 // What the list chose acts in the frame it was chosen, so the
                 // rows it changes are drawn and the cursor fitted in that frame.
+                // Only while a list is open: an app with no save plumbing (a
+                // test's, the HUD's) hosts the plugin without the messages and
+                // slots a pick writes. A choice of another dialog is skipped by
+                // its entity, so none is left to a list opened later.
                 act_on_save_list
                     .after(DialogSystems::Input)
-                    .before(DialogSystems::Draw),
+                    .before(DialogSystems::Draw)
+                    .run_if(resource_exists::<SaveList>),
             );
     }
 }
@@ -345,14 +350,9 @@ fn act_on_save_list(
     mut chosen: MessageReader<DialogChosen>,
     roots: Query<(), With<MenuRoot>>,
     mut dialogs: Query<&mut Dialog, With<MenuRoot>>,
-    list: Option<ResMut<SaveList>>,
+    mut list: ResMut<SaveList>,
     mut effects: MenuEffects,
 ) {
-    let Some(mut list) = list else {
-        // Read them anyway: none may be left for a list opened later.
-        chosen.clear();
-        return;
-    };
     for &DialogChosen { dialog, choice } in chosen.read() {
         if !roots.contains(dialog) {
             continue;
