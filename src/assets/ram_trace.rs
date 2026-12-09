@@ -36,6 +36,7 @@
 //! the [`adapter`] module is ported: how the app is built and how the fill is read.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bevy::asset::io::{AssetReaderError, Reader};
@@ -171,12 +172,16 @@ impl Scene {
         paths
     }
 
-    /// Writes the files into a fresh folder of their own.
+    /// Writes the files into a fresh folder of their own. The folder is unique
+    /// to the call: the tests that build the trace run in parallel threads of one
+    /// process and would otherwise wipe each other's files mid-scene.
     fn write_files(&self) -> PathBuf {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!(
-            "roadside-ram-trace-{}-{}",
+            "roadside-ram-trace-{}-{}-{}",
             std::process::id(),
-            self.name
+            self.name,
+            NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&root);
         for (i, path) in self.on_disk.iter().enumerate() {
