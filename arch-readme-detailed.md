@@ -1065,7 +1065,8 @@ The fragment (`terrain.wesl:615-825`):
    sizes, the warp and the slide depend on the surface detail: classic samples
    the 128 px swatches at 2.3 m and 1.8 m a repeat (warp 1.9 m and 1.7 m, slide
    0.07 m); procedural samples the baked `grass` and `soil` sets (3 m, warp
-   2.5 m and 2.8 m, slide 0.03 m, `ground_scale()`), whose normals have y up the
+   1.3 m for both (more than 2.67 m folds the maps: the value noise over 4 m
+   cells has a slope of 0.375 m per metre), no slide, `ground_scale()`), whose normals have y up the
    texture, so `ground_gradient` flips it. Same bindings 100-106 either way:
    `GroundLayers::draw_ground_at` (`terrain_material.rs`) picks the six
    handles by `assets::ground_maps(detail)`, at build and again from
@@ -1575,8 +1576,8 @@ model space, or the swap jumps.
   `(along, -y) / 2` so the map's up is the wall's up) and the shell grime
   (114-115, the shell's own `in.uv` through `shell_uv`), builds panel seams
   (`line_cover`, `groove`), the chip cover (`chip_chance` above the baked
-  field `a`, edges by `fwidth(field)`, averaged to the share when finer than
-  6 mm), primer ring, bare steel and rust, the paint-layer edge normal (the
+  field `a`, edges by `fwidth(field)`, averaged to the share when wider than
+  the 5 cm chips, `CHIP_GRAIN`), primer ring, bare steel and rust, the paint-layer edge normal (the
   surface gradient of the cover's screen derivatives), rust streaks
   (`rust_streaks`) and the outer faces' rain (`wet_surface`). Why not
   stochastic tiling: it would blend the chip field and lose the edges the

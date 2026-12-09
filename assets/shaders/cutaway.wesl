@@ -136,8 +136,11 @@ const PAINT_THICKNESS: f32 = 0.0004;
 // footprint of the field's edge, one step of its 8 bits.
 const PRIMER_RING: f32 = 0.02;
 const CHIP_EDGE_MIN: f32 = 0.004;
-// The finest chips: no smaller than this show, and averaged by the share chipped when finer.
-const CHIP_GRAIN: f32 = 0.006;
+// The coarse chips the field is thresholded for, 5 cm (the 10 to 15 cm ones are above it): the
+// threshold is exact for pixels up to 12 mm wide (`shows` fades it from a quarter to a half of
+// this) and the share chipped past 25 mm. From the walk camera the wall's pixel is 3 to 10 mm,
+// so the large chips keep their edges there; a finer value (it was 6 mm) lost every chip.
+const CHIP_GRAIN: f32 = 0.05;
 const PRIMER_OXIDE: vec3<f32> = vec3<f32>(0.20, 0.07, 0.05);
 const PRIMER_GREY: vec3<f32> = vec3<f32>(0.11, 0.11, 0.12);
 const WALL_BARE_STEEL: vec3<f32> = vec3<f32>(0.36, 0.36, 0.38);

@@ -513,6 +513,32 @@ pub(crate) fn preload_game_assets(
                 load_repeating_with_tier(&server, surface, false, level).untyped(),
             ]);
         }
+        // The rest of the procedural maps: the asphalt and mud the terrain binds and the
+        // hangar walls' paint, each loaded with the tier's sampler and held here so the
+        // splash waits for them (a material with an unloaded image is not drawn at all).
+        for [albedo, normal, surface] in [
+            [
+                SURFACE_ASPHALT_ALBEDO,
+                SURFACE_ASPHALT_NORMAL,
+                SURFACE_ASPHALT_SURFACE,
+            ],
+            [SURFACE_MUD_ALBEDO, SURFACE_MUD_NORMAL, SURFACE_MUD_SURFACE],
+            [
+                SURFACE_PAINTED_STEEL_ALBEDO,
+                SURFACE_PAINTED_STEEL_NORMAL,
+                SURFACE_PAINTED_STEEL_SURFACE,
+            ],
+        ] {
+            assets.0.extend([
+                load_repeating_with_tier(&server, albedo, true, level).untyped(),
+                load_repeating_with_tier(&server, normal, false, level).untyped(),
+                load_repeating_with_tier(&server, surface, false, level).untyped(),
+            ]);
+        }
+        // The shell's grime is read with the loader's default sampler, as the shell loads it.
+        assets
+            .0
+            .push(server.load::<Image>(HANGAR_SHELL_GRIME).untyped());
     }
     assets.0.extend([
         server.load::<Image>(SPLASH_HANGAR).untyped(),
