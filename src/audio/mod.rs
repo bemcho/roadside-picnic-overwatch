@@ -3,6 +3,8 @@
 mod ambience;
 mod anomalies;
 mod blasts;
+#[cfg(test)]
+mod clip_trace;
 mod creatures;
 mod effects;
 mod falloff;
