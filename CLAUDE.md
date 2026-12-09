@@ -711,10 +711,10 @@ view, open state, wheel, arrow slide, fog of war and the survey grid
 limits and the posed pillars and calls it) (`world/collision.rs` keeps
 `STEP_HEIGHT` as `PILLARS`, `Weight`/`Crusher`/`Unclimbable` and the pillar-file
 tests; `player/{mod,actions}.rs` keep `STALKER_WALK`, the keys, the bodies and
-the pickup); `gt_path` owns one
-mover's trip search and waypoint order, which Roadside calls `MoveOrder` and
-runs on the crate's default rules (`player/{path,orders}.rs` keep what fills the
-grid, which solids a route sees, the click, the markers and the motors);
+the pickup); `gt_path` owns one mover's trip search and waypoint order, which
+Roadside calls `MoveOrder` and runs on the crate's default rules
+(`player/{path,orders}.rs` keep what fills the grid, which solids a route sees,
+the click, the markers and the motors);
 `gt_ragdoll` owns the stalker's ragdoll body: its parts and joints, the bounded
 hit, rest, the get-up and its ground fit, on the crate's humanoid and default
 rules (`player/ragdoll/` keeps the knockdown lifecycle, the collision mirror,

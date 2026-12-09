@@ -158,8 +158,8 @@ the pen. `gt_collision` owns the upright-pillar model and its queries, and the
 walker (`Walker::step`, the stalker's motor: `move_player` builds its intent,
 limits and posed pillars); Roadside keeps the step height, what gives way
 (`Weight`, `Crusher`, `Unclimbable`), the generated pillar files, streaming,
-the rules (`STALKER_WALK`), the keys, the bodies and the pickup. `gt_path` owns one mover's
-trip search and waypoint order, which Roadside calls `MoveOrder` and runs on the
+the rules (`STALKER_WALK`), the keys, the bodies and the pickup. `gt_path`
+owns one mover's trip search and waypoint order, which Roadside calls `MoveOrder` and runs on the
 crate's default rules (`player/{path,orders}.rs` keep what fills the grid, which
 solids a route sees, the click, the markers and the motors). `gt_ragdoll` owns
 the stalker's ragdoll body: its parts and joints, the bounded hit, rest, the
