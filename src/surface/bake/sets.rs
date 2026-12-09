@@ -297,13 +297,48 @@ fn grass(sample: &Sample) -> Texel {
     }
 }
 
+/// `sample` moved by a smooth noise, up to about `amplitude_m` each way (x takes
+/// two octaves from `salt`, y two from `salt + 2`). The noise tiles, so the
+/// shifted pattern does.
+fn warped(sample: &Sample, amplitude_m: f32, feature_m: f32, salt: u32) -> Sample {
+    let shift = |salt| 1.6 * amplitude_m * sample.fbm(feature_m, 2, 0.5, salt);
+    Sample {
+        at: [sample.at[0] + shift(salt), sample.at[1] + shift(salt + 2)],
+        ..*sample
+    }
+}
+
+/// The churned ground's clods: two layers of cells (14 and 7 cm) whose points
+/// are shifted by a warp, and each clod 0.2 to 0.8 of its cell in radius, so
+/// the clods come in every size from 3 to 22 cm, in no lattice. (One layer of
+/// 12 cm cells and radii 0.3 to 0.7 was a field of 7 to 17 cm discs.) The
+/// higher clod of the two shows its tone and height; the cover is both's.
+fn mud_clods(sample: &Sample) -> Stone {
+    let layer = |cell_m| Stones {
+        cell_m,
+        share: 0.5,
+        radius: [0.2, 0.8],
+    };
+    let big = stones(&warped(sample, 0.04, 0.2, 181), layer(0.14), 131);
+    let small = stones(&warped(sample, 0.024, 0.12, 185), layer(0.07), 171);
+    let top = if big.cover * big.rise >= small.cover * small.rise {
+        big
+    } else {
+        small
+    };
+    Stone {
+        cover: big.cover.max(small.cover),
+        ..top
+    }
+}
+
 fn mud(sample: &Sample) -> Texel {
     let layer = |cell_m, share, radius| Stones {
         cell_m,
         share,
         radius,
     };
-    let clods = stones(sample, layer(0.12, 0.5, [0.3, 0.7]), 131);
+    let clods = mud_clods(sample);
     let crumbs = stones(sample, layer(0.03, 0.6, [0.25, 0.6]), 133);
     let clod_h = clods.cover * clods.rise * 0.02;
     let crumb_h = crumbs.cover * crumbs.rise * 0.004;
@@ -316,7 +351,9 @@ fn mud(sample: &Sample) -> Texel {
     let trough = (1.0 - clods.cover) * (0.2 + 0.8 * smoothstep(0.1, 0.9, 0.5 - ruts));
 
     let mut shade = 1.0 + 0.3 * tone + 0.25 * grain - 0.2 * ridges.abs();
-    shade *= mix(1.0, mix(0.6, 1.5, clods.tone), clods.cover * 0.7);
+    // A clod is lighter on its top than at its foot, not a flat disc.
+    let clod_tone = mix(0.6, 1.5, clods.tone) * (0.8 + 0.4 * clods.rise);
+    shade *= mix(1.0, clod_tone, clods.cover * 0.7);
     shade *= mix(1.0, mix(0.7, 1.3, crumbs.tone), crumbs.cover * 0.5);
     shade *= 1.0 - 0.3 * trough;
     Texel {
@@ -803,6 +840,64 @@ mod tests {
         let slick = mean_where(&maps, &maps.roughness, true, 0.5);
         let dull = mean_where(&maps, &maps.roughness, false, 0.5);
         assert!(slick < dull - 0.05, "{slick} against {dull}");
+    }
+
+    #[test]
+    fn the_muds_clods_come_in_every_size_and_not_in_a_lattice() {
+        // The lengths of the runs of clod along each row of a 256 texel map:
+        // discs of one size make runs of one size. Their spread (the
+        // coefficient of variation) was 0.57 with the single layer of 12 cm
+        // cells, 0.82 with the warped layers.
+        const SIZE: usize = 256;
+        let texel_m = MUD.tile_m / SIZE as f32;
+        let covered = |x: usize, y: usize| {
+            let at = [x, y].map(|i| (i as f32 + 0.5) * texel_m);
+            x < SIZE
+                && mud_clods(&Sample {
+                    tile_m: MUD.tile_m,
+                    at,
+                    texel_m,
+                    seed: 9,
+                })
+                .cover
+                    > 0.5
+        };
+        let mut runs = Vec::new();
+        for y in 0..SIZE {
+            let mut run = 0;
+            for x in 0..=SIZE {
+                if covered(x, y) {
+                    run += 1;
+                } else if run > 0 {
+                    runs.push(run as f32);
+                    run = 0;
+                }
+            }
+        }
+        let mean = runs.iter().sum::<f32>() / runs.len() as f32;
+        let spread = (runs.iter().map(|r| (r - mean).powi(2)).sum::<f32>() / runs.len() as f32)
+            .sqrt()
+            / mean;
+        assert!(spread >= 0.7, "{spread} over {} runs", runs.len());
+    }
+
+    #[test]
+    fn the_muds_clod_cells_are_warped_by_centimeters_and_the_warp_tiles() {
+        let sample = |at| Sample {
+            tile_m: MUD.tile_m,
+            at,
+            texel_m: MUD.tile_m / MUD.size as f32,
+            seed: 9,
+        };
+        let moved = |p: [f32; 2]| {
+            let shifted = warped(&sample(p), 0.04, 0.2, 181);
+            (shifted.at[0] - p[0]).hypot(shifted.at[1] - p[1])
+        };
+        let furthest = points(MUD.tile_m).map(moved).fold(0.0, f32::max);
+        assert!((0.02..0.07).contains(&furthest), "{furthest}");
+        for [x, y] in points(MUD.tile_m).take(100) {
+            assert!((moved([x, y]) - moved([x + MUD.tile_m, y])).abs() < 1.0e-4);
+        }
     }
 
     #[test]
