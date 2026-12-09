@@ -211,19 +211,6 @@ fn grain_depth(xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, height_mean: f32) ->
     return (1.0 - clamp(height, 0.0, 1.0)) * GRAIN_DEPTH;
 }
 
-// How much wider than the pixel the single step reads the grain's height. The step shifts the
-// lookup by up to GRAIN_DEPTH / 0.32 (the along vector's grazing limit): the procedural grain
-// has 1 mm texels, so a pixel narrower than the shift would read a different pebble per pixel
-// and scramble the aggregate. The height is read at a mip whose texel is at least the shift.
-@if(SURFACE_PROCEDURAL)
-fn single_step_footprint(pixel_size: f32) -> f32 {
-    return max(1.0, GRAIN_DEPTH / 0.32 / pixel_size);
-}
-@else
-fn single_step_footprint(pixel_size: f32) -> f32 {
-    return 1.0;
-}
-
 // Where the view ray meets the asphalt, as how deep it has gone: a march through the grain and
 // crack depths near the camera, a single step on the grain's own height farther out.
 fn asphalt_hit(
@@ -231,8 +218,7 @@ fn asphalt_hit(
     height_mean: f32,
 ) -> f32 {
     if pixel_size >= RELIEF_NEAR {
-        let wide = single_step_footprint(pixel_size);
-        return grain_depth(xz, dx * wide, dy * wide, height_mean);
+        return grain_depth(xz, dx, dy, height_mean);
     }
     // The crack's depth fades out so that the march and the single step meet.
     let relief = 1.0 - smoothstep(0.5 * RELIEF_NEAR, RELIEF_NEAR, pixel_size);

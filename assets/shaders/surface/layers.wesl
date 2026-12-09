@@ -57,7 +57,9 @@ fn stochastic(
 // `stochastic` for a map of directional features (ridges, ruts): every lattice point also turns
 // the map by its own angle about the origin, so no direction runs the same way across the ground.
 // A tangent normal is turned back to the ground's frame (`unturn`: its xy are stored as 0 to 1;
-// its mean, flat, is the same in any frame). Procedural only: it is not used by classic.
+// its mean, flat, is the same in any frame). The baked normals are stored y UP the texture (against v,
+// like `ground_gradient`'s procedural variant), so the turn is undone in the y-down frame: flip y,
+// apply the transposed turn, flip y back. Procedural only: it is not used by classic.
 fn stochastic_turned(
     tex: texture_2d<f32>, samp: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, mean: vec4<f32>,
     unturn: bool,
@@ -80,7 +82,9 @@ fn stochastic_turned(
                 tex, samp, turn * uv + lattice_offset(lattice), turn * dx, turn * dy,
             );
             if unturn {
-                texel = vec4<f32>(transpose(turn) * (texel.xy * 2.0 - 1.0) * 0.5 + 0.5, texel.zw);
+                let down = (texel.xy * 2.0 - 1.0) * vec2<f32>(1.0, -1.0);
+                let back = transpose(turn) * down;
+                texel = vec4<f32>(vec2<f32>(back.x, -back.y) * 0.5 + 0.5, texel.zw);
             }
             blend += texel * weight;
             energy += weight * weight;
