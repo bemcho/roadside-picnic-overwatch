@@ -1356,8 +1356,7 @@ the stalker stands still.
   (`GRAIN_DEPTH`), roughness stored as roughness and widened by the normals'
   lost length (Toksvig, read from one plain tap of the normal map, not from the
   blended normal, whose length follows the lattice); beyond the march
-  (`RELIEF_NEAR`) the single step reads the grain's height at a mip whose texel
-  is at least its largest shift (`single_step_footprint`); the relief march and the crack decals, `asphalt_crack`,
+  (`RELIEF_NEAR`) the single step reads the grain's height as it is; the relief march and the crack decals, `asphalt_crack`,
   and the Zone's road kit strip are unchanged. In the rain `wet_road` replaces
   the ground's wet model on the tar: strong darkening (porosity 0.7), water
   standing first in the tyre ruts (the road mask's green) and the decal cracks,
