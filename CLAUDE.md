@@ -585,8 +585,9 @@ src/
 ├── audio/           # synthesized ambience, effects, positional creature cues
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
 ├── render/          # renderer tuning (CPU light clustering, unseen rigs' animation)
-├── surface/         # procedural surfaces: the wet model's hollows (water.rs) and, as an ignored
-│                    #   test only, the bake of the surface maps (bake/; tools/encode_surface_maps.py)
+├── surface/         # procedural surfaces: the wet model's ramps (water.rs: `Ramp`, `level`) and,
+│                    #   in assets/shaders/surface/wet.wesl, its hollows; as an ignored test only, the
+│                    #   bake of the surface maps (bake/; tools/encode_surface_maps.py)
 ├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
 │                    #   spots, Chapter 4's hazards and the crater seal, the saved
 │                    #   victim remains (remains.rs); the artifacts the

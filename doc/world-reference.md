@@ -589,8 +589,10 @@ the stalker stands still.
   Rust: `Ramp { rise_h, drain_h }` and `level`); `raining` is 1 while the sky
   is rain (rain days are on or off for now). A rain day that follows another
   starts wet and full. `world/surface_sync.rs` writes them as `surface_weather`
-  (wet, puddles, raining) on the terrain and hangar materials in `InGame`,
-  paused too, and only when a lane moved by more than 1/512.
+  (wet, puddles, raining) on the terrain material in `InGame`, paused too, only
+  in `Procedural`/`Unfiltered`, when a lane moved by more than 1/512 or should
+  be exactly dry (0) or full (1) and is not; the hangar shell's uniform stays
+  unwritten until its surfaces read it.
 - **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/{field,render}.rs`,
   `assets/shaders/ground_fog.wesl`): a custom render pass (after the main pass)
   raymarches a thin layer that follows the terrain or open water. Its top sits
@@ -4826,12 +4828,12 @@ the stalker stands still.
   `assets/textures/surface/`): three generated sets, `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
   field) and `concrete` (4 m, 1.95 mm, A the crack depth), each an albedo, a
-  normal and a surface map (R AO, G roughness, B height) of 2048 squared in
-  KTX2 with 12 mips, in Git LFS. No material loads them yet. Rebake with
-  `SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest
-  bake_surface_maps -- --ignored --nocapture`, then `python3
-  tools/encode_surface_maps.py target/surface-bake assets/textures/surface
-  --sources <png dir>`.
+  normal and a surface map (R AO, G roughness, B height, A the set's own
+  channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. No material
+  loads them yet. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
+  cargo test --profile playtest bake_surface_maps -- --ignored --nocapture`,
+  then `python3 tools/encode_surface_maps.py target/surface-bake
+  assets/textures/surface --sources <png dir>`.
   *GPU governor* (`gt_gpu`'s `GpuGovernorPlugin`, on Roadside's ladder and
   glue in `src/render/governor.rs`): the card's size picks
   where quality starts; the time the GPU actually spends per frame moves it.
