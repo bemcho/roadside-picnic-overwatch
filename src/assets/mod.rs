@@ -20,6 +20,8 @@ use gpu_scans::{GpuTier, TierLevel};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ram_source;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod ram_trace;
 
 pub const SPLASH_HANGAR: &str = "textures/splash/hangar.png";
 /// The player's stalker: the soldier scan, rigged by `tools/rig_stalker.py`.

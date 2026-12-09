@@ -135,6 +135,9 @@ fn draw_order_route(
     );
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod trace;
+
 #[cfg(test)]
 mod tests {
     use super::*;
