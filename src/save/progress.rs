@@ -4,8 +4,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use bevy::prelude::*;
+use gt_map::{Pins, Strokes};
 
-use crate::world::{MapMarks, MapStrokes, SitesFound, baked_spot, resolve_prop, survey_from_cells};
+use crate::world::{SitesFound, baked_spot, resolve_prop, survey_from_cells};
 use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::dropped::Dropped;
@@ -54,11 +55,11 @@ const WRECK: &str = "wreck";
 /// wrecked, written after the wrecks.
 const DAMAGE: &str = "damage";
 /// The key of a map mark's line, `mark <x> <z> <note>`, one per pin the player
-/// put on the M map (`world::MapMarks`), written after the damage lines. The
+/// put on the M map (`gt_map::Pins`), written after the damage lines. The
 /// note is the rest of the line, with `\\`, newline and carriage return escaped.
 const MARK: &str = "mark";
 /// The key of a pen stroke's line, `stroke <colour> <x> <z> <x> <z>...`, one
-/// per stroke the player drew on the M map (`world::MapStrokes`), written
+/// per stroke the player drew on the M map (`gt_map::Strokes`), written
 /// after the marks.
 const STROKE: &str = "stroke";
 /// The key of the line listing the Zone sites the stalker has come near,
@@ -120,10 +121,10 @@ pub(crate) struct Progress {
     pub fleet: Fleet,
     /// The player's own pins on the M map (`mark` lines); none in a save from
     /// before them.
-    pub marks: MapMarks,
+    pub marks: Pins,
     /// The players' own pen strokes on the M map (`stroke` lines); none in a
     /// save from before them.
-    pub strokes: MapStrokes,
+    pub strokes: Strokes,
     /// The Zone sites on the map (`sites` line); a save from before the line
     /// shows those in its surveyed cells.
     pub sites: SitesFound,
@@ -169,8 +170,8 @@ impl Progress {
         let dropped: String = self.dropped.lying().iter().map(dropped_line).collect();
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
         let damage = damage_lines(&self.fleet);
-        let marks = self.marks.to_lines();
-        let strokes = self.strokes.to_lines();
+        let marks = self.marks.to_lines(MARK);
+        let strokes = self.strokes.to_lines(STROKE);
         let sites: Vec<String> = self.sites.0.iter().map(u8::to_string).collect();
         let sites = format!("{SITES} {}\n", sites.join(" ")).replace(" \n", "\n");
         let chapter = match (self.chapter_one, self.epilogue_owed) {
@@ -308,6 +309,10 @@ impl Progress {
                 .map(|explored| SitesFound::surveyed(&explored))
                 .unwrap_or_default(),
         };
+        let (strokes, bad_lines) = Strokes::from_lines(STROKE, &strokes);
+        for line in bad_lines {
+            warn!("{line}");
+        }
         Some(Self {
             hours,
             stalker: Vec3::new(x, y, z),
@@ -350,8 +355,8 @@ impl Progress {
                 .collect(),
             wrecks: read_wrecks(&wrecks),
             fleet: read_damage(&damage),
-            marks: MapMarks::from_lines(&marks),
-            strokes: MapStrokes::from_lines(&strokes),
+            marks: Pins::from_lines(MARK, &marks),
+            strokes,
             sites,
         })
     }
@@ -740,8 +745,8 @@ pub(crate) fn sample() -> Progress {
         dropped: Dropped::default(),
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
-        marks: MapMarks::default(),
-        strokes: MapStrokes::default(),
+        marks: Pins::default(),
+        strokes: Strokes::default(),
         sites: SitesFound([2, 5].into()),
     }
 }
@@ -990,12 +995,8 @@ mod tests {
     fn map_marks_round_trip_in_a_save_and_old_saves_read_without_them() {
         let mut saved = progress();
         assert!(!saved.to_text().contains("mark"), "none written for none");
-        saved
-            .marks
-            .place(Vec2::new(-512.5, 80.25), "camp by the well");
-        saved
-            .marks
-            .place(Vec2::new(30.0, -7.0), "line one\nsurveyed 1\\ x");
+        saved.marks.place([-512.5, 80.25], "camp by the well");
+        saved.marks.place([30.0, -7.0], "line one\nsurveyed 1\\ x");
         let text = saved.to_text();
         assert_eq!(text.matches("\nmark ").count(), 2);
         let read = Progress::from_text(&text).expect("a save");
@@ -1003,7 +1004,7 @@ mod tests {
         assert_eq!(read, saved);
         // A save from before the marks has none and reads as ever.
         let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("an old save");
-        assert!(old.marks.marks().is_empty());
+        assert!(old.marks.pins().is_empty());
         assert_eq!(old.found, vec![3, 9, 12]);
     }
 
@@ -1015,15 +1016,11 @@ mod tests {
         // line in the save, `find("\nmark ")` is `None` and any stroke line
         // passes.
         assert!(
-            saved.marks.place(Vec2::new(-512.0, 80.0), "camp"),
+            saved.marks.place([-512.0, 80.0], "camp"),
             "a mark to order the strokes against"
         );
-        saved
-            .strokes
-            .place(0, &[Vec2::new(-512.5, 80.25), Vec2::new(-500.0, 90.0)]);
-        saved
-            .strokes
-            .place(4, &[Vec2::new(30.0, -7.0), Vec2::new(1.0, 2.0)]);
+        saved.strokes.place(0, &[[-512.5, 80.25], [-500.0, 90.0]]);
+        saved.strokes.place(4, &[[30.0, -7.0], [1.0, 2.0]]);
         let text = saved.to_text();
         assert_eq!(text.matches("\nstroke ").count(), 2, "one line each");
         assert_eq!(text.matches("\nmark ").count(), 1, "and the mark's own");
@@ -1046,6 +1043,33 @@ mod tests {
         let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("an old save");
         assert!(old.strokes.is_empty());
         assert_eq!(old.found, vec![3, 9, 12]);
+    }
+
+    #[test]
+    fn a_saved_map_reads_and_writes_back_byte_for_byte() {
+        // The save text of the pins and strokes is the game's own: two mark
+        // lines (one with an escaped backslash, one with an empty note) and two
+        // stroke lines, read and written again, are the same bytes in the same
+        // place.
+        let marks = "mark -512.5 80.25 camp by the \\\\ well\nmark 30 -7 \n";
+        let strokes = "stroke 0 -512.5 80.25 -500 90\nstroke 4 30 -7 1 2 3 4\n";
+        let text = sample().to_text();
+        let (before, after) = text
+            .split_once("\nsites ")
+            .expect("the sites line follows the map's marks");
+        let mut with_map = String::new();
+        with_map.push_str(before);
+        with_map.push('\n');
+        with_map.push_str(marks);
+        with_map.push_str(strokes);
+        with_map.push_str("sites ");
+        with_map.push_str(after);
+        let read = Progress::from_text(&with_map).expect("a save");
+        assert_eq!(read.marks.pins().len(), 2);
+        assert_eq!(read.marks.pins()[0].note, "camp by the \\ well");
+        assert_eq!(read.marks.pins()[1].note, "");
+        assert_eq!(read.strokes.strokes().len(), 2);
+        assert_eq!(read.to_text(), with_map, "written back byte for byte");
     }
 
     /// A v2 save from before remains, as the game wrote it.

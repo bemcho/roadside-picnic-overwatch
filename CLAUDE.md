@@ -370,7 +370,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 
 | Section | Code |
 |---|---|
-| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_input,locator}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
 | Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `src/surface/bake/sets.rs`); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `surface/bake/`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
@@ -726,8 +726,11 @@ holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
 writes); `gt_npc` steers the guards' beats and Arthur's trail
 (`player/` keeps their motors, gaits and orders); `gt_map` owns the M map's
-view, open state, wheel, arrow slide, fog of war and the survey grid
-(`ui/map.rs` keeps the sheet, what is drawn on it, the pins and the pen);
+view, open state, wheel, arrow slide, fog of war and the survey grid, and the
+player's own pins, notes and pen (`MapPlugin::marks`: the pointer's gestures, the
+undo, the drawing, their save lines); `ui/map.rs` keeps the sheet and what is
+drawn on it, `ui/map_input.rs` the note's and digits' keys and the presses it
+hides from the game;
 `gt_collision` owns the upright-pillar model and its queries, and the walker
 (`Walker::step`, the stalker's motor: `move_player` builds the intent, the
 limits and the posed pillars and calls it) (`world/collision.rs` keeps

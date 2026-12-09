@@ -14,11 +14,11 @@
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
+use gt_map::MapDraft;
 
 use super::Player;
 use super::vehicle::{Driving, Galosh};
 use crate::states::{CutScene, InGamePhase};
-use crate::ui::MapDraft;
 use crate::world::WorldClock;
 
 /// Below this daylight the lamps come on.

@@ -14,8 +14,9 @@
 //!
 //! The overlay, its view (wheel and arrows) and the fog of war are `gt_map`'s,
 //! set up here by [`add_map`]; the map's own content is hung on the crate's
-//! nodes once, on entering the game ([`dress_map`]). The pins and the pen are
-//! `map_pins` and `map_pen`.
+//! nodes once, on entering the game ([`dress_map`]). The player's pins, notes and
+//! pen are `gt_map`'s too (its `marks`); `map_input` is the game's part of them,
+//! the keys and the presses it hides.
 
 use std::f32::consts::TAU;
 
@@ -26,20 +27,18 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiSystems;
 use gt_map::{
-    CloseFullMap, FogStyle, FullMap, FullMapChrome, FullMapFrame, FullMapKeys, FullMapOpen,
-    KeySlide, Layers, MapAnchor, MapArea, MapBackground, MapHit, MapPlugin, MapStyle, MapSystems,
-    MapView, OpenFullMap, SetMapBackground, SheetLayer,
+    CloseFullMap, FogStyle, FullMap, FullMapChrome, FullMapKeys, FullMapOpen, KeySlide, Layers,
+    MapAnchor, MapArea, MapBackground, MapDraft, MapHit, MapPlugin, MapStyle, MapSystems,
+    MarkSettings, OpenFullMap, SetMapBackground, SheetLayer,
 };
 
-use super::map_pen::{self, MapPen, StrokeSegment};
-use super::map_pins::{self, MapDraft, MapHand, PinStroke};
-use super::{MapArrows, text};
+use super::{MapArrows, map_input, text};
 use crate::assets;
 use crate::player::Player;
 use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
 use crate::world::{
-    MAP_SIZE, METERS_PER_PIXEL, MapMarks, MapStrokes, PAINTED_AT, SHEET_SIZE, SITE_COVERS,
-    SitesFound, lattice_hash, sheet_pixel, sheet_world,
+    MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, SITE_COVERS, SitesFound, lattice_hash,
+    sheet_world,
 };
 use crate::zone::{Anomaly, Found, Link, footprint_outline};
 
@@ -54,7 +53,7 @@ const BIRDS: usize = 7;
 const MARKER: f32 = 12.0;
 /// The map overlay's own layer in the UI's global z order. The pause menu sits
 /// at 16, the carried list at 15 and the save list at 20, so the overlay (and a
-/// note lifted one layer above it, `map_pins::NOTE_LAYER`) stays under them.
+/// note lifted one layer above it by `gt_map`) stays under them.
 pub(super) const MAP_LAYER: i32 = 10;
 
 /// The side of the painted sheet in the world, in metres.
@@ -71,6 +70,7 @@ pub(super) const SPAN: [f32; 2] = [MAP_SIZE.x / SHEET_SIZE.x, MAP_SIZE.y / SHEET
 /// The most the map zooms in: a quarter of the painted map's width (and height) shows.
 pub(super) const ZOOM_MAX: f32 = 4.0;
 /// The most the map zooms out: the whole world fits the frame.
+#[cfg(test)]
 pub(super) const ZOOM_MIN: f32 = SPAN[1];
 
 /// Whether the Harmont map is open (M), as a run condition for what the map covers.
@@ -110,6 +110,15 @@ pub(super) fn map_plugin() -> MapPlugin {
             light: FOG_SMOKE,
             seed: 0x3F09,
         }),
+        // The player's pins, notes and pen, in the palette below; the inks and
+        // the undo key are the crate's, which are Roadside's.
+        marks: Some(MarkSettings {
+            keyline: KEYLINE,
+            fill: NOTE_FILL,
+            pin: PIN_FILL,
+            caret: text::MAP_NOTE_CARET.to_string(),
+            ..default()
+        }),
         // The camera, the aim marker and the slide read the open state in the
         // frame M changes it.
         open_schedule: Update.intern(),
@@ -128,15 +137,11 @@ pub(super) fn hold_slide(app: &mut App) {
     );
 }
 
-/// The map's wiring: the crate, the pointer and the note's keys, the toggle,
-/// what is drawn on the sheet, and what ends a stroke.
+/// The map's wiring: the crate (which holds the player's marks and their
+/// pointer), the hidden presses and the note's keys, the toggle, what is drawn
+/// on the sheet, and what ends a stroke.
 pub(super) fn add_map(app: &mut App) {
     app.add_plugins(map_plugin())
-        .init_resource::<MapDraft>()
-        .init_resource::<MapHand>()
-        .init_resource::<MapMarks>()
-        .init_resource::<MapPen>()
-        .init_resource::<MapStrokes>()
         .add_systems(OnEnter(AppState::InGame), dress_map)
         .add_systems(OnExit(AppState::InGame), undress_map);
     add_map_input(app);
@@ -144,15 +149,15 @@ pub(super) fn add_map(app: &mut App) {
     add_map_drawing(app);
 }
 
-/// The pointer and the note's keys, before anything in `Update` reads them.
+/// The presses the map has taken, hidden from the game, and the note's keys,
+/// before anything in `Update` reads them.
 fn add_map_input(app: &mut App) {
     // Ordered after `UiSystems::Focus` as well as the input: that is where
     // `bevy_ui` writes `RelativeCursorPosition` from this frame's mouse
-    // position, and the map reads the pointer through it - an order that let a
-    // click land in the frame before the move would judge the pointer where it
-    // was last frame (onto a swatch and off a stroke). The crate's own input,
-    // the wheel's zoom, runs between the two: drags and strokes follow the view
-    // as it was, presses land on the zoomed one.
+    // position, and the map reads the pointer through it. The crate's own input
+    // (the wheel, then the pins' and pen's presses) is `MapSystems::Input`,
+    // which holds both orders itself; the press is hidden after it, and the
+    // note's keys come after that.
     app.configure_sets(
         PreUpdate,
         MapSystems::Input.run_if(in_state(InGamePhase::Running)),
@@ -160,16 +165,13 @@ fn add_map_input(app: &mut App) {
     .add_systems(
         PreUpdate,
         (
-            map_pins::map_follow
-                .before(MapSystems::Input)
-                .run_if(in_state(InGamePhase::Running)),
-            map_pins::map_press
+            map_input::hide_map_press
                 .after(MapSystems::Input)
                 .run_if(in_state(InGamePhase::Running)),
             // Drain physical digit releases even during a pause or load.
-            map_pins::capture_note_keys
+            map_input::capture_note_keys
                 .in_set(InputCapture)
-                .after(map_pins::map_press),
+                .after(map_input::hide_map_press),
         )
             .after(InputSystems)
             .after(UiSystems::Focus),
@@ -206,63 +208,48 @@ fn add_map_keys(app: &mut App) {
 
 /// What is drawn on the sheet, and what ends a stroke.
 fn add_map_drawing(app: &mut App) {
-    app.add_systems(
+    // The crate's undo and drawing of the marks run in the running game only.
+    app.configure_sets(
+        Update,
+        MapSystems::Marks.run_if(in_state(InGamePhase::Running)),
+    )
+    .add_systems(
         Update,
         (
-            // First after the toggle: the frame the map closes commits the
-            // stroke it interrupted, and Backspace takes back the last kept
-            // one. Both read the open state this frame settled.
-            map_pen::end_pen,
-            map_pen::undo_stroke,
             update_map,
             cover_sites,
             pencil_found,
             fly_map_birds,
-            map_pen::draw_strokes,
-            map_pins::draw_pins,
-            map_pen::draw_swatches,
+            map_input::show_map_hint,
         )
             .chain()
             .after(MapArrows)
             .run_if(in_state(InGamePhase::Running)),
     )
     .add_systems(
-        PostUpdate,
-        map_pins::place_notes
-            .before(UiSystems::Layout)
-            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
-    )
-    .add_systems(
         OnEnter(CutScene::Playing),
-        (close_map, map_pen::end_stroke_any),
+        (close_map, map_input::end_pen_stroke),
     )
     // The pause menu and the death splash take the screen from the map, which
     // may still show underneath: a stroke in flight ends there, with the button
     // still down, never to be resumed by it.
-    .add_systems(OnEnter(InGamePhase::Paused), map_pen::end_stroke_any)
-    .add_systems(OnEnter(InGamePhase::Dead), map_pen::end_stroke_any);
+    .add_systems(OnEnter(InGamePhase::Paused), map_input::end_pen_stroke)
+    .add_systems(OnEnter(InGamePhase::Dead), map_input::end_pen_stroke);
 }
 
 /// A node Roadside hangs on the crate's map.
 #[derive(Component)]
 pub(super) struct MapDressing;
 
-/// The pencil's loop and the player's pin, drawn once.
+/// The pencil's loop, drawn once.
 #[derive(Resource)]
 pub(super) struct MapMarkImages {
     pencil: Handle<Image>,
-    pub(super) pin: Handle<Image>,
 }
 
 /// The hint line under the map.
 #[derive(Component)]
 pub(super) struct MapHint;
-
-/// The sheet's ink layer, between the fog and the birds: the player's own
-/// strokes are its children, so they lie over the fog and the pencilled marks
-/// and under the pins and their notes.
-#[derive(Component)]
-pub(super) struct MapInk;
 
 #[derive(Component)]
 pub(super) struct MapStalker;
@@ -313,7 +300,7 @@ const PENCIL_NAME: f32 = 13.0;
 // dark tone reaches 7:1 against it, and the fog is near black, so only a very
 // bright one does. No single tone is both (`one_tone_cannot_read_over_both`
 // measures the gap), so every mark wears a bright fill and a near-black
-// keyline; `ui/map_pins.rs` holds the contrast tests.
+// keyline; `ui/map_input.rs` holds the contrast tests.
 
 /// The near-black keyline around a bright fill, and the plate under a pin.
 pub(super) const KEYLINE: [u8; 3] = [10, 10, 12];
@@ -323,27 +310,9 @@ pub(super) const NOTE_FILL: [u8; 3] = [245, 243, 235];
 pub(super) const PIN_FILL: [u8; 3] = [86, 180, 233];
 
 /// An sRGB triple as a UI colour.
+#[cfg(test)]
 pub(super) fn ink(rgb: [u8; 3]) -> Color {
     Color::srgb_u8(rgb[0], rgb[1], rgb[2])
-}
-
-/// The eight directions a label's keyline is stamped in: a `TextShadow` draws
-/// one offset copy, so a thick outline around the fill is eight of them.
-const KEYLINE_RING: [(f32, f32); 8] = [
-    (-1.0, -1.0),
-    (0.0, -1.0),
-    (1.0, -1.0),
-    (-1.0, 0.0),
-    (1.0, 0.0),
-    (-1.0, 1.0),
-    (0.0, 1.0),
-    (1.0, 1.0),
-];
-
-/// How thick a label's keyline is: about a tenth of its type, never thinner
-/// than a pixel.
-fn keyline_width(size: f32) -> f32 {
-    (size * 0.11).max(1.0)
 }
 
 /// Spawns `content` at the world point `at` of `parent` (a layer covering the
@@ -374,55 +343,15 @@ pub(super) fn spawn_bright_label<M: Bundle + Clone>(
         ..default()
     };
     let anchored = (marked, MapAnchor(at));
-    spawn_bright_label_layout(commands, parent, layout, content, size, anchored)
-}
-
-/// The immutable keyline offset of a label copy, in logical pixels. A
-/// movable label adds its placement to this rather than to last frame's
-/// translation.
-#[derive(Component, Clone, Copy)]
-pub(super) struct LabelOffset(pub Vec2);
-
-/// The same nine-copy label with a caller-supplied common layout.
-pub(super) fn spawn_bright_label_layout<M: Bundle + Clone>(
-    commands: &mut Commands,
-    parent: Entity,
-    layout: Node,
-    content: &str,
-    size: f32,
-    marked: M,
-) -> Entity {
-    let font = TextFont {
-        font_size: FontSize::Px(size),
-        ..default()
-    };
-    let width = keyline_width(size);
-    let parts = KEYLINE_RING
-        .into_iter()
-        .map(|(dx, dy)| ((dx, dy), KEYLINE, false))
-        .chain([((0.0, 0.0), NOTE_FILL, true)]);
-    let mut fill = Entity::PLACEHOLDER;
-    for ((dx, dy), rgb, is_fill) in parts {
-        let part = commands
-            .spawn((
-                marked.clone(),
-                Text::new(content),
-                font.clone(),
-                TextColor(ink(rgb)),
-                layout.clone(),
-                LabelOffset(Vec2::new(dx * width, dy * width)),
-                UiTransform {
-                    translation: Val2::px(dx * width, dy * width),
-                    ..UiTransform::IDENTITY
-                },
-                ChildOf(parent),
-            ))
-            .id();
-        if is_fill {
-            fill = part;
-        }
-    }
-    fill
+    gt_map::spawn_keyline_label(
+        commands,
+        parent,
+        layout,
+        content,
+        size,
+        [KEYLINE, NOTE_FILL],
+        anchored,
+    )
 }
 
 /// A baked cover rectangle (painted-image pixels) as its corners on the
@@ -435,26 +364,15 @@ fn cover_box([x0, y0, x1, y1]: [f32; 4]) -> (Vec2, Vec2) {
 }
 
 /// Where a world position lies on the sheet, as a share of its width and height.
+#[cfg(test)]
 pub(super) fn on_map(at: Vec2) -> Vec2 {
-    sheet_pixel(at) / SHEET_SIZE
+    crate::world::sheet_pixel(at) / SHEET_SIZE
 }
 
-/// The world position (x, z) of a point of the sheet, a share of it: the pins
-/// and the pen both read the pointer through it.
+/// The world position (x, z) of a point of the sheet, a share of it.
+#[cfg(test)]
 pub(super) fn world_at(map_share: Vec2) -> Vec2 {
     sheet_world(map_share * SHEET_SIZE)
-}
-
-/// Where the view shows a point of the sheet (a share of it), as a share of the
-/// frame.
-pub(super) fn to_frame(view: MapView, share: Vec2) -> Vec2 {
-    Vec2::from_array(view.to_frame(share.to_array()))
-}
-
-/// The point of the sheet (a share of it) at a place in the frame (a share of
-/// the frame): the inverse of [`to_frame`].
-pub(super) fn to_map(view: MapView, frame: Vec2) -> Vec2 {
-    Vec2::from_array(view.to_map(frame.to_array()))
 }
 
 /// Whether the window's pointer lies on the map's frame, from the frame's
@@ -494,26 +412,23 @@ fn label(content: &'static str, size: f32) -> impl Bundle {
 
 /// The crate's nodes the map's content is hung on.
 type CrateNodes<'w, 's> = (
-    Query<'w, 's, Entity, With<FullMapFrame>>,
     Query<'w, 's, (Entity, &'static FullMapChrome)>,
     Query<'w, 's, (Entity, &'static SheetLayer)>,
 );
 
 /// Hangs the map's content on `gt_map`'s nodes: the title and hint round the
-/// frame, the pen's swatches in it, and on the sheet what lies under the fog
-/// and over it; and gives the crate the painted map.
+/// frame, and on the sheet what lies under the fog and over it; and gives the
+/// crate the painted map.
 pub(super) fn dress_map(
     mut commands: Commands,
     server: Res<AssetServer>,
     mut images: ResMut<Assets<Image>>,
-    pen: Res<MapPen>,
-    (frames, chrome, layers): CrateNodes,
+    (chrome, layers): CrateNodes,
     mut background: MessageWriter<SetMapBackground>,
 ) {
     let slot = |wanted| chrome.iter().find(|(_, slot)| **slot == wanted);
     let layer = |wanted| layers.iter().find(|(_, layer)| **layer == wanted);
-    let (Ok(frame), Some((top, _)), Some((bottom, _)), Some((under_fog, _)), Some((over_fog, _))) = (
-        frames.single(),
+    let (Some((top, _)), Some((bottom, _)), Some((under_fog, _)), Some((over_fog, _))) = (
         slot(FullMapChrome::Top),
         slot(FullMapChrome::Bottom),
         layer(SheetLayer::UnderFog),
@@ -523,11 +438,6 @@ pub(super) fn dress_map(
     };
     commands.spawn((label(text::MAP_TITLE, 26.0), ChildOf(top)));
     commands.spawn((MapHint, label(text::MAP_HINT, 16.0), ChildOf(bottom)));
-    // The pen's five colours, over the sheet, at the frame's bottom-left: a
-    // click on one picks it (`map_pen`).
-    commands
-        .entity(frame)
-        .with_children(|frame| map_pen::spawn_swatches(frame, pen.colour()));
     dress_under_fog(&mut commands, under_fog);
     dress_over_fog(&mut commands, over_fog);
     background.write(SetMapBackground(MapBackground::Image(
@@ -535,7 +445,6 @@ pub(super) fn dress_map(
     )));
     commands.insert_resource(MapMarkImages {
         pencil: images.add(pencil_loop()),
-        pin: images.add(pin_mark()),
     });
 }
 
@@ -565,11 +474,9 @@ fn dress_under_fog(commands: &mut Commands, layer: Entity) {
     commands.spawn((MapDressing, MapPencils, fill(), ChildOf(layer)));
 }
 
-/// Over the fog, bottom to top: the ink, the birds and the stalker. The pins
-/// join them as they are drawn (`map_pins::draw_pins`).
+/// Over the fog: the birds and the stalker. The player's ink lies under them
+/// and the pins over them, on the crate's own layers.
 fn dress_over_fog(commands: &mut Commands, layer: Entity) {
-    // The player's own hand, over the fog and the pencil, under the pins.
-    commands.spawn((MapDressing, MapInk, fill(), ChildOf(layer)));
     for index in 0..BIRDS {
         commands.spawn((
             MapDressing,
@@ -612,12 +519,7 @@ fn dress_over_fog(commands: &mut Commands, layer: Entity) {
 }
 
 /// Everything Roadside has drawn on the crate's map.
-type Dressed = Or<(
-    With<MapDressing>,
-    With<PencilStroke>,
-    With<PinStroke>,
-    With<StrokeSegment>,
-)>;
+type Dressed = Or<(With<MapDressing>, With<PencilStroke>)>;
 
 /// Leaving the game takes the map's content with it and closes the map.
 pub(super) fn undress_map(
@@ -752,70 +654,6 @@ fn pencil_loop() -> Image {
     square_image(SIZE, data)
 }
 
-/// The player's own pin, made once: a sky-blue cross on a near-black diamond
-/// plate. The diamond says pin by its shape as well as its colour: nothing
-/// else on the map wears one (the stalker's marker is a filled disc, the
-/// stalker's finds are wobbly pencil ovals), and the plate is what carries the
-/// pin over the pale paper, where even a bright fill is only a faint tint.
-fn pin_mark() -> Image {
-    const SIZE: usize = 32;
-    /// The plate's half-diagonal, in texels: room for the cross, clear of the
-    /// texture's edge.
-    const HALF: f32 = 14.0;
-    /// How thick the cross's strokes are, in texels, and how finely they are
-    /// walked: a hand's wobble, not a line drawing.
-    const RADIUS: f32 = 1.4;
-    const STEPS: usize = 200;
-
-    /// Blends the fill into one texel of the plate at `cover`; a texel off the
-    /// plate stays clear, so the cross never spills past the diamond.
-    fn blend(data: &mut [u8], size: usize, (x, y): (usize, usize), cover: f32, rgb: [u8; 3]) {
-        let texel = &mut data[(y * size + x) * 4..][..4];
-        if texel[3] == 0 {
-            return;
-        }
-        for (channel, &over) in rgb.iter().enumerate() {
-            let under = texel[channel] as f32;
-            texel[channel] = (over as f32 * cover + under * (1.0 - cover)) as u8;
-        }
-        texel[3] = texel[3].max((cover * 255.0) as u8);
-    }
-
-    let mut data = vec![0u8; SIZE * SIZE * 4];
-    let middle = SIZE as f32 / 2.0;
-    for spot in 0..SIZE * SIZE {
-        let (px, py) = ((spot % SIZE) as f32 + 0.5, (spot / SIZE) as f32 + 0.5);
-        let cover = (HALF + 0.5 - ((px - middle).abs() + (py - middle).abs())).clamp(0.0, 1.0);
-        if cover == 0.0 {
-            continue;
-        }
-        let texel = &mut data[spot * 4..][..4];
-        texel[..3].copy_from_slice(&KEYLINE);
-        texel[3] = (cover * 255.0) as u8;
-    }
-    let span = RADIUS.ceil() as usize + 1;
-    for (from, to) in [((10.0, 11.0), (22.0, 21.0)), ((22.0, 11.0), (10.0, 21.0))] {
-        for step in 0..STEPS {
-            let t = step as f32 / STEPS as f32 * 1.04 - 0.02;
-            let wobble = (t * 11.0).sin() * 0.5;
-            let at = (
-                from.0 + (to.0 - from.0) * t + wobble,
-                from.1 + (to.1 - from.1) * t - wobble,
-            );
-            for py in (at.1 as usize).saturating_sub(span)..SIZE.min(at.1 as usize + span + 1) {
-                for px in (at.0 as usize).saturating_sub(span)..SIZE.min(at.0 as usize + span + 1) {
-                    let near = Vec2::new(px as f32 + 0.5 - at.0, py as f32 + 0.5 - at.1).length();
-                    let cover = (RADIUS + 0.5 - near).clamp(0.0, 1.0);
-                    if cover > 0.0 {
-                        blend(&mut data, SIZE, (px, py), cover, PIN_FILL);
-                    }
-                }
-            }
-        }
-    }
-    square_image(SIZE, data)
-}
-
 /// A found anomaly as the pencil needs it: what, where, and a bolt's partner.
 type Pencilled = (&'static Anomaly, &'static Transform, Option<&'static Link>);
 
@@ -930,11 +768,13 @@ pub(super) fn add_map_needs(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use bevy::input::mouse::MouseScrollPixelsPerLine;
-    use gt_map::MapFogLayer;
+    use gt_map::{MapFogLayer, MapView};
 
     use super::*;
     use crate::player::PlayerPlugin;
-    use crate::world::{Explored, SURVEY_CELL, SURVEY_RANGE, map, new_survey, survey_from_cells};
+    use crate::world::{
+        Explored, SURVEY_CELL, SURVEY_RANGE, map, new_survey, sheet_pixel, survey_from_cells,
+    };
 
     /// The fog's texels across: one per survey cell across the sheet.
     const FOG_SIDE: u32 = 108;
@@ -1132,6 +972,27 @@ mod tests {
         assert_eq!(plugin.validate(), Ok(()));
     }
 
+    #[test]
+    fn the_crate_draws_with_roadsides_marks() {
+        let marks = map_plugin().marks.expect("the map has marks");
+        assert_eq!(marks.keyline, KEYLINE);
+        assert_eq!(marks.fill, NOTE_FILL);
+        assert_eq!(marks.pin, PIN_FILL);
+        assert_eq!(marks.caret, text::MAP_NOTE_CARET);
+        // Okabe and Ito's orange, sky blue, bluish green, yellow and reddish purple.
+        assert_eq!(
+            marks.inks,
+            [
+                [0xE6, 0x9F, 0x00],
+                [0x56, 0xB4, 0xE9],
+                [0x00, 0x9E, 0x73],
+                [0xF0, 0xE4, 0x42],
+                [0xCC, 0x79, 0xA7],
+            ]
+        );
+        assert_eq!(marks.undo, Some(KeyCode::Backspace));
+    }
+
     /// The map zooms by the wheel resource the player's camera sets; the map's
     /// test apps set their own (`add_map_needs`).
     #[test]
@@ -1256,7 +1117,6 @@ mod tests {
         app.insert_resource(FullMapOpen)
             .insert_resource(MapMarkImages {
                 pencil: Handle::default(),
-                pin: Handle::default(),
             });
         let world = app.world_mut();
         world.spawn(MapPencils);
@@ -1328,12 +1188,13 @@ mod tests {
             .iter(world)
             .map(|(node, transform)| (node.clone(), *transform))
             .collect::<Vec<_>>();
-        assert_eq!(parts.len(), KEYLINE_RING.len() + 1, "a ring and a fill");
+        assert_eq!(parts.len(), 8 + 1, "a ring of eight and a fill");
         let layout = parts[0].0.clone();
         for (node, _) in &parts {
             assert_eq!(*node, layout, "every copy shares one layout");
         }
-        let width = keyline_width(size);
+        // About a tenth of the type, never under a pixel (the crate's keyline).
+        let width = (size * 0.11).max(1.0);
         let offsets = parts
             .iter()
             .map(|(_, transform)| transform.translation)
@@ -1356,36 +1217,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_pin_wears_a_diamond_plate_so_shape_says_pin_and_not_only_hue() {
-        const SIZE: usize = 32;
-        const HALF: f32 = 14.0;
-        let image = pin_mark();
-        let data = image.data.expect("the pin's pixels");
-        let middle = SIZE as f32 / 2.0;
-        let (mut keyline, mut fill, mut off_plate) = (0usize, 0usize, 0usize);
-        for py in 0..SIZE {
-            for px in 0..SIZE {
-                let texel = &data[(py * SIZE + px) * 4..][..4];
-                if texel[3] == 0 {
-                    continue;
-                }
-                let (dx, dy) = (px as f32 + 0.5 - middle, py as f32 + 0.5 - middle);
-                if dx.abs() + dy.abs() > HALF + 0.5 {
-                    off_plate += 1;
-                }
-                if texel[..3] == KEYLINE {
-                    keyline += 1;
-                } else if texel[..3] == PIN_FILL {
-                    fill += 1;
-                }
-            }
-        }
-        assert_eq!(off_plate, 0, "the silhouette is a diamond, not a cross");
-        assert!(keyline > 150, "a plate of the keyline: {keyline} texels");
-        assert!(fill > 30, "a cross of the fill over it: {fill} texels");
     }
 
     #[test]

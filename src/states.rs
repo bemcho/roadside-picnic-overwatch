@@ -97,7 +97,7 @@ pub enum SaveMenu {
 }
 
 /// The systems that take the keyboard from the game before gameplay reads
-/// it: a map note's keys (`ui::map_pins::capture_note_keys`) and a cut
+/// it: a map note's keys (`ui::map_input::capture_note_keys`) and a cut
 /// scene's (`story::cutscene::swallow_input`). Anything that reads a raw
 /// `KeyboardInput` press must run after this set, so it sees the keys, the
 /// phase and the scene as those systems left them.

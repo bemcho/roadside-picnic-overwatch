@@ -24,6 +24,14 @@
 //!
 //! (a header line and 474 rows of 27 columns)
 //!
+//! The first [`FIRST_FRAMES`] rows equal the fixture of the swap's first
+//! recording in their first 15 columns, except the marker's `left` and `top`,
+//! which differ in the last digit (64.46759 then, 64.46758 now): the marker
+//! was placed by `on_map` (`sheet_pixel / SHEET_SIZE`) before the swap and is
+//! now `gt_map`'s `MAP_AREA.to_share`, and the two round differently. The
+//! script's inputs have nothing to do with it (the stalker's place and
+//! `MAP_AREA` alone fix the marker); `compare` holds percents to 1e-4.
+//!
 //! and compares it with `pwq test map_trace_matches_the_fixture`. The script,
 //! [`Row`], the CSV form and the comparison stay put through the swap: only the
 //! functions in the "adapters" section are ported.
@@ -37,17 +45,18 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::RelativeCursorPosition;
 use bevy::window::{CursorLeft, WindowFocused};
-use gt_map::{FullMapFrame, FullMapOpen, FullMapView, MapAnchor, MapFogLayer, SheetLayer};
+use gt_map::{
+    FullMapFrame, FullMapOpen, FullMapView, LabelOffset, MapAnchor, MapDraft, MapFogLayer,
+    MapInkLayer, MapPen, MapPin, MapPinLayer, MapPinNote, MapPins, MapStrokes, MapSwatch, Pins,
+    SheetLayer, Strokes,
+};
 
-use super::map::{LabelOffset, MapHint, MapInk, MapStalker, ZOOM_MAX, ZOOM_MIN};
-use super::map_pen::{MapPen, Swatch};
-use super::map_pins::{MapDraft, PinStroke};
+use super::map::{MapHint, MapStalker, ZOOM_MAX, ZOOM_MIN};
 use super::text;
 use crate::player::Player;
 use crate::states::{CutScene, InGamePhase};
 use crate::world::{
-    Explored, MAP_SIZE, MapMarks, MapStrokes, SHEET_SIZE, SURVEY_RANGE, SitesFound, new_survey,
-    sheet_pixel,
+    Explored, MAP_SIZE, SHEET_SIZE, SURVEY_RANGE, SitesFound, new_survey, sheet_pixel,
 };
 
 /// The frame the script runs at, the game's 1/60 s.
@@ -137,10 +146,10 @@ fn reveal(world: &mut World, at: Vec2) {
 /// The pins as (world point, note).
 fn pins_of(world: &World) -> Vec<(Vec2, String)> {
     world
-        .resource::<MapMarks>()
-        .marks()
+        .resource::<MapPins>()
+        .pins()
         .iter()
-        .map(|mark| (mark.at, mark.note.clone()))
+        .map(|pin| (Vec2::from_array(pin.at), pin.note.clone()))
         .collect()
 }
 
@@ -150,8 +159,13 @@ fn strokes_of(world: &World) -> Vec<(u8, Vec<Vec2>)> {
         .resource::<MapStrokes>()
         .strokes()
         .iter()
-        .map(|stroke| (stroke.colour, stroke.points.clone()))
+        .map(|stroke| (stroke.colour, points_of(&stroke.points)))
         .collect()
+}
+
+/// World points as vectors.
+fn points_of(points: &[[f32; 2]]) -> Vec<Vec2> {
+    points.iter().copied().map(Vec2::from_array).collect()
 }
 
 /// Whether a note is open and takes the keyboard.
@@ -159,15 +173,10 @@ fn typing_of(world: &World) -> bool {
     world.resource::<MapDraft>().typing()
 }
 
-/// The note being typed, if one is open. The draft's fields are private to
-/// `map_pins`, and this task changes nothing outside this file, so the text is
-/// read from the draft's `Debug` form (`MapDraft(Some(Draft { at: .., note:
-/// ".." }))`): the script types only letters and digits, so the note never
-/// holds a quote.
+/// The note being typed, if one is open.
 fn draft_of(world: &World) -> Option<String> {
-    let draft = format!("{:?}", world.resource::<MapDraft>());
-    let note = draft.split_once("note: \"")?.1;
-    note.strip_suffix("\" }))").map(str::to_string)
+    let draft = world.resource::<MapDraft>();
+    draft.draft().map(|draft| draft.note().to_string())
 }
 
 /// The pen's colour and the stroke in flight, as (colour, world points).
@@ -176,18 +185,18 @@ fn pen_of(world: &World) -> (u8, Option<(u8, Vec<Vec2>)>) {
     (
         pen.colour(),
         pen.stroke()
-            .map(|stroke| (stroke.colour, stroke.points.clone())),
+            .map(|stroke| (stroke.colour, points_of(&stroke.points))),
     )
 }
 
 /// Replaces the pins with the save's `mark` lines.
 fn load_pins(world: &mut World, lines: &[&str]) {
-    world.insert_resource(MapMarks::from_lines(lines));
+    world.insert_resource(MapPins(Pins::from_lines("mark", lines)));
 }
 
 /// Replaces the strokes with the save's `stroke` lines.
 fn load_strokes(world: &mut World, lines: &[&str]) {
-    world.insert_resource(MapStrokes::from_lines(lines));
+    world.insert_resource(MapStrokes(Strokes::from_lines("stroke", lines).0));
 }
 
 /// A node's length that the map writes in pixels.
@@ -214,21 +223,11 @@ fn frame_of(world: &mut World) -> Entity {
         .expect("the map's frame")
 }
 
-/// The sheet's layer drawn over the fog.
-fn over_fog(world: &mut World) -> Entity {
-    world
-        .query::<(Entity, &SheetLayer)>()
-        .iter(world)
-        .find(|(_, layer)| **layer == SheetLayer::OverFog)
-        .map(|(layer, _)| layer)
-        .expect("the sheet's layer over the fog")
-}
-
 /// The segments of the player's ink, in child order: `[left %, top %, width px,
 /// height px, angle rad]`.
 fn ink_nodes(world: &mut World) -> Vec<[f32; 5]> {
     let layer = world
-        .query_filtered::<Entity, With<MapInk>>()
+        .query_filtered::<Entity, With<MapInkLayer>>()
         .single(world)
         .expect("the ink layer");
     let Some(children) = world.get::<Children>(layer) else {
@@ -255,14 +254,17 @@ fn ink_nodes(world: &mut World) -> Vec<[f32; 5]> {
 /// The pins drawn on the sheet, in child order: where they are anchored and
 /// their width.
 fn pin_nodes(world: &mut World) -> Vec<(Vec2, f32)> {
-    let layer = over_fog(world);
+    let layer = world
+        .query_filtered::<Entity, With<MapPinLayer>>()
+        .single(world)
+        .expect("the pin layer");
     let Some(children) = world.get::<Children>(layer) else {
         return Vec::new();
     };
     children
         .iter()
         .filter_map(|child| {
-            world.get::<PinStroke>(child)?;
+            world.get::<MapPin>(child)?;
             world.get::<ImageNode>(child)?;
             let anchor = world.get::<MapAnchor>(child)?;
             Some((anchor.0, px(world.get::<Node>(child)?.width)))
@@ -284,7 +286,7 @@ fn note_fills(world: &mut World) -> Vec<NoteFill> {
     children
         .iter()
         .filter_map(|child| {
-            world.get::<PinStroke>(child)?;
+            world.get::<MapPinNote>(child)?;
             let text = world.get::<Text>(child)?;
             if world.get::<LabelOffset>(child)?.0 != Vec2::ZERO {
                 return None;
@@ -304,7 +306,7 @@ fn note_fills(world: &mut World) -> Vec<NoteFill> {
 /// How many label copies the notes are drawn with (nine to a note).
 fn note_parts(world: &mut World) -> usize {
     world
-        .query_filtered::<(), (With<PinStroke>, With<Text>)>()
+        .query_filtered::<(), (With<MapPinNote>, With<Text>)>()
         .iter(world)
         .count()
 }
@@ -315,7 +317,7 @@ fn ringed_swatch(world: &mut World) -> Option<usize> {
     let children = world.get::<Children>(frame)?;
     children
         .iter()
-        .filter(|&child| world.get::<Swatch>(child).is_some())
+        .filter(|&child| world.get::<MapSwatch>(child).is_some())
         .position(|child| {
             world
                 .get::<Node>(child)
