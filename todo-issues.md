@@ -16,9 +16,10 @@ suggested fix.
   `ModelResidency`, but not in `UploadQueue`, so a scan still waiting to upload
   keeps its parts queued. Roadside's old `handle_render_error` did not clear the
   queue either, so this is not a regression of the `gt_stream` swap.
-- **Status:** the defect lives in the template, not here. Fixed in the template:
-  see its `todo-issues.md` for the entry and the fix. Roadside takes the fix with
-  the next pin bump; delete this pointer in the commit that bumps the pin.
+- **Status:** the defect lives in the template, not here. Queued in the template:
+  see its `todo-issues.md` for the entry and the suggested fix. Once the template
+  fixes it, Roadside takes the fix with a pin bump; delete this pointer in that
+  commit.
 - **Found:** 2026-12-09, by the independent review of the `gt_stream` swap
   (`stream-traces`).
 
