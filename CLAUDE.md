@@ -401,7 +401,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
-| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, `SurfaceDetail` and `--surfaces`, the GPU governor and `--target-fps`, the start-up GPU check and `--allow-slow-gpu`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/{streaming,vram,tier}.rs` (on `gt_stream`), `launch.rs`, `render/{mod,rigs,governor,surfaces}.rs` (on `gt_gpu`), `frame_trace.rs` |
+| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, `SurfaceDetail` and `--surfaces`, the GPU governor and `--target-fps`, the start-up GPU check and `--allow-slow-gpu`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/{streaming,vram,tier}.rs` (on `gt_stream`), `launch.rs`, `render/{mod,governor,surfaces}.rs` (on `gt_gpu`; unseen rigs on `gt_anim`), `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
 | Saves (slots, format, the remains, claimed, wreck and damage lines, mark and stroke lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
@@ -597,7 +597,7 @@ src/
 ├── assets/          # asset path constants + startup preload handles
 ├── audio/           # synthesized ambience, effects, positional creature cues
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
-├── render/          # renderer tuning (CPU light clustering, unseen rigs' animation)
+├── render/          # renderer tuning (CPU light clustering; unseen rigs are gt_anim's)
 ├── surface/         # procedural surfaces: the wet model's ramps (water.rs: `Ramp`, `level`) and,
 │                    #   in assets/shaders/surface/wet.wesl, its hollows; as an ignored test only, the
 │                    #   bake of the surface maps (bake/; tools/encode_surface_maps.py)
@@ -719,7 +719,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
 `roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-09-9`).
-The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
+The pin also carries `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
 native-only): Roadside has not adopted them yet and uses none of them.
 `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
@@ -763,6 +763,10 @@ helpers, the footsteps by `Surface` and `Tread`, the step, door, engine, ready c
 fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; Roadside keeps its creature, anomaly,
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events. `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
+`gt_anim` owns the unseen-rig freeze (`UnseenRigPlugin`), the two-bone IK and its joint write, the stride
+curves, the bone roles and the leg binding by role names; Roadside keeps the plant system (`player/animation/feet.rs`),
+its bone names (`Rig::names`), the gait map, the death poses and `share_sight_with_leaders`;
+`player/animation/anim_trace.rs` is the golden trace of all of it.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all twenty `rev`s together, run

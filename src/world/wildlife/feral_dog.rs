@@ -555,7 +555,6 @@ mod tests {
 
     use super::super::looks::{ColloidMaterial, Dressed, dress_bodies};
     use super::*;
-    use crate::render::{SeenRigs, freeze_unseen_rigs, note_seen_rigs};
     use crate::states::InGamePhase;
     use crate::world::wildlife::{Downed, Route, Wildlife};
 
@@ -1447,7 +1446,7 @@ mod tests {
             WorldSerializationPlugin,
             bevy::animation::AnimationPlugin,
         ))
-        .init_resource::<SeenRigs>()
+        .init_resource::<gt_anim::SeenRigs>()
         .insert_resource(State::new(InGamePhase::Running))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             100,
@@ -1455,7 +1454,7 @@ mod tests {
         .add_systems(PostUpdate, animate_dogs.before(AnimationSystems))
         .add_systems(
             PostUpdate,
-            (note_seen_rigs, freeze_unseen_rigs)
+            (gt_anim::note_seen_rigs, gt_anim::freeze_unseen_rigs)
                 .chain()
                 .after(AnimationSystems),
         );

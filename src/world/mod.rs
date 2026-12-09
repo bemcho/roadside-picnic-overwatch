@@ -136,7 +136,6 @@ use bevy::transform::TransformSystems;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::UhdFiles;
-use crate::render;
 use crate::render::SurfaceDetail;
 use crate::states::{AppState, InGamePhase};
 
@@ -403,8 +402,8 @@ impl Plugin for WorldPlugin {
         .add_systems(
             PostUpdate,
             townsfolk::share_sight_with_leaders
-                .after(render::note_seen_rigs)
-                .before(render::freeze_unseen_rigs),
+                .after(gt_anim::UnseenRigSystems::Note)
+                .before(gt_anim::UnseenRigSystems::Freeze),
         )
         .add_systems(OnExit(AppState::InGame), despawn_world)
         // The guards' beats and their motor, held with the game's pause.

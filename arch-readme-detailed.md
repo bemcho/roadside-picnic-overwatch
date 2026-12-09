@@ -122,7 +122,7 @@ messages.
 | 2a | `(ui::settings_plugin(std::env::args()), gt_hud::HudPlugin)` (`main.rs`) | `gt_settings` owns the settings file, the volumes and the screen (`ui/settings.rs` declares the `effects` channel and the presets); `gt_hud` keeps `WorldInput` from picking and input focus. Added before the project plugins so a walk's `--settings FILE` is read before anything plays |
 | 3 | `insert_resource(LaunchOptions::from_env())` (`main.rs:51`) | Parsed once the log is up, so a bad `--vram` or `--gpu-tier` is reported |
 | 4 | `GpuScansPlugin` (`main.rs:53`) | After the options (its fallback budget reads `--vram`, its fallback `GpuTier` reads `--gpu-tier` too) and after `DefaultPlugins` (it needs the render sub-app) |
-| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `SeenRigs` and the unseen-rig systems (`render/rigs.rs`) and `ShadowGovernorPlugin` (after `LaunchOptions`, for `--gpu-tier`'s pin), which adds `gt_gpu::GpuGovernorPlugin` (it adds `RenderDiagnosticsPlugin`) and `start_shadows`, run after `GpuScansPlugin`'s `settle_gpu_tier` |
+| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `gt_anim::UnseenRigPlugin` (`SeenRigs` and the unseen-rig systems) and `ShadowGovernorPlugin` (after `LaunchOptions`, for `--gpu-tier`'s pin), which adds `gt_gpu::GpuGovernorPlugin` (it adds `RenderDiagnosticsPlugin`) and `start_shadows`, run after `GpuScansPlugin`'s `settle_gpu_tier` |
 | 5 | `init_state::<AppState>`, `add_sub_state::<SplashPhase>`, `add_sub_state::<InGamePhase>` (`main.rs:56-58`) | States before any plugin that uses `in_state` |
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
@@ -1840,12 +1840,12 @@ frame) and Strong measures 26 to 28 at full clocks; the numbers are in
 Bone animation was the next CPU cost: `animate_targets` evaluated every bone
 of every rig each frame, 1.7 ms on a Zone walk, though the guards and
 townsfolk were out of sight. It skips a bone only when its player lacks an
-`AnimationGraphHandle`, so `render/rigs.rs` takes that handle away while none
-of the rig's skinned meshes is in a view: `note_seen_rigs` (PostUpdate, after
+`AnimationGraphHandle`, so `gt_anim::UnseenRigPlugin` takes that handle away while none
+of the rig's skinned meshes is in a view: `note_seen_rigs` (`UnseenRigSystems::Note`, PostUpdate, after
 `CheckVisibility` and `CheckLightVisibility`, so a rig whose shadow shows still
 counts) reads each mesh's first joint's `AnimatedBy`, then
 `townsfolk::share_sight_with_leaders` marks the near rig a seen far model
-copies, then `freeze_unseen_rigs` swaps the handle into `UnseenRig` and back.
+copies (between the two sets), then `freeze_unseen_rigs` (`UnseenRigSystems::Freeze`) swaps the handle into `UnseenRig` and back.
 The change takes effect at the next frame's animation, so a rig entering view
 holds its last pose for one frame. A player no skinned mesh maps to always
 runs. 0.10 ms after (2026-11-30).
@@ -2161,7 +2161,7 @@ backward travel. A large teleport does not become a stride. After
 stalker-only spine and preserves its raw clip rotation for paused/culled
 frames; then `plant_stalker_feet` follows each stance ankle's contact
 on terrain or the posed, possibly moving, supporting collider. Its two-bone
-solve limits correction and reach, and adds a phase-bounded 7 cm maximum
+solve (`gt_anim::solve_leg` and `turn_joints`, with Roadside's 18 cm reach) limits correction and reach, and adds a phase-bounded 7 cm maximum
 mud lift to the swing foot without changing stance anchors. A stop fades stride anchors across the clip
 blend before replanting from settled idle; a new stride likewise waits for its
 blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,
