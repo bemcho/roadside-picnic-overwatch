@@ -615,6 +615,9 @@ pub(crate) fn cast_to_ground(terrain: &Terrain, ray: Ray3d) -> Option<Vec3> {
 }
 
 #[cfg(test)]
+mod trace;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::world::{CutScan, PILLARS, crater_ramp, cut_scan, posed_pillars, quarry_ramp};
