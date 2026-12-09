@@ -695,8 +695,8 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`,
 `gt_path` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "41130bcc2d184e5dff8fcbce6fea5986ce1c734c"` (tagged
-`roadside-pin-2026-12-09-3` there, so it stays reachable). `gt_settings` owns the
+`rev = "ead6979d09a97cb57118f67d24fb6f4f73c0dfce"` (tagged
+`roadside-pin-2026-12-09-5` there, so it stays reachable). `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
@@ -706,7 +706,8 @@ writes); `gt_npc` steers the guards' beats and Arthur's trail
 (`player/` keeps their motors, gaits and orders); `gt_map` owns the M map's
 view, open state, wheel, arrow slide, fog of war and the survey grid
 (`ui/map.rs` keeps the sheet, what is drawn on it, the pins and the pen);
-`gt_collision` owns the upright-pillar model and its queries
+`gt_collision` owns the upright-pillar model and its queries, and the walker
+(`Walker::step`, the stalker's motor; pinned, not yet called here)
 (`world/collision.rs` keeps `STEP_HEIGHT` as `PILLARS`,
 `Weight`/`Crusher`/`Unclimbable` and the pillar-file tests); `gt_path` owns one
 mover's trip search and waypoint order, which Roadside calls `MoveOrder` and
