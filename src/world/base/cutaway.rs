@@ -5,6 +5,9 @@
 //! The same shader repaints the shell as an industrial hall: steel floor
 //! plates with yellow walkway lines, the parked car's bay, a trench grate and
 //! a hazard band at the door, and painted-steel walls with a hazard kick band.
+//! From the procedural detail on, the floor is the baked `steel_plate` set
+//! worn by live layers (`floor_surface` in the shader); the three plate
+//! bindings then hold that set instead of today's 128 px swatch.
 
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
@@ -46,7 +49,7 @@ pub(in crate::world) struct Cutaway {
     pub(super) floor: Vec4,
     #[texture(102)]
     #[sampler(103)]
-    pub(super) plate_albedo: Handle<Image>,
+    pub(in crate::world) plate_albedo: Handle<Image>,
     #[texture(104)]
     #[sampler(105)]
     pub(super) plate_normal: Handle<Image>,
@@ -67,15 +70,22 @@ impl Cutaway {
     pub(super) fn new(server: &AssetServer, floor: Vec3, detail: SurfaceDetail) -> Self {
         let parked = parked_vehicle(Vec3::ZERO);
         let (yaw, _, _) = parked.rotation.to_euler(EulerRot::YXZ);
-        Self {
-            detail,
+        let mut cutaway = Self {
             floor: floor.extend(0.0),
             bay: Vec4::new(parked.translation.x, parked.translation.z, yaw, 0.0),
-            plate_albedo: assets::load_repeating(server, assets::HANGAR_FLOOR_ALBEDO, true),
-            plate_normal: assets::load_repeating(server, assets::HANGAR_FLOOR_NORMAL, false),
-            plate_surface: assets::load_repeating(server, assets::HANGAR_FLOOR_SURFACE, false),
             ..default()
-        }
+        };
+        cutaway.set_detail(server, detail);
+        cutaway
+    }
+
+    /// Draws the hall at `detail`, with the floor maps that detail reads.
+    pub(in crate::world) fn set_detail(&mut self, server: &AssetServer, detail: SurfaceDetail) {
+        self.detail = detail;
+        let [albedo, normal, surface] = assets::hangar_floor_maps(detail);
+        self.plate_albedo = assets::load_repeating(server, albedo, true);
+        self.plate_normal = assets::load_repeating(server, normal, false);
+        self.plate_surface = assets::load_repeating(server, surface, false);
     }
 }
 
@@ -186,7 +196,50 @@ pub(in crate::world) fn update_cutaway(
 mod tests {
     use bevy::asset::AssetPlugin;
 
+    use super::super::{DOOR_Z, MODEL_SCALE};
     use super::*;
+
+    /// The paths of the three floor maps a hall built at `detail` binds.
+    fn floor_maps_bound_at(detail: SurfaceDetail) -> [String; 3] {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        let server = app.world().resource::<AssetServer>();
+        let cutaway = Cutaway::new(server, Vec3::ZERO, detail);
+        [
+            &cutaway.plate_albedo,
+            &cutaway.plate_normal,
+            &cutaway.plate_surface,
+        ]
+        .map(|map| {
+            let path = map.path().expect("a map loaded by path");
+            path.path().to_string_lossy().into_owned()
+        })
+    }
+
+    #[test]
+    fn the_floor_binds_the_baked_plates_only_in_the_procedural_details() {
+        let old = [
+            assets::HANGAR_FLOOR_ALBEDO,
+            assets::HANGAR_FLOOR_NORMAL,
+            assets::HANGAR_FLOOR_SURFACE,
+        ];
+        let baked = [
+            assets::SURFACE_STEEL_PLATE_ALBEDO,
+            assets::SURFACE_STEEL_PLATE_NORMAL,
+            assets::SURFACE_STEEL_PLATE_SURFACE,
+        ];
+        assert_eq!(floor_maps_bound_at(SurfaceDetail::Classic), old);
+        assert_eq!(floor_maps_bound_at(SurfaceDetail::Procedural), baked);
+        assert_eq!(floor_maps_bound_at(SurfaceDetail::Unfiltered), baked);
+    }
+
+    #[test]
+    fn the_shader_puts_the_door_where_the_hall_has_it() {
+        let shader = include_str!("../../../assets/shaders/cutaway.wesl");
+        let numbers = |name| crate::surface::shader_numbers(shader, name);
+        assert_eq!(numbers("DOOR_Z"), [DOOR_Z * MODEL_SCALE]);
+    }
 
     #[test]
     fn the_roof_is_cut_only_while_the_view_is_inside_the_hall() {

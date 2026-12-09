@@ -361,4 +361,13 @@ mod tests {
             .count() as f32;
         assert!(cracked / count < 0.05);
     }
+
+    #[test]
+    fn the_hangar_shader_lays_the_plates_out_as_the_bake_does() {
+        let shader = include_str!("../../../assets/shaders/cutaway.wesl");
+        let numbers = |name| crate::surface::shader_numbers(shader, name);
+        assert_eq!(numbers("PLATE_TILE"), [TILE_M]);
+        assert_eq!(numbers("PLATE_SIZE"), PLATE_M);
+        assert_eq!(numbers("PLATE_STAGGER"), PLATE_STAGGER_M);
+    }
 }

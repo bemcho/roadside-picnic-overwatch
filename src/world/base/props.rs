@@ -437,6 +437,19 @@ mod tests {
     use crate::world::{Body, PILLARS, posed_pillars};
 
     #[test]
+    fn the_floor_shader_collects_oil_under_the_repair_stand() {
+        let shader = include_str!("../../../assets/shaders/cutaway.wesl");
+        let stand = FURNITURE
+            .iter()
+            .find(|prop| prop.model == assets::HANGAR_REPAIR_STAND)
+            .expect("the hall has a repair stand");
+        assert_eq!(
+            crate::surface::shader_numbers(shader, "REPAIR_STAND"),
+            [stand.at.x, stand.at.z]
+        );
+    }
+
+    #[test]
     fn anomaly_poster_is_a_readable_wall_prop_with_a_clear_approach() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
