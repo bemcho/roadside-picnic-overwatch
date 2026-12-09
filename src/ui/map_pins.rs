@@ -645,15 +645,19 @@ pub(super) fn capture_note_keys(
     keys.reset_all();
 }
 
+/// The crate's nodes the pins and notes hang on: the sheet's layers and the
+/// frame.
+type PinParents<'w, 's> = (
+    Query<'w, 's, (Entity, &'static SheetLayer)>,
+    Query<'w, 's, Entity, With<FullMapFrame>>,
+);
+
 /// Draws the pins and the note being typed whenever they change or the map
 /// opens, and sets the hint under the map to match.
 pub(super) fn draw_pins(
     mut commands: Commands,
     open: Option<Res<FullMapOpen>>,
-    (layers, frames): (
-        Query<(Entity, &SheetLayer)>,
-        Query<Entity, With<FullMapFrame>>,
-    ),
+    (layers, frames): PinParents,
     images: Option<Res<MapMarkImages>>,
     drawn: Query<Entity, With<PinStroke>>,
     (marks, draft): (Res<MapMarks>, Res<MapDraft>),

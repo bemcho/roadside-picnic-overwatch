@@ -100,9 +100,9 @@ pub(crate) use map::{
 #[cfg(test)]
 pub use marks::MARK_CAP;
 pub use marks::{MapMarks, NOTE_CHARS};
-pub use places::{
-    Describe, Explored, Place, SURVEY_CELL, SURVEY_RANGE, SitesFound, place_at, structure_on_ray,
-};
+#[cfg(test)]
+pub(crate) use places::SURVEY_CELL;
+pub use places::{Describe, Explored, Place, SURVEY_RANGE, SitesFound, place_at, structure_on_ray};
 pub(crate) use places::{new_survey, survey_from_cells};
 pub(crate) use plants::PlantsGrowing;
 #[cfg(test)]
