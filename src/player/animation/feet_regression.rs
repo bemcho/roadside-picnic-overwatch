@@ -834,3 +834,6 @@ fn avatar_foot_culled_same_frame_death_preserves_an_eligible_pose() {
     fixture.tick(1);
     same_pose(fixture.transforms(), displayed);
 }
+
+#[path = "anim_trace.rs"]
+mod trace;
