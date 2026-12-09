@@ -362,7 +362,7 @@ systems:
    game transitions `AppState::Loading` to `AppState::InGame` (`--new`,
    `--continue` and `--dump-colliders` skip the list; the web build still
    enters on any key).
-7. `ui/curtain.rs` covers the new world with an "Entering the Zone" screen. A
+7. `ui/curtain.rs` covers the new world with an "Entering the Zone" screen.
    `gt_gpu`'s `PipelineBacklog` (published from the render world's
    `PipelineCache::waiting_pipelines().count()`) holds the pipeline count, and the world publishes `PlantsGrowing` while any
    streamed tile still has plants to grow or spawn, and `GpuScans::settled`
