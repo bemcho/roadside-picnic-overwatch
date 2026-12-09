@@ -41,19 +41,23 @@ pub const RESPAWN_WAIT_SECONDS: f32 = 5.0;
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use bevy::prelude::Handle;
+    use bevy::prelude::{Handle, default};
 
-    use crate::launch::DEFAULT_VRAM_GB;
+    use crate::launch::LaunchOptions;
 
     use super::*;
 
-    /// The scan budget when the driver cannot report VRAM: the card less what the
-    /// game, the desktop and the margin hold.
-    fn scan_budget(vram_gb: f32) -> u64 {
-        gt_stream::fallback_budget(
+    /// The scan budget the plugin falls back on when the driver cannot report
+    /// VRAM, from the plugin's own values for a card of `vram_gb` (`--vram`).
+    fn scan_budget(vram_gb: Option<f32>) -> u64 {
+        let plugin = streaming::stream_plugin(&LaunchOptions {
             vram_gb,
-            GAME_VRAM_GB + DESKTOP_GB,
-            StreamRules::default().margin_gb,
+            ..default()
+        });
+        gt_stream::fallback_budget(
+            plugin.assumed_card_gb,
+            plugin.fallback_rest_gb,
+            plugin.rules.margin_gb,
         )
     }
 
@@ -70,16 +74,17 @@ pub(crate) mod tests {
     fn the_fallback_budget_is_vram_minus_the_game_the_desktop_and_a_margin() {
         // GiB as bytes, independent of the production conversion.
         let gib = |gb: f32| (gb * (1u64 << 30) as f32) as u64;
+        let margin = StreamRules::default().margin_gb;
         assert_eq!(
-            scan_budget(GAME_VRAM_GB + DESKTOP_GB + StreamRules::default().margin_gb + 2.0),
+            scan_budget(Some(GAME_VRAM_GB + DESKTOP_GB + margin + 2.0)),
             gib(2.0)
         );
-        assert_eq!(scan_budget(1.0), 0);
+        assert_eq!(scan_budget(Some(1.0)), 0);
     }
 
     #[test]
     fn the_default_card_leaves_room_for_scans() {
-        assert!(scan_budget(DEFAULT_VRAM_GB) > 0);
+        assert!(scan_budget(None) > 0);
     }
 
     #[test]

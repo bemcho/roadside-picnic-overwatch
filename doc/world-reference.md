@@ -4630,7 +4630,7 @@ the stalker stands still.
   `StreamRules::upload_bytes_per_frame` (12 MB) a frame and at least one part; each turns
   `RENDER_WORLD` only and leaves the main world as it is extracted. An evicted
   scan's unsent parts leave the queue. The render world reports over
-  `ScanResidency` once every mesh and image of a scan is on the GPU. A part
+  `gt_stream`'s `ModelResidency` once every mesh and image of a scan is on the GPU. A part
   cannot be split at runtime, so no scan primitive is over 8 MB: the eight
   scans that were one 65-72 MB primitive (dry grass, glowweed, hogweed, shrub,
   thornbush, the three trees) are split into nine by
@@ -4694,7 +4694,7 @@ the stalker stands still.
   up, it releases the hold and logs a warning once. It ages by the length of
   each frame, capped at one second (`ORPHAN_FRAME_CAP_SECONDS`), so a stall
   of any length counts for at most one second, and every frame the splash (`InGamePhase::Dead`) is
-  up restarts it (`GpuScans::mourning`), so a genuine mourning never does. The splash counts virtual time, which clamps long
+  up restarts it (`GpuScans::still_relocating`), so a genuine mourning never does. The splash counts virtual time, which clamps long
   frames. The death itself raised the driver's usage by 130-570 MB in
   the walks (`vram_mb`), and evicted scans' bytes can stay in the usage for
   seconds (a night walk's stayed 4 s), so scans keep leaving during the hold

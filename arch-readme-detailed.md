@@ -127,7 +127,7 @@ messages.
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
 | 8 | `toggle_pause` in `Update` while `InGame` and `run_if(gt_hud::keys_on_world())`, plus the pause list and quit question in `ui/pause.rs` (keys read through `ui/menu_keys.rs`; the list's `read_pause_keys` and the save menu's readers carry the same condition) | App-wide keys, and never the ones a covering UI layer (the settings screen) has: the Esc that closes it does not resume. `toggle_mute` (N) carries it too |
-| 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `admit_scans`, before `gt_playtest`'s `FrameTraceSystems` |
+| 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `gt_stream`'s `StreamTraffic` (Roadside's `ScanTraffic`; and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `StreamSystems`, before `gt_playtest`'s `FrameTraceSystems` |
 
 ```mermaid
 flowchart LR
@@ -3896,7 +3896,7 @@ production (test-only `add_message` calls left out):
 | `SaveTo` | `gt_save` | `gt_save::SavePlugin` | `gt_save`'s `request_autosave`, `request_danger_autosave`, the F5 list (`ui/saves.rs`) | `gt_save`'s `save` |
 | `LoadSave` | `save/mod.rs` | `SavePlugin` | the load list in the Zone (`ui/saves.rs`); `mourn`, a death on Chapter 4's walk, with the newest save | `begin_load` |
 | `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_models` (`Loading`, `Left`), `note_resident_models` (`Landed`), both `gt_stream`'s | `fill_frame_columns` (`frame_trace.rs`, only with `--trace-frames`) |
-| `AppExit` (Bevy) | | Bevy | `ui::menu_keys::quit` (the pause list's question, the start screen's Quit row, the failed splash), opt-in F12 (`gt_playtest`'s `AgentPlaytestPlugin`), GPU recovery (`gpu_scans/recovery.rs:66`) | `gt_save`'s `request_autosave` (in `OnAppExitSystems`) |
+| `AppExit` (Bevy) | | Bevy | `ui::menu_keys::quit` (the pause list's question, the start screen's Quit row, the failed splash), opt-in F12 (`gt_playtest`'s `AgentPlaytestPlugin`), GPU recovery (`gt_stream`'s `plugin/recovery.rs`, `recover_from_out_of_memory`) | `gt_save`'s `request_autosave` (in `OnAppExitSystems`) |
 
 ```mermaid
 flowchart LR

@@ -51,6 +51,7 @@ pub fn settle_gpu_tier(
         info!("GPU: effects at the {level:?} tier");
     }
 }
+
 /// Logs the card's size and the effects tier once, beside `gt_stream`'s first
 /// "VRAM: driver budget" line, as Roadside's tools expect.
 pub fn log_gpu_card(scans: Res<GpuScans>, tier: Res<GpuTier>, mut logged: Local<bool>) {

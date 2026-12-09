@@ -24,45 +24,28 @@ pub struct GpuScansPlugin;
 
 impl Plugin for GpuScansPlugin {
     fn build(&self, app: &mut App) {
-        // The budget until the first live reading, and for good where the
-        // driver cannot report VRAM.
         let launch = app
             .world()
             .get_resource::<LaunchOptions>()
             .cloned()
             .unwrap_or_default();
         let vram_gb = launch.vram_gb.unwrap_or(DEFAULT_VRAM_GB);
-        app.add_plugins(StreamPlugin {
-            rules: StreamRules::default(),
-            assumed_card_gb: vram_gb,
-            fallback_rest_gb: GAME_VRAM_GB + DESKTOP_GB,
-            vram_cap_gb: launch.vram_gb,
-            entering: true,
-            asset_path: uhd,
-            log_noun: "UHD scan",
-            log_nouns: "UHD scans",
-            ..StreamPlugin::new(AppState::InGame)
-        })
-        .insert_resource(GpuTier::fallback(vram_gb, launch.gpu_tier))
-        .insert_resource(RenderErrorHandler(recover_from_out_of_memory))
-        .add_message::<Died>()
-        .add_message::<Respawn>()
-        .add_systems(
-            PreStartup,
-            (settle_gpu_tier, crate::assets::configure_gltf_sampler).chain(),
-        )
-        .add_systems(
-            First,
-            log_gpu_card
-                .after(StreamSystems)
-                .run_if(in_state(AppState::InGame)),
-        )
-        .add_systems(
-            Last,
-            note_respawn_coming
-                .before(StreamSystems)
-                .run_if(in_state(AppState::InGame)),
-        );
+        app.add_plugins(stream_plugin(&launch))
+            .insert_resource(GpuTier::fallback(vram_gb, launch.gpu_tier))
+            .insert_resource(RenderErrorHandler(recover_from_out_of_memory))
+            .add_message::<Died>()
+            .add_message::<Respawn>()
+            .add_systems(
+                PreStartup,
+                (settle_gpu_tier, crate::assets::configure_gltf_sampler).chain(),
+            )
+            .add_systems(
+                First,
+                log_gpu_card
+                    .after(StreamSystems)
+                    .run_if(in_state(AppState::InGame)),
+            );
+        add_death_hold(app);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(OnEnter(AppState::InGame), estimate_scans)
             .add_systems(
@@ -72,6 +55,35 @@ impl Plugin for GpuScansPlugin {
                     .run_if(in_state(AppState::InGame)),
             );
     }
+}
+
+/// `gt_stream`'s plugin with Roadside's values. The budget it assumes until the
+/// first live reading, and for good where the driver cannot report VRAM, is the
+/// card (`--vram`, else the default) less the rest of the game and the desktop.
+pub(super) fn stream_plugin(launch: &LaunchOptions) -> StreamPlugin<AppState> {
+    StreamPlugin {
+        rules: StreamRules::default(),
+        assumed_card_gb: launch.vram_gb.unwrap_or(DEFAULT_VRAM_GB),
+        fallback_rest_gb: GAME_VRAM_GB + DESKTOP_GB,
+        vram_cap_gb: launch.vram_gb,
+        entering: true,
+        asset_path: uhd,
+        log_noun: "UHD scan",
+        log_nouns: "UHD scans",
+        ..StreamPlugin::new(AppState::InGame)
+    }
+}
+
+/// The death hold: `note_respawn_coming` runs in `Last` before `StreamSystems`,
+/// so a death in Update or PostUpdate stops admissions that same frame. Shared
+/// by the plugin and the death tests, so the tests run production's ordering.
+fn add_death_hold(app: &mut App) {
+    app.add_systems(
+        Last,
+        note_respawn_coming
+            .before(StreamSystems)
+            .run_if(in_state(AppState::InGame)),
+    );
 }
 
 /// Sizes every UHD scan from its file before the first `plan`: a scan never
@@ -198,10 +210,11 @@ mod death_tests {
             .init_resource::<FrameAdmissions>()
             .add_systems(
                 Last,
-                (note_respawn_coming, record_admissions)
-                    .chain()
+                record_admissions
+                    .in_set(StreamSystems)
                     .run_if(in_state(AppState::InGame)),
             );
+        add_death_hold(&mut app);
         app.update();
         app
     }

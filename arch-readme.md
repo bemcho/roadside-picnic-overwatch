@@ -1546,12 +1546,12 @@ Important paths:
     reading shows them freed or reused by a later load, and sizes the budget
     by the most the rest of the game has used this run: a scan that leaves
     never shrinks the budget (it did, which emptied the GPU of scans one per
-    second). Bytes still held after `FREE_WAIT_SECONDS` stop holding room for
+    second). Bytes still held after `StreamRules::free_wait_seconds` stop holding room for
     new scans, but never make another scan leave, which would free nothing
     either. Only a reading after a new scan lands can show it reused them, so
     a wanted scan short of other room may try that room, one at a time
     (`try_stuck_room`); a try that does not reuse it pauses the next for
-    `FREE_WAIT_SECONDS`. Without it, one burst of evictions lost that room,
+    `StreamRules::free_wait_seconds`. Without it, one burst of evictions lost that room,
     and the UHD close-ups with it, for the rest of the run.
 
 25. **Mind the shroud when adding meshes or materials.**
