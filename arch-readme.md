@@ -973,8 +973,8 @@ Planning ignores a `Boom` that opens for the mover
 an `InstitutePass`. `sync_order_markers` keeps one ground ring per stop,
 spawning more from `OrderMarkerLook` as needed, and `route::draw_order_route`
 draws a thin gizmo line (`RouteGizmos`) from the player through
-`MoveOrder::waypoints`, keeping the draped line in a `RouteCache` until the
-waypoints change. `move_player` reads camera-relative WASD input (which cancels
+`MoveOrder::waypoints`, keeping the draped line in `gt_path`'s `RouteLine` (laid over
+`route::surface`, with Roadside's `ROUTE` numbers) until the waypoints change. `move_player` reads camera-relative WASD input (which cancels
 an order), otherwise steers toward the order's next waypoint; it builds one
 `WalkIntent` (that direction, the requested posture, run, jump, the roll key
 pressed and the four roll keys' held state, the next waypoint), one `WalkLimits`

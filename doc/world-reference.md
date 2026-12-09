@@ -486,7 +486,7 @@ the route (turns adding up to 20° within 8 m of path; `bend_limit`): 8 m/s for
 the car, which turns an 8.7 m circle there and no tighter than 24 m at its top
 speed, and 5 m/s for the carrier (8.3 m at its 0.6 rad/s). The stop
 rings pulse (1.4 s, swelling 25%). A thin line (`player/route.rs`: a gizmo group 2 px wide with a
-small depth bias, in the rings' colour) traces the exact route from the stalker, or
+small depth bias, in the rings' colour; the line itself is laid by `gt_path::RouteLine`) traces the exact route from the stalker, or
 the car they drive, through every pathfound waypoint still ahead to the last ring:
 points every 2 m (at most 64 steps a leg) laid on the ground, or on the water where
 the stalker wades. It shrinks as waypoints are reached and goes with the order (WASD,

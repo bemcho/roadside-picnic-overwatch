@@ -41,45 +41,46 @@ use crate::world::{SWAMP, Terrain};
 /// Everything the `gt_path` swap changes about laying the line.
 mod adapter {
     use bevy::prelude::*;
+    use gt_path::RouteLine;
 
     use crate::world::Terrain;
 
-    use super::super::{RouteCache, drape};
+    use super::super::{ROUTE, surface};
 
     /// The line through an order's waypoints, and the head from the mover to the
     /// first one.
-    pub struct Line(RouteCache);
+    pub struct Line(RouteLine);
 
     impl Line {
         pub fn new() -> Self {
-            Self(RouteCache::default())
+            Self(RouteLine::default())
         }
 
         /// Rebuilds the line if `waypoints` differ from the last ones; whether it did.
         pub fn refresh(&mut self, terrain: &Terrain, waypoints: &[[f32; 2]]) -> bool {
-            self.0.refresh(terrain, waypoints)
+            self.0.refresh(waypoints, ROUTE, surface(terrain))
         }
 
         /// The line itself.
         pub fn points(&self) -> Vec<Vec3> {
-            self.0.line.clone()
+            self.0.line().iter().copied().map(Vec3::from).collect()
         }
 
         /// What is drawn: the head from `at` to the first waypoint, then the line
         /// without its first point; nothing without a waypoint.
-        pub fn from(&self, terrain: &Terrain, at: Vec2, waypoints: &[[f32; 2]]) -> Vec<Vec3> {
-            let Some(&next) = waypoints.first() else {
-                return Vec::new();
-            };
-            drape(terrain, at, Vec2::from(next))
-                .chain(self.0.line.iter().skip(1).copied())
+        pub fn from(&self, terrain: &Terrain, at: Vec2, _waypoints: &[[f32; 2]]) -> Vec<Vec3> {
+            self.0
+                .from(at.to_array(), ROUTE, surface(terrain))
+                .map(Vec3::from)
                 .collect()
         }
     }
 
     /// One leg laid over the ground, or over the water where it wades.
     pub fn leg(terrain: &Terrain, from: Vec2, to: Vec2) -> Vec<Vec3> {
-        drape(terrain, from, to).collect()
+        gt_path::drape(from.to_array(), to.to_array(), ROUTE, surface(terrain))
+            .map(Vec3::from)
+            .collect()
     }
 }
 
