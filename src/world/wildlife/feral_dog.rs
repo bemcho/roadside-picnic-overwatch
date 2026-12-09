@@ -975,7 +975,7 @@ mod tests {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             100,
         )))
-        .add_message::<crate::world::explosions::Blast>()
+        .add_message::<crate::world::Blast>()
         .add_systems(
             PostUpdate,
             super::super::fell_downed.before(AnimationSystems),
@@ -1208,8 +1208,8 @@ mod tests {
     fn a_mutt_crossing_an_anomaly_is_taken_and_frozen_in_the_same_frame() {
         use crate::player::{Died, Player};
         use crate::world::{
+            Blast,
             cordon::in_zone,
-            explosions::Blast,
             wildlife::{
                 CreatureSound,
                 mutants::{self, Mutant},

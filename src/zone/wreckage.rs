@@ -26,7 +26,7 @@ use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
 use super::footprint::FOOTPRINTS;
 use super::hulls::{HullEffect, HullKind, HullStruck, strands_crew};
-use super::wreck::{Deformation, Encounter, Hull, VertexData};
+use super::wreck::{Deformation, Encounter, Hull, VertexData, choose};
 use super::{AnomalyKind, Condition, Fleet, ZoneRoot};
 use crate::player::vehicle::{
     Carrier, HullModel, Seat, Solids, Vehicle, clear_exit, grounded_idle,
@@ -492,7 +492,7 @@ fn bend_wreck(
         wheel: nearest_wheel(hull, center),
         seed: record.seed,
     };
-    let deformation = Deformation::choose(record.kind, &encounter).filter(|_| !record.overturned());
+    let deformation = choose(record.kind, &encounter).filter(|_| !record.overturned());
     let top = if record.overturned() {
         middle_top(&placed_points(&pending, &nodes, &meshes), hull)
     } else {
@@ -1834,7 +1834,7 @@ mod tests {
         let biggest = MORPH_COMPONENTS / MorphAttributes::COMPONENT_COUNT;
         assert_eq!(keyframes(&twist, biggest / 7), 7);
         let sag = Deformation::Sag {
-            wheel: Vec3::ZERO,
+            center: Vec3::ZERO,
             depth: 0.5,
         };
         assert_eq!(keyframes(&sag, 167_997), 1);
@@ -1848,7 +1848,7 @@ mod tests {
         let bend = || Bend {
             source: source.id(),
             deformation: Deformation::Sag {
-                wheel: Vec3::ZERO,
+                center: Vec3::ZERO,
                 depth: 0.5,
             },
             to_hull: Affine3A::IDENTITY,

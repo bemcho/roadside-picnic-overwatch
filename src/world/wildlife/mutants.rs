@@ -1255,7 +1255,7 @@ mod tests {
 
     #[test]
     fn a_fallen_packmate_returns_to_its_current_slot_after_sinking() {
-        use crate::world::explosions::Blast;
+        use crate::world::Blast;
 
         let mut scene = PackScene::new();
         scene.place_player(Vec2::new(43.0, -243.737));

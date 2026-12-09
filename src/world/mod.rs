@@ -1,6 +1,8 @@
 //! World environment: terrain, lighting, atmosphere, ambience.
 
 mod base;
+#[cfg(test)]
+mod blast_trace;
 mod borscht;
 mod canopy;
 mod collision;
@@ -9,7 +11,6 @@ mod crush;
 pub(crate) mod dressing;
 #[cfg(test)]
 mod dump;
-mod explosions;
 mod footing;
 mod golden_sphere;
 mod ground_fog;
@@ -75,13 +76,13 @@ pub(crate) use dump::{
     Ground, grade, in_yard, metal_distance, near_site, polyline_distance, seeded_clearance_pillars,
     zone_footprints,
 };
-pub(crate) use explosions::Blast;
 pub(crate) use footing::contact_under;
 pub use footing::{Footing, Underfoot, footing_under};
 pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
 pub(crate) use ground_fog::{
     CAMERA_FAR, VAPOR_SOURCES, VaporFog, camera_distance_fog, camera_fog, fog_tendency,
 };
+pub(crate) use gt_vfx::{Blast, Smoulder};
 pub(crate) use helicopters::Helicopter;
 #[cfg(test)]
 pub(crate) use hydrology::SWAMP;
@@ -178,6 +179,7 @@ impl Plugin for WorldPlugin {
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app.insert_resource(mesh_allocator_settings());
         }
+        let terrain = Terrain::new();
         app.add_plugins((
             MaterialPlugin::<TerrainMaterial>::default(),
             MaterialPlugin::<WaterMaterial>::default(),
@@ -194,14 +196,18 @@ impl Plugin for WorldPlugin {
         .add_observer(indoors::go_indoors)
         .add_observer(indoors::go_outdoors)
         .init_asset::<Landscape>()
-        .init_resource::<Terrain>()
+        .insert_resource(terrain.clone())
+        // The ground a blast's sparks and shards meet is the drawn surface; the clone shares
+        // the terrain's caches.
+        .add_plugins(gt_vfx::VfxPlugin::new(move |[x, z]| {
+            terrain.mesh_height_at(Vec2::new(x, z))
+        }))
         .init_resource::<crush::Trampled>()
         .init_resource::<PlantsGrowing>()
         .init_resource::<VaporFog>()
         .init_resource::<RescueMenu>()
         .insert_resource(UhdFiles(uhd_files()))
         .add_message::<tree_fall::TreeBreak>()
-        .add_message::<Blast>()
         .add_systems(
             Startup,
             (
@@ -246,7 +252,6 @@ impl Plugin for WorldPlugin {
                 rocks::spawn_rocks,
                 guards::spawn_guards,
                 (helicopters::spawn_helicopters, rescue::spawn_rescue),
-                explosions::prepare_blast_kit,
                 townsfolk::spawn_townsfolk,
             ),
         )
@@ -329,12 +334,6 @@ impl Plugin for WorldPlugin {
                     wildlife::mutant_steps(),
                     (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
-                (
-                    explosions::set_off_blasts,
-                    explosions::smoulder_wrecks,
-                    explosions::burn_blasts,
-                )
-                    .chain(),
                 wildlife::pose_wildlife,
                 (
                     helicopters::fly_helicopters,
@@ -345,6 +344,14 @@ impl Plugin for WorldPlugin {
             )
                 .chain()
                 .before(TransformSystems::Propagate)
+                .run_if(in_state(InGamePhase::Running)),
+        )
+        // Blasts after the creatures a gun brings down, before they are posed.
+        .configure_sets(
+            PostUpdate,
+            gt_vfx::VfxSystems
+                .after(wildlife::fell_downed)
+                .before(wildlife::pose_wildlife)
                 .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
@@ -405,7 +412,10 @@ impl Plugin for WorldPlugin {
                 .after(gt_anim::UnseenRigSystems::Note)
                 .before(gt_anim::UnseenRigSystems::Freeze),
         )
-        .add_systems(OnExit(AppState::InGame), despawn_world)
+        .add_systems(
+            OnExit(AppState::InGame),
+            (despawn_world, gt_vfx::clear_blasts),
+        )
         // The guards' beats and their motor, held with the game's pause.
         .configure_sets(
             Update,

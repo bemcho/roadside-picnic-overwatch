@@ -2086,13 +2086,13 @@ the stalker stands still.
   an ordinary eastbound walker (saves off); both wait for save restoration.
   One taken (`take_machines`) stays there for good as
   scrap, posed by the same `Pose` as a carcass, and smoulders
-  (`explosions::Smoulder`): every 7 to 19 s, fixed by its remains id, three
+  (`gt_vfx::Smoulder`): every 7 to 19 s, fixed by its remains id, three
   sparks hop and a puff of smoke rises from the blast kit. Its record is
   laid in the remains log; `SCRAP_PER_ANOMALY` 2 lie in one anomaly and
   `SCRAP_CAP` 24 in the Zone, the oldest sinking out and despawning past
   either. A load puts back the kept wrecks (`machines::spawn_wreck`), even
   before the next wave. One the guns shoot (`Downed::shot`) blows up as it falls
-  (`src/world/explosions.rs`, a `Blast` message): a flash light (fading in
+  (`gt_vfx`'s blast, set off by a `Blast` message): a flash light (fading in
   0.7 s), 16 fireballs that swell and cool from white to deep orange, 28
   sparks that arc and streak, 9 tumbling metal shards that bounce and settle,
   and 14 smoke puffs that rise and thin for up to 9.5 s; all of it is
@@ -3113,17 +3113,17 @@ the stalker stands still.
   bad line dropped with a warning; a save without them reads and writes back
   byte for byte. Not yet: glass and shards, wheels torn off, the wreck's
   tooltip, scorch on a live hull, the patrol's next-day wrecks.
-- **Vehicle wreck deformation** (`src/zone/wreck.rs`; design 4, plan
+- **Vehicle wreck deformation** (`gt_vfx`'s bends; `src/zone/wreck.rs` keeps `choose` and `Encounter`; design 4, plan
   `2026-12-01-zone-vehicle-wrecks`, task 1, run by `wreckage.rs`): the bends that wreck a hull's own mesh, in the vehicle's local space
   (+Z front, +Y up), with no ECS and no shared asset written. Four per-point
-  primitives: `squash` (everything above a descending gravity plane is pressed
+  primitives (`gt_vfx`'s, moved from Roadside bit for bit, proved by `zone/wreck_trace.rs`): `squash` (everything above a descending gravity plane is pressed
   to 12% of its height inside the footprint, easing back to full over 2.5 m
   past the edge, the hook; takes the point's signed distance from the footprint
   edge, not design 4's bool `inside`), `twist` (about an axis, none at its
   origin, `turns` full turns `len` along, held beyond), `sag` (a wheel's
   neighbourhood sinks, fading over 3 m, so the hull lists) and `scorch` (a
-  per-vertex colour, blotches 0.6 m across, soot at worst 0.1). `Deformation::choose(kind,
-  &Encounter)` picks one per `AnomalyKind` (no catch-all arm): bald squash,
+  per-vertex colour, blotches 0.6 m across, soot at worst 0.1). `wreck::choose(kind,
+  &Encounter)` (Roadside's) picks one per `AnomalyKind` (no catch-all arm): bald squash,
   grinder twist of 1.0-1.5 turns from the seed, with the end farther from the anomaly held, jelly sag of 0.5 m,
   lightning and heat scorch (0.7-1.0 and 0.4-0.8), and ghost twist of
   0.10-0.16 turns, either way from the seed, about the vertical axis from the

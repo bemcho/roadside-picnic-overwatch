@@ -2,7 +2,7 @@
 //! while, sink out of sight and later return to the start of their route as a
 //! fresh animal, so the belt along the wall stays populated. A machine
 //! (`machines.rs`) does not return: once sunk, it is gone. One a gun shot
-//! blows up as it falls (`explosions.rs`); one that walked into the wall only
+//! blows up as it falls (`gt_vfx`); one that walked into the wall only
 //! powers down. An anomaly's victim (`victims.rs`) lies for good, posed as
 //! its anomaly leaves it (`zone::remains::Pose`), until the remains log lets
 //! it sink out (`bodies.rs`); a mutant taken so never returns.
@@ -13,7 +13,7 @@ use super::machines::Machine;
 use super::movement::{Wildlife, smooth};
 use super::mutants::{Mutant, PackMember, PackPatrol};
 use super::{Kind, Terrain};
-use crate::world::explosions::Blast;
+use crate::world::Blast;
 use crate::zone::remains::Pose;
 
 /// Seconds to tip over, to lie on the ground and to sink out of sight.

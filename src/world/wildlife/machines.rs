@@ -11,9 +11,9 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 
 use crate::save::SaveRestored;
+use crate::world::Smoulder;
 use crate::world::WorldClock;
 use crate::world::cordon::PERIMETER_X;
-use crate::world::explosions::Smoulder;
 use crate::world::terrain::lattice_hash;
 use crate::zone::remains::CreatureBody;
 use crate::zone::senses::Senses;

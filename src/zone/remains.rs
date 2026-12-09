@@ -70,7 +70,7 @@ pub(crate) enum Victim {
 }
 
 /// How an anomaly leaves a body it took, by its kind: as `hulls`' wreck
-/// rules bend a hull (`wreck::Deformation::choose`), a bald presses it flat,
+/// rules bend a hull (`wreck::choose`), a bald presses it flat,
 /// a jelly half sinks it, heat and a bolt scorch it, a grinder wrings it;
 /// any other kind fells it where it stood.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
