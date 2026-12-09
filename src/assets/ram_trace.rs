@@ -160,7 +160,11 @@ impl Scene {
     /// among them.
     fn paths(&self) -> Vec<&'static str> {
         let mut paths = self.on_disk.clone();
-        paths.extend(self.listed.iter().filter(|path| !paths.contains(path)));
+        for path in &self.listed {
+            if !paths.contains(path) {
+                paths.push(path);
+            }
+        }
         paths
     }
 
