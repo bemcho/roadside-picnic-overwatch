@@ -610,13 +610,15 @@ One UHD scan's trip through that loop (see `arch-readme-detailed.md` §3.2):
   own ground with a blurred margin), the roads graded over that sited land,
   the wetlands, the dioramas reclaiming their footprints, and the hangar yard.
 - `mesh_height_at(point)` follows the rendered triangles, including the 2 m,
-  8 m, and horizon interpolation/stitching rules.
+  8 m, and horizon interpolation/stitching rules: it is `gt_terrain`'s open
+  ground (`Rings::surface_height`) called with `height_at`.
 - `water_depth_at(x, z)` is used by walking, driving, wildlife validation, and
   scenery rejection; it skips the land's height where no water can be.
-- `mesh_patch(box)` reads the 2 m detail mesh's vertices from a per-tile cache
-  shared by every clone of `Terrain`, filled once a session when the tile's
-  detail mesh is built or else on the first read (click orders' searches, the
-  locator ring).
+- `mesh_patch(box)` reads the 2 m detail mesh's vertices from `OpenGround`'s
+  per-tile cache, shared by every clone of `Terrain`, filled once a session
+  when the tile's detail mesh is built or else on the first read (click
+  orders' searches, the locator ring); `MeshPatch` wraps `gt_terrain`'s
+  `GroundPatch`.
 - `normal_at(x, z)` drives slope checks and grounding.
 - `woodland_at` and the site masks decide where vegetation belongs.
 - `road_mask` drives terrain exposure, grading, and scenery clearances.
