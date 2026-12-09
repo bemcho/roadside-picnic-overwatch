@@ -72,7 +72,7 @@ once while the display, the preset and the bindings wait for Apply; Esc closes i
 list without resuming. While it is up the pause list's words and buttons, and the start screen's
 list when it is opened from there, are hidden under it from the frame the screen opens and come
 back as they were, the row that opened it still lit, on the frame it closes; the pause's dim
-behind stays. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click), and its
+behind stays. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click: the primary button's, as in the settings screen, and the pause list takes it in `Update`, a frame after the press; the save and load lists too take only the primary button, and the pause list holds still under them), and its
 Quit autosaves and exits. Cancel or Esc there returns to the list. Every dialog of
 Roadside's own reads its keys through `ui/menu_keys.rs`; the map keeps its own. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.

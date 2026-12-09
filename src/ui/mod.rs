@@ -15,6 +15,8 @@ mod menu_keys;
 pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::map_is_open;
 mod pause;
+#[cfg(test)]
+mod pointer_test;
 mod saves;
 mod settings;
 mod splash;

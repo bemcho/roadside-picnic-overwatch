@@ -16,6 +16,7 @@ pub(super) struct PausePlugin;
 impl Plugin for PausePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<gt_settings::OpenSettings>()
+            .add_message::<PausePointer>()
             .add_sub_state::<PausePage>()
             .init_resource::<PauseCursor>()
             .add_systems(OnEnter(InGamePhase::Paused), reset_menu_cursor)
@@ -27,6 +28,8 @@ impl Plugin for PausePlugin {
             .add_systems(
                 Update,
                 (
+                    // The pointer's presses come before the keys of the frame.
+                    act_on_pause_pointer,
                     // A save or load list over the pause has the keys, and so
                     // does the settings screen, which covers the window.
                     read_pause_keys
@@ -167,6 +170,42 @@ impl PauseEffects<'_> {
             PauseItem::Quit => self.page.set(PausePage::ConfirmQuit),
             PauseItem::Cancel => self.page.set(PausePage::Menu),
             PauseItem::Exit => quit("the pause menu", &mut self.exits),
+        }
+    }
+}
+
+/// What the pointer did to a button: observers say it, `act_on_pause_pointer`
+/// acts on it in `Update`, like the settings screen's pointer.
+#[derive(Message, Clone, Copy, Debug)]
+enum PausePointer {
+    Hover(PauseItem),
+    Click(PauseItem),
+}
+
+/// Reads every pointer message of the frame, so none is left for a later one.
+/// While a save or load list is over the pause the list holds still: it acts
+/// on none, hovers included.
+fn act_on_pause_pointer(
+    mut pointer: MessageReader<PausePointer>,
+    page: Res<State<PausePage>>,
+    save_menu: Res<State<SaveMenu>>,
+    mut cursor: ResMut<PauseCursor>,
+    mut effects: PauseEffects,
+) {
+    let held = *save_menu.get() != SaveMenu::Closed;
+    for &event in pointer.read() {
+        if held {
+            continue;
+        }
+        match event {
+            PausePointer::Hover(item) => {
+                cursor.light(*page.get(), item);
+            }
+            PausePointer::Click(item) => {
+                if cursor.light(*page.get(), item) {
+                    effects.act(item);
+                }
+            }
         }
     }
 }
@@ -333,18 +372,13 @@ fn draw(commands: &mut Commands, page: PausePage) {
 fn click(
     event: On<PointerClick>,
     buttons: Query<&PauseItem>,
-    page: Res<State<PausePage>>,
-    save_menu: Res<State<SaveMenu>>,
-    mut cursor: ResMut<PauseCursor>,
-    mut effects: PauseEffects,
+    mut pointer: MessageWriter<PausePointer>,
 ) {
-    if event.button != PointerButton::Primary || *save_menu.get() != SaveMenu::Closed {
+    if event.button != PointerButton::Primary {
         return;
     }
-    if let Ok(&item) = buttons.get(event.entity)
-        && cursor.light(*page.get(), item)
-    {
-        effects.act(item);
+    if let Ok(&item) = buttons.get(event.entity) {
+        pointer.write(PausePointer::Click(item));
     }
 }
 
@@ -353,11 +387,10 @@ fn click(
 fn hover(
     event: On<PointerMove>,
     buttons: Query<&PauseItem>,
-    page: Res<State<PausePage>>,
-    mut cursor: ResMut<PauseCursor>,
+    mut pointer: MessageWriter<PausePointer>,
 ) {
     if let Ok(&item) = buttons.get(event.entity) {
-        cursor.light(*page.get(), item);
+        pointer.write(PausePointer::Hover(item));
     }
 }
 
@@ -365,12 +398,7 @@ fn hover(
 mod tests {
     use super::*;
     use crate::states::{AppState, toggle_pause};
-    use bevy::camera::NormalizedRenderTarget;
-    use bevy::picking::{
-        backend::HitData,
-        events::Pointer,
-        pointer::{Location, PointerId},
-    };
+    use crate::ui::pointer_test;
     use bevy::state::app::StatesPlugin;
 
     /// The pause plugin in the running Zone, with the pause toggle.
@@ -409,7 +437,8 @@ mod tests {
         app.update();
     }
 
-    fn click_item(app: &mut App, item: PauseItem, button: PointerButton) {
+    /// A click of `button` on the item's node, not yet run.
+    fn press_item(app: &mut App, item: PauseItem, button: PointerButton) {
         let w = app.world_mut();
         let entity = w
             .query::<(Entity, &PauseItem)>()
@@ -417,23 +446,14 @@ mod tests {
             .find(|(_, other)| **other == item)
             .expect("the page shows it")
             .0;
-        w.trigger(PointerClick {
-            entity,
-            button,
-            pointer: Pointer::new(
-                PointerId::Mouse,
-                Location {
-                    target: NormalizedRenderTarget::None {
-                        width: 1,
-                        height: 1,
-                    },
-                    position: Vec2::ZERO,
-                },
-            ),
-            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
-            duration: default(),
-            count: 1,
-        });
+        pointer_test::click(w, entity, button);
+    }
+
+    fn click_item(app: &mut App, item: PauseItem, button: PointerButton) {
+        press_item(app, item, button);
+        app.update();
+        // The click acts in `Update`, so the page moves in the next frame's
+        // transition.
         app.update();
     }
 
@@ -550,5 +570,46 @@ mod tests {
         assert!(app.should_exit().is_none());
         click_item(&mut app, PauseItem::Exit, PointerButton::Primary);
         assert_eq!(app.should_exit(), Some(AppExit::Success));
+    }
+
+    #[test]
+    fn a_click_moves_the_page_one_frame_after_it() {
+        let mut app = paused();
+        press_item(&mut app, PauseItem::Quit, PointerButton::Primary);
+        app.update();
+        assert_eq!(page(&app), PausePage::Menu);
+        app.update();
+        assert_eq!(page(&app), PausePage::ConfirmQuit);
+    }
+
+    #[test]
+    fn the_pause_list_holds_still_under_the_save_list() {
+        let mut app = paused();
+        app.world_mut()
+            .resource_mut::<NextState<SaveMenu>>()
+            .set(SaveMenu::Save);
+        app.update();
+        let w = app.world_mut();
+        let settings = w
+            .query::<(Entity, &PauseItem)>()
+            .iter(w)
+            .find(|(_, item)| **item == PauseItem::Settings)
+            .expect("the list shows Settings")
+            .0;
+        pointer_test::hover(w, settings);
+        app.update();
+        press_item(&mut app, PauseItem::Quit, PointerButton::Primary);
+        app.update();
+        app.update();
+        assert_eq!(cursor(&app).menu, 0, "no hover or click moved the cursor");
+        assert_eq!(page(&app), PausePage::Menu);
+        // The messages were read and dropped: none acts once the list closes.
+        app.world_mut()
+            .resource_mut::<NextState<SaveMenu>>()
+            .set(SaveMenu::Closed);
+        app.update();
+        app.update();
+        assert_eq!(cursor(&app).menu, 0);
+        assert_eq!(page(&app), PausePage::Menu);
     }
 }

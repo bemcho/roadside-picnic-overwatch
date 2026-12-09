@@ -3,6 +3,7 @@
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::system::SystemParam;
+use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 
 use crate::launch::LaunchOptions;
@@ -666,8 +667,11 @@ fn spawn_button(commands: &mut Commands, parent: Entity, word: &str, input: Menu
         ))
         .with_child(label(word, 2.2, ROW_COLOR))
         .observe(
-            move |_: On<PointerClick>, mut menu: MessageWriter<MenuInput>| {
-                menu.write(input);
+            // The primary button's, as in the settings screen.
+            move |event: On<PointerClick>, mut menu: MessageWriter<MenuInput>| {
+                if event.button == PointerButton::Primary {
+                    menu.write(input);
+                }
             },
         );
 }
@@ -708,8 +712,10 @@ fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row, mo
             },
         )
         .observe(
-            move |_: On<PointerClick>, mut input: MessageWriter<MenuInput>| {
-                input.write(MenuInput::Click(index));
+            move |event: On<PointerClick>, mut input: MessageWriter<MenuInput>| {
+                if event.button == PointerButton::Primary {
+                    input.write(MenuInput::Click(index));
+                }
             },
         );
 }
@@ -1338,6 +1344,64 @@ mod tests {
                 .map(|save| save.0)
                 .collect();
             assert_eq!(saved, [Slot::Player(2)]);
+        }
+
+        fn row_node(app: &mut App, index: usize) -> Entity {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &MenuRow)>()
+                .iter(world)
+                .find(|(_, row)| row.0 == index)
+                .expect("the list draws the row")
+                .0
+        }
+
+        /// The framed button whose word is `word`.
+        fn button_node(app: &mut App, word: &str) -> Entity {
+            let world = app.world_mut();
+            world
+                .query::<(&Text, &ChildOf)>()
+                .iter(world)
+                .find(|(text, _)| text.0 == word)
+                .expect("the list draws the button")
+                .1
+                .parent()
+        }
+
+        #[test]
+        fn only_the_primary_button_picks_a_row_or_a_button() {
+            use crate::ui::pointer_test::click;
+
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            app.world_mut().resource_mut::<Menu>().rows = vec![Row::EmptySlot(Slot::Player(1))];
+            app.update();
+            let row = row_node(&mut app, 0);
+            for button in [PointerButton::Secondary, PointerButton::Middle] {
+                click(app.world_mut(), row, button);
+                app.update();
+                assert!(saved(&app).is_empty(), "{button:?} picked a row");
+                assert_eq!(menu(&app), SaveMenu::Save);
+            }
+            // A used slot's Delete button asks only for the primary button.
+            app.world_mut().resource_mut::<Menu>().rows =
+                vec![Row::Saved(info(Slot::Player(1), 30, &[]))];
+            app.update();
+            let delete = button_node(&mut app, text::SAVE_DELETE);
+            click(app.world_mut(), delete, PointerButton::Secondary);
+            app.update();
+            assert!(app.world().resource::<Menu>().confirm.is_none());
+            click(app.world_mut(), delete, PointerButton::Primary);
+            app.update();
+            assert!(app.world().resource::<Menu>().confirm.is_some());
+            // The primary button saves into the empty slot.
+            app.world_mut().resource_mut::<Menu>().confirm = None;
+            app.world_mut().resource_mut::<Menu>().rows = vec![Row::EmptySlot(Slot::Player(1))];
+            app.update();
+            let row = row_node(&mut app, 0);
+            click(app.world_mut(), row, PointerButton::Primary);
+            app.update();
+            assert_eq!(saved(&app), [Slot::Player(1)]);
         }
     }
 }
