@@ -9,9 +9,9 @@ use bevy::light::AmbientLight;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
-
 #[cfg(not(target_arch = "wasm32"))]
-use crate::assets::ram_source::RamFill;
+use gt_stream::RamFill;
+
 use crate::assets::{PreloadedAssets, SPLASH_HANGAR};
 use crate::states::{AppState, SplashPhase};
 

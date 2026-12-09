@@ -4639,7 +4639,7 @@ the stalker stands still.
   the colour, linear BC7 for the data maps and BC4 for the one-channel wall depth
   (`ctt_arguments("depth")`), full mip chains; their PNG sources stay in the
   assets workspace.
-- **RAM and GPU** (`src/assets/ram_source.rs`, `src/assets/gpu_scans.rs`,
+- **RAM and GPU** (`src/assets/mod.rs`: `ram_fill`, `uhd`, `UhdFiles`; the `ram://` fill is `gt_stream`'s `RamFillPlugin`; `src/assets/gpu_scans.rs`,
   `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/render/mod.rs`;
   the scan books, loads, paced upload, residency, live VRAM reading and
   out-of-memory recovery are `gt_stream`'s, `GpuScans` being its
@@ -4665,7 +4665,7 @@ the stalker stands still.
   nearest the hangar first, then the showcase's six artifact scans; on
   Exceptional and Ultra GPUs the Golden Sphere's scan last)
   into RAM, four files at a time, while 4 GiB of
-  RAM stay free (`RAM_HEADROOM`: the game grows up to 3.2 GiB after the fill). A file that does not fit stays on disk and
+  RAM stay free (`RamFillPlugin::headroom_bytes`, 4 GiB: the game grows up to 3.2 GiB after the fill). A file that does not fit stays on disk and
   loads from `assets/` through the same source; the splash waits for the fill.
   Every streamed UHD scan loads through `assets::uhd(path)` (`ram://`
   natively, `assets/` on the web) and only through `GpuScans`, never straight

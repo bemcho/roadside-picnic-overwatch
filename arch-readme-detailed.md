@@ -57,7 +57,7 @@ flowchart TD
     end
     subgraph INFRA["Asset infrastructure: assets/"]
         GS["GpuScansPlugin: VRAM budget, scan streaming, recovery"]
-        RS["RamSourcePlugin: ram:// source"]
+        RS["RamFillPlugin (gt_stream): ram:// source"]
         PA["PreloadedAssets, path constants"]
     end
     subgraph PURE["Pure, deterministic data"]
@@ -117,7 +117,7 @@ messages.
 
 | Step | Code | Why this position |
 |---|---|---|
-| 1 | `register_ram_source(&mut app, "assets")` (`main.rs:34-35`) | Asset sources are built by `AssetPlugin`, so the `ram` source must exist before `DefaultPlugins` |
+| 1 | `assets::ram_fill()`, `gt_stream`'s `RamFillPlugin` (`main.rs`; its `build` registers the source) | Asset sources are built by `AssetPlugin`, so the `ram` source must exist before `DefaultPlugins` |
 | 2 | `DefaultPlugins.set(RenderPlugin { memory_hints: MemoryHints::Manual { 32-128 MiB } }).set(WindowPlugin { primary_window: gt_settings::startup_window(GAME_ID, Window::default()) })` (`main.rs:45-59`) | The window the player kept (`settings.txt` or `--settings FILE`, read here because `WindowPlugin` builds the window from it); with no file, `Window::default()`: 1280x720, windowed, vsync. The memory hints: wgpu's default 256 MiB blocks left ~1.2 GB of a 6 GB card reserved but unused, and a dropped scan freed nothing while its block held anything else; `MemoryUsage` (8-64 MiB, host 4-32 MiB) made 5 of 8 runs crawl at ~620 ms a frame with the GPU idle (staging blocks allocated and freed by the paced uploads); 32-128 MiB ran 5 of 5 at speed, ~0.1 GB above it (comment at `main.rs:45-51`, measured on the RTX 2060) |
 | 2a | `(ui::settings_plugin(std::env::args()), gt_hud::HudPlugin)` (`main.rs`) | `gt_settings` owns the settings file, the volumes and the screen (`ui/settings.rs` declares the `effects` channel and the presets); `gt_hud` keeps `WorldInput` from picking and input focus. Added before the project plugins so a walk's `--settings FILE` is read before anything plays |
 | 3 | `insert_resource(LaunchOptions::from_env())` (`main.rs:51`) | Parsed once the log is up, so a bad `--vram` or `--gpu-tier` is reported |
@@ -127,18 +127,17 @@ messages.
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
 | 8 | `toggle_pause` in `Update` while `InGame` and `run_if(gt_hud::keys_on_world())`, plus the pause list and quit question in `ui/pause.rs` (keys read through `ui/menu_keys.rs`; the list's `read_pause_keys` and the save menu's readers carry the same condition) | App-wide keys, and never the ones a covering UI layer (the settings screen) has: the Esc that closes it does not resume. `toggle_mute` (N) carries it too |
-| 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `gt_stream`'s `StreamTraffic` (Roadside's `ScanTraffic`; and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `StreamSystems`, before `gt_playtest`'s `FrameTraceSystems` |
+| 9 | `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `gt_stream`'s `StreamTraffic` (Roadside's `ScanTraffic`; and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `StreamSystems`, before `gt_playtest`'s `FrameTraceSystems` |
 
 ```mermaid
 flowchart LR
-    RAMSRC["register_ram_source"] --> DEF["DefaultPlugins + 32-128 MiB blocks"]
+    RAMSRC["RamFillPlugin"] --> DEF["DefaultPlugins + 32-128 MiB blocks"]
     DEF --> OPT["LaunchOptions"]
     OPT --> GPU["GpuScansPlugin"]
     GPU --> RT["RenderTuningPlugin"]
     RT --> ST["states + PreloadedAssets"]
     ST --> SIX["Audio, World, Player, Zone, Ui, Save"]
     SIX --> KEYS["toggle_pause, pause menu"]
-    KEYS --> RAMPL["RamSourcePlugin"]
 ```
 
 ### 2.2 The state machine
@@ -200,7 +199,7 @@ Two consequences follow everywhere in the code:
    - `canopy::pin_tree_scans` pins the three tree scans in `GpuScans`
      (`canopy.rs:345-349`);
    - `prepare_saves` (`save/mod.rs`: moves a pre-slot `progress.txt` into the
-     autosave slot) and `start_ram_fill` (`ram_source.rs:229`).
+     autosave slot) and `gt_stream`'s `start_ram_fill` (it reads `UhdFiles`, which `WorldPlugin::build` inserts).
 2. `OnEnter(AppState::Loading)` spawns the hangar backdrop, titles and an idle
    stalker (`ui/splash.rs:33-36`); the splash is silent (no entity sounds yet).
 3. Every Loading frame `finish_loading` (`ui/splash.rs:217`):
@@ -273,36 +272,36 @@ flowchart LR
 
 | Step | Code | What happens |
 |---|---|---|
-| Register | `register_ram_source` (`assets/ram_source/reader.rs:23`) | Makes a `Dir`, registers source `ram` backed by `RamOrDisk`, inserts `RamDir` |
-| Measure | `start_ram_fill` → `RamFill::start` (`ram_source.rs:229, 92`) → `measure_files` on the IO pool (`:291`) | Every file of `UhdFiles` is opened and seeked to its end; reads start only once every length is known (`:90-91`) |
-| Read | `collect_ram_files` (`:235`, Update while Loading) → `start_reads` (`:132`) | Up to `READS_IN_FLIGHT` = 4 reads; each must pass `fits_in_ram(available, in_flight, len)` (`:254`) |
-| Stop | `leave_rest_on_disk` (`:164`) | The first file that does not fit ends the fill; the rest is logged as left on disk |
-| Insert | `read_file` (`:326`) | Exact-size `Vec`, `read_exact`, `Dir::insert_asset` without a copy |
-| Done | `is_full()` (`:99`) | Logs `Read N UHD files (X GB) into RAM in S s`; the splash waits for it |
-| Serve | `RamOrDisk::reader_for` (`reader.rs:54`) | RAM if the file is there, otherwise `assets/`; a RAM file takes its `.meta` from RAM too |
+| Register | `RamFillPlugin::build` (`gt_stream`, `plugin/ram/reader.rs`) | Makes a `Dir`, registers source `ram` backed by `RamOrDisk`, inserts `RamDir` |
+| Measure | `start_ram_fill` → `RamFill::start` (`gt_stream`, `plugin/ram.rs`) → `measure_files` on the IO pool | Every file of `UhdFiles` is opened and seeked to its end; reads start only once every length is known |
+| Read | `collect_ram_files` (Update while Loading) → `start_reads` | Up to `reads_in_flight` = 4 reads; each must pass `fits_in_ram(available, in_flight, len, headroom)` |
+| Stop | `leave_rest_on_disk` | The first file that does not fit ends the fill; the rest is logged as left on disk |
+| Insert | `read_file` | Exact-size `Vec`, `read_exact`, `Dir::insert_asset` without a copy |
+| Done | `is_full()` | Logs `Read N UHD files (X GB) into RAM in S s`; the splash waits for it |
+| Serve | `RamOrDisk::reader_for` (`reader.rs`) | RAM if the file is there, otherwise `assets/`; a RAM file takes its `.meta` from RAM too |
 
 **Why.**
 
 - **No file is opened during play.** UHD files are "read from `assets/` once
   behind the splash while the machine has RAM to spare, so later loads decode
-  from memory" (`ram_source.rs:1-3`).
-- **4 GiB headroom** (`RAM_HEADROOM`, `:34-39`). The game's RAM grows up to
+  from memory" (`gt_stream`'s `plugin/ram.rs`).
+- **4 GiB headroom** (`RamFillPlugin::headroom_bytes`). The game's RAM grows up to
   3.2 GiB after the fill (peak RSS 11.7 GiB after a fill that ended near
   8.5 GiB); less headroom would push a tight host into swap or the OOM killer.
-- **Linux only checks `MemAvailable`** (`:258-274`). Linux kills a process that
+- **Linux only checks `MemAvailable`** (`available_ram`). Linux kills a process that
   runs out of memory; Windows and macOS page out, so the fill reads everything
   there.
 - **Four reads at once**, because each open file holds an 8 MiB read pipe
-  (`:31`).
+  (`reads_in_flight`).
 - **Exact-size buffers**, because `read_to_end` could keep up to twice the
-  file's size in RAM (`:323-325`).
+  file's size in RAM (`read_file`).
 - **`RamOrDisk` falls back to disk**, so a `ram://` path loads whether or not
-  the fill reached it (`reader.rs:1-4, 50-53`).
+  the fill reached it (`reader.rs`).
 
 **Fill order is gameplay order.** `UhdFiles` (`world/mod.rs:322-333`) lists
 the trees, then the plants, then the sites nearest the hangar, and the fill
 stops at the first file that does not fit. A missing file fails the whole
-fill and with it the splash (`measure_files` uses `?`, `ram_source.rs:296`).
+fill and with it the splash (`measure_files` uses `?`).
 
 ### 3.2 `GpuScans`: which scans may be on the GPU
 
@@ -623,8 +622,8 @@ flowchart LR
 | Constant | Value | Where |
 |---|---|---|
 | `DEFAULT_VRAM_GB` | 6.0 | `launch.rs:10` |
-| `READS_IN_FLIGHT` | 4 | `ram_source.rs:32` |
-| `RAM_HEADROOM` | 4 GiB | `ram_source.rs:39` |
+| `RamFillPlugin::reads_in_flight` | 4 | `gt_stream` `plugin/ram.rs` (default) |
+| `RamFillPlugin::headroom_bytes` | 4 GiB | `gt_stream` `plugin/ram.rs` (default) |
 | `StreamRules::keep_seconds` | 120 | `gt_stream` `ledger.rs` (defaults; pinned by `gpu_scans.rs`) |
 | `UPLOAD_LEAD` | 40 m | `gpu_scans.rs` |
 | `StreamRules::margin_gb` | 0.5 | `gt_stream` `ledger.rs` |
@@ -1824,8 +1823,8 @@ file (`GOLDEN_SPHERE_UHD`, with the generated scan's four knobs laid back onto
 the ball by `tools/smooth_golden_sphere.py`, 1.97 M triangles, one 8192 px BC7 KTX2 texture, 70 MB,
 138 MB measured on the GPU) is listed only on Exceptional and Ultra GPUs, last in
 `UhdFiles` (`list_uhd_sphere`): the list is built with the plugin, before the
-tier is known, so after PreStartup settles it, a `Startup` system ordered before
-`start_ram_fill` appends it. Last, because `prefill_scans` takes the first file
+tier is known, so after PreStartup settles it, a `PreStartup` system ordered after
+`settle_gpu_tier` appends it, before `gt_stream`'s `Startup` fill reads the list. Last, because `prefill_scans` takes the first file
 that fits: the scans every tier shows come first.
 
 **What it costs.** Measured beside the Sphere on the 6 GB RTX 2060 (playtest

@@ -53,12 +53,13 @@ mod adapter {
     use bevy::prelude::*;
     use bevy::state::app::StatesPlugin;
 
+    use gt_stream::{RAM_SOURCE, RamDir, RamFill, RamFillPlugin};
+
     use crate::assets::UhdFiles;
-    use crate::assets::ram_source::{self, RamDir, RamFill, RamSourcePlugin, register_ram_source};
     use crate::states::AppState;
 
     /// The source's name, as in `ram://models/trees/uhd/tree_birch.glb`.
-    pub const SOURCE: &str = ram_source::RAM_SOURCE;
+    pub const SOURCE: &str = RAM_SOURCE;
 
     /// What the splash and the streamer read of the fill: whether it is full, the
     /// first file that failed, every file's length and the files left on disk.
@@ -74,7 +75,10 @@ mod adapter {
     pub fn fill_app(root: &str, listed: Vec<&'static str>) -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
-        register_ram_source(&mut app, root);
+        app.add_plugins(RamFillPlugin {
+            root: root.into(),
+            ..RamFillPlugin::new(AppState::Loading)
+        });
         app.add_plugins((
             AssetPlugin {
                 file_path: root.into(),
@@ -83,8 +87,7 @@ mod adapter {
             StatesPlugin,
         ))
         .init_state::<AppState>()
-        .insert_resource(UhdFiles(listed))
-        .add_plugins(RamSourcePlugin);
+        .insert_resource(UhdFiles(listed));
         app
     }
 

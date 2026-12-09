@@ -7,19 +7,18 @@
 //! the project's forward-looking contract for asset locations. When a module
 //! starts using one, the compiler will demand the attribute be removed.
 
-use bevy::asset::AssetPath;
 use bevy::gltf::{DefaultGltfImageSampler, GltfLoaderSettings, GltfMaterial};
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::shader::Shader;
 
 use crate::render::SurfaceDetail;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::states::AppState;
 
 pub mod gpu_scans;
 use gpu_scans::{GpuTier, TierLevel};
 
-#[cfg(not(target_arch = "wasm32"))]
-pub mod ram_source;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod ram_trace;
 
@@ -354,19 +353,20 @@ pub const FONTS: &str = "fonts";
 pub(crate) struct PreloadedAssets(pub Vec<UntypedHandle>);
 
 /// Every UHD file the game can show, in fill order (nearest the spawn first).
-#[derive(Resource, Default)]
-pub struct UhdFiles(pub Vec<&'static str>);
+pub use gt_stream::RamFiles as UhdFiles;
 
 /// Where a UHD scan loads from: RAM when filled, else `assets/`.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn uhd(path: &'static str) -> AssetPath<'static> {
-    AssetPath::from(path).with_source(ram_source::RAM_SOURCE)
-}
+pub use gt_stream::from_ram as uhd;
 
-/// Where a UHD scan loads from: the web build has no RAM level, so `assets/`.
-#[cfg(target_arch = "wasm32")]
-pub fn uhd(path: &'static str) -> AssetPath<'static> {
-    AssetPath::from(path)
+/// The RAM fill behind the splash, with Roadside's words in its log lines. Added
+/// before `DefaultPlugins`: it registers the `ram` asset source.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn ram_fill() -> gt_stream::RamFillPlugin<AppState> {
+    gt_stream::RamFillPlugin {
+        log_noun: "UHD file",
+        log_nouns: "UHD files",
+        ..gt_stream::RamFillPlugin::new(AppState::Loading)
+    }
 }
 
 /// Set before any Startup asset loads: glTF samplers are fixed when loaded.
@@ -755,6 +755,30 @@ fn only_ultra_replaces_the_default_gltf_sampler() {
             if level == TierLevel::Ultra { 16 } else { 4 }
         );
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn uhd_paths_use_the_ram_source_on_native() {
+    use bevy::asset::io::AssetSourceId;
+
+    let path = uhd("models/trees/uhd/tree_birch.glb");
+    assert_eq!(path.source(), &AssetSourceId::from(gt_stream::RAM_SOURCE));
+    assert_eq!(
+        path.path(),
+        std::path::Path::new("models/trees/uhd/tree_birch.glb")
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_fill_is_configured_with_roadsides_values() {
+    let fill = ram_fill();
+    assert_eq!(fill.loading, AppState::Loading);
+    assert_eq!(fill.root, "assets");
+    assert_eq!(fill.headroom_bytes, 4 << 30);
+    assert_eq!(fill.reads_in_flight, 4);
+    assert_eq!((fill.log_noun, fill.log_nouns), ("UHD file", "UHD files"));
 }
 
 pub mod zone;
