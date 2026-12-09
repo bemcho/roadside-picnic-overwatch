@@ -1527,9 +1527,17 @@ model space, or the swap jumps.
   focus or eye is over the hall, hides `RoofFixture`s, and writes the material
   only on a change (`:145-151`). The shader discards above the cut, sorts
   fragments by normal into floor and wall, paints plates, walkway lines, the
-  car's bay, the door band and grate on the floor and steel-grey paint on the
-  walls, and computes every branch so `fwidth` stays in uniform control flow
-  (`cutaway.wesl:92-153`). Only the main and deferred passes cut: "shadows still
+  car's bay, the door band and grate on the floor (`floor_surface`, one call
+  site; a classic and a procedural function) and steel-grey paint on the
+  walls, and computes every branch so `fwidth` stays in uniform control flow.
+  The procedural floor reads the baked `steel_plate` maps through the same
+  three plate bindings (`Cutaway::set_detail` swaps them with the detail),
+  hashes each plate's cell for tone, wear and newness, and layers polish
+  (`car_tracks`, `walkway_lane`), groove dirt, oil (`oil_spots`), rust, the
+  worn paint and the rain at the door (`wet_surface`) over the map. Order in
+  the function: everything that takes a derivative (maps, `band`, `stripes`,
+  `grating`, the tread normal's `dpdx`) first, then the loops (`fbm`,
+  `worley`), then the water. Only the main and deferred passes cut: "shadows still
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
 - **Props** (`base/props.rs:14`): hangar-local position, yaw, scale and
   hand-measured pillars. The anomaly field-notes poster is a static, lit

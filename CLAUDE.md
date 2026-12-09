@@ -219,7 +219,9 @@ line of its own under it).
 - `cargo run --release -- --surfaces <classic|procedural|unfiltered>` forces how
   the ground and the hangar's surfaces are drawn (normally `classic` on Modest
   cards and the graphics preset Low, else `procedural`; `unfiltered` is the
-  shimmer measurement's control). `playtest/settings-4k.txt` is the 4K window
+  shimmer measurement's control). Procedural so far: the wet ground, and the hangar floor
+  (the baked `steel_plate` maps worn by live layers, `floor_surface` in
+  `cutaway.wesl`; wet by the rain blown in at the door). `playtest/settings-4k.txt` is the 4K window
   for surface walks (`--settings`). See **RAM and GPU**.
 - `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
   (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces

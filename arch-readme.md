@@ -840,7 +840,10 @@ does two jobs: it cuts the roof for the tactical view, and it repaints the
 scan. Fragments are sorted by their geometric normal and height above the
 floor (`Cutaway::floor`). Floor fragments get the tiling steel plates from
 `textures/hangar/` and procedural paint. Wall fragments keep the scan's
-luminance under steel-grey paint. The paint is antialiased with `fwidth` and
+luminance under steel-grey paint. In the procedural detail the floor is the
+baked plate set worn by live layers (`floor_surface`: per-plate tone, traffic
+polish, groove dirt, oil, rust, rain at the door; `doc/world-reference.md`,
+**The hangar floor**). The paint is antialiased with `fwidth` and
 computed for every fragment, so derivatives stay in uniform control flow.
 The car's bay comes from `parked_vehicle` as a uniform. The walkway lines,
 grate and door band are shader constants in hall meters (+Z toward the door),
@@ -1787,16 +1790,22 @@ whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 @else fn ...` (a statement-level `@if` block is flattened and its `let`s
 collide), take derivatives at the top of the fragment, and add each new
 library function to `tests/surface_check.wesl` so the offline test type-checks it.
-The weather's water reaches the terrain as the `surface_weather` uniform
-(`world/surface_sync.rs`; the hangar shell's own is written once its surfaces read it).
+The weather's water reaches the terrain and the hangar shell as the
+`surface_weather` uniform (`world/surface_sync.rs`). A material whose maps
+depend on the detail swaps them in its `set_detail` (`Cutaway`: the floor's
+three plate bindings hold the baked `steel_plate` set or today's swatch;
+`assets::hangar_floor_maps`), which the sync calls, and `preload_game_assets`
+loads the procedural ones for a procedural start. The shell's `floor_surface`
+(`cutaway.wesl`) is the model: a whole classic function and a whole procedural
+one behind one call site, derivatives first.
 
 The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
 test, `bake_surface_maps`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
-chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far, none
-read by a material yet:
+chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far; the
+hangar floor reads `steel_plate`, the others none yet:
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|

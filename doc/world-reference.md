@@ -589,10 +589,10 @@ the stalker stands still.
   Rust: `Ramp { rise_h, drain_h }` and `level`); `raining` is 1 while the sky
   is rain (rain days are on or off for now). A rain day that follows another
   starts wet and full. `world/surface_sync.rs` writes them as `surface_weather`
-  (wet, puddles, raining) on the terrain material in `InGame`, paused too, only
-  in `Procedural`/`Unfiltered`, when a lane moved by more than 1/512 or should
-  be exactly dry (0) or full (1) and is not; the hangar shell's uniform stays
-  unwritten until its surfaces read it.
+  (wet, puddles, raining) on the terrain and the hangar shell's materials in
+  `InGame`, paused too, only in `Procedural`/`Unfiltered`, when a lane moved by
+  more than 1/512 or should be exactly dry (0) or full (1) and is not (the shell's
+  floor reads them for the rain blown in at the door).
 - **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/{field,render}.rs`,
   `assets/shaders/ground_fog.wesl`): a custom render pass (after the main pass)
   raymarches a thin layer that follows the terrain or open water. Its top sits
@@ -2109,7 +2109,8 @@ the stalker stands still.
   over `medium/hangar.glb`. The shell's material (`base/cutaway.rs`,
   `shaders/cutaway.wesl`) repaints it as an industrial hall: steel floor
   plates (`textures/hangar/`, cut from the reference board by
-  `tools/prepare_hangar_floor.py`) with yellow walkway lines beside the
+  `tools/prepare_hangar_floor.py`; in the procedural detail the baked
+  `steel_plate` set, see **Procedural surfaces**, worn by live layers) with yellow walkway lines beside the
   exhibit rows, the parked car's bay, a trench grate and hazard band at the
   door, and steel-grey walls with a hazard band at their foot. The walkway
   lines are shader constants: move them with the exhibit rows. A stronger
@@ -4827,13 +4828,44 @@ the stalker stands still.
   puddles draining past the ground's drying; the sync writes only in a
   procedural detail, snaps a lane that should be exactly 0 or 1, and leaves the
   hangar shell's uniform alone until its surfaces read it.
+  *The hangar floor* (`floor_surface` in `cutaway.wesl`, two whole functions
+  chosen by `SURFACE_PROCEDURAL`; classic is today's code moved there
+  unchanged). In the procedural detail the plate bindings (102-107) hold the
+  `steel_plate` set instead of `textures/hangar/floor_*.png`
+  (`assets::hangar_floor_maps`, swapped by `Cutaway::set_detail` when the detail
+  changes; preloaded for a procedural start). The map is sampled once, with no
+  stochastic tiling: the plates are a grid. The shader finds a plate's cell
+  from the same layout as the bake (`PLATE_SIZE` 1.0 x 1.5 m, `PLATE_STAGGER`
+  the middle column's 0.75 m, pinned to the bake's `PLATE_M` and
+  `PLATE_STAGGER_M` by a test) and hashes it for the plate's tone (plus or minus
+  8 %), its wear and whether it is new (12 %, brighter, unworn). Live layers:
+  traffic polish along the car's two wheel tracks from its bay to the door
+  (`car_tracks`, `TRACK_HALF` 0.85 m) and the walkways (`walkway_lane`), which
+  bares the tread's tops (the map's A channel; bright, metallic, smoother);
+  dirt in the grooves (the flats between the lozenges and the seams, from A and
+  the height in B), more toward the walls and the door; oil spots (`oil_spots`,
+  Worley cells, common within `OIL_REACH` of the bay and the repair stand
+  `REPAIR_STAND`, rare elsewhere, 2 cm soft edges); rust only in the damp (a
+  4 m belt inside the door and 1.5 m along the walls, patchy, never on the
+  polish). Today's lines, bay, hazard band and grate are painted under the same
+  wear (thinner where worn and in grooves). Specular anti-aliasing: Toksvig from
+  the normal map's length (what the mips lost of the tread), then
+  `specular_aa` from the tread normal's screen derivatives. Wet: steel porosity
+  0.1; within `RAIN_REACH` (3 m) of the door and `DOOR_HALF_WIDTH` it is
+  darkened and glossed by `surface_weather.x` and water stands in the grooves
+  by `surface_weather.y` (`wet_surface`, mirror-flat). No ripples there. The
+  map's B channel is height, not metallic as in the old swatch: metal comes
+  from the live wear. The shader takes derivatives (the walls', then the floor's
+  own, which come first in `floor_surface`) before any loop or branch; a new
+  layer must keep to that.
   *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
   `assets/textures/surface/`): three generated sets, `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
   field) and `concrete` (4 m, 1.95 mm, A the crack depth), each an albedo, a
   normal and a surface map (R AO, G roughness, B height, A the set's own
-  channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. No material
-  loads them yet. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
+  channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. The hangar
+  floor loads `steel_plate` in the procedural detail; the other two are not
+  read yet. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
   cargo test --profile playtest bake_surface_maps -- --ignored --nocapture`,
   then `python3 tools/encode_surface_maps.py target/surface-bake
   assets/textures/surface --sources <png dir>`.

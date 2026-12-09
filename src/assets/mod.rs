@@ -13,6 +13,8 @@ use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamp
 use bevy::prelude::*;
 use bevy::shader::Shader;
 
+use crate::render::SurfaceDetail;
+
 pub mod gpu_scans;
 use gpu_scans::{GpuTier, TierLevel};
 #[cfg(not(target_arch = "wasm32"))]
@@ -58,11 +60,9 @@ pub const HANGAR_FLOOR_SURFACE: &str = "textures/hangar/floor_surface.png";
 // The baked surface sets (`src/surface/bake`, `tools/encode_surface_maps.py`):
 // albedo, normal, and a surface map packing AO, roughness, height and the set's
 // own channel (the plates' tread, the paint's chip field, the concrete's cracks).
-#[expect(dead_code)]
+// The steel plates are the hangar floor's from the procedural detail on.
 pub const SURFACE_STEEL_PLATE_ALBEDO: &str = "textures/surface/steel_plate_albedo.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_STEEL_PLATE_NORMAL: &str = "textures/surface/steel_plate_normal.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_STEEL_PLATE_SURFACE: &str = "textures/surface/steel_plate_surface.ktx2";
 #[expect(dead_code)]
 pub const SURFACE_PAINTED_STEEL_ALBEDO: &str = "textures/surface/painted_steel_albedo.ktx2";
@@ -343,6 +343,7 @@ pub(crate) fn preload_game_assets(
     server: Res<AssetServer>,
     mut assets: ResMut<PreloadedAssets>,
     tier: Res<GpuTier>,
+    detail: Res<SurfaceDetail>,
 ) {
     let level = tier.level();
     let scenes = [
@@ -439,6 +440,15 @@ pub(crate) fn preload_game_assets(
     assets.0.extend(
         data_maps.map(|path| load_repeating_with_tier(&server, path, false, level).untyped()),
     );
+    // The hall's floor draws the baked plates from the procedural detail on.
+    if *detail != SurfaceDetail::Classic {
+        let [albedo, normal, surface] = hangar_floor_maps(*detail);
+        assets.0.extend([
+            load_repeating_with_tier(&server, albedo, true, level).untyped(),
+            load_repeating_with_tier(&server, normal, false, level).untyped(),
+            load_repeating_with_tier(&server, surface, false, level).untyped(),
+        ]);
+    }
     assets.0.extend([
         server.load::<Image>(SPLASH_HANGAR).untyped(),
         server.load::<Shader>(TERRAIN_SHADER).untyped(),
@@ -533,6 +543,23 @@ pub(crate) fn load_single_primitive(
             .from_asset(path),
         ),
     )
+}
+
+/// The hangar floor's albedo, normal and surface maps at `detail`: today's
+/// 128 px swatch in `Classic`, the baked `steel_plate` set otherwise.
+pub(crate) fn hangar_floor_maps(detail: SurfaceDetail) -> [&'static str; 3] {
+    match detail {
+        SurfaceDetail::Classic => [
+            HANGAR_FLOOR_ALBEDO,
+            HANGAR_FLOOR_NORMAL,
+            HANGAR_FLOOR_SURFACE,
+        ],
+        SurfaceDetail::Procedural | SurfaceDetail::Unfiltered => [
+            SURFACE_STEEL_PLATE_ALBEDO,
+            SURFACE_STEEL_PLATE_NORMAL,
+            SURFACE_STEEL_PLATE_SURFACE,
+        ],
+    }
 }
 
 /// Loads a tiling texture: repeating, anisotropically filtered.

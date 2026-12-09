@@ -109,7 +109,7 @@ impl Plugin for SurfaceDetailPlugin {
     }
 }
 
-fn choose_surfaces(
+pub(crate) fn choose_surfaces(
     tier: Res<GpuTier>,
     settings: Option<Res<gt_settings::Settings>>,
     launch: Res<LaunchOptions>,
