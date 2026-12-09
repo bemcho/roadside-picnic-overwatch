@@ -351,7 +351,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 
 | Section | Code |
 |---|---|
-| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_view,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
 | Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
@@ -703,9 +703,11 @@ holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
 `audio::toggle_mute` and `states::toggle_pause`); `gt_camera` owns the orbit
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
 writes); `gt_npc` steers the guards' beats and Arthur's trail
-(`player/` keeps their motors, gaits and orders). `gt_map` and `gt_collision`
-are pinned but not used yet: they are to take over the map's view, overlay,
-survey and fog, and the pillar queries.
+(`player/` keeps their motors, gaits and orders); `gt_map` owns the M map's
+view, open state, wheel, arrow slide, fog of war and the survey grid
+(`ui/map.rs` keeps the sheet, what is drawn on it, the pins and the pen).
+`gt_collision` is pinned but not used yet: it is to take over the pillar
+queries.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all eleven `rev`s together, run

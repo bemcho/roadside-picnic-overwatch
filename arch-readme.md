@@ -151,8 +151,10 @@ and edge pans with their sets, the follow lag, the ground-clearance hook and the
 yaw easing; `player/camera.rs` keeps what the view follows and when (`ViewRoam`,
 `aim_view`, `floor_under_eye`). `gt_npc` owns the guards' beats and Arthur's
 trail (`WalkRoute`, `Follow`, `NpcSystems`); Roadside keeps their motors, gaits,
-orders and panic beats. `gt_map` and `gt_collision` are pinned but not used
-yet: they are to take over the map's view, overlay, survey and fog, and the
+orders and panic beats. `gt_map` owns the M map's frame, view, open state,
+wheel zoom, arrow slide, fog of war and the survey grid (`Explored` is its
+`MapSurvey`); `ui/map.rs` keeps the sheet, what is drawn on it, the pins and
+the pen. `gt_collision` is pinned but not used yet: it is to take over the
 pillar queries.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
@@ -1293,16 +1295,17 @@ Useful query relationships:
   frame is the map's, so the description steps aside there and stays off the
   frame (`tooltip_steps_aside`, `map::pointer_over_frame`); a pin's note and
   the map's hint line are the map's own and stay.
-- the map overlay (`ui/map.rs`, M) stretches `assets::UI_MAP`, the baked square
-  sheet of the whole world (`tools/bake_world_map.py`: the painted map at
-  `world::PAINTED_AT` and terrain-drawn ground around it), over a frame with the
-  painted map's aspect; `world::sheet_pixel` places the stalker's marker, and a
-  fog texture of one texel per survey cell is redrawn only when the map opens
-  or `Explored` changes; `ui/map_view.rs` (`MapView`: zoom `ZOOM_MIN` whole
-  world to 4, 1 the painted map) scales and slides the whole
-  sheet for the wheel zoom and the arrow keys (half the visible sheet a
+- the M map is `gt_map`'s full map as `ui/map.rs` configures it (`map_plugin`):
+  `assets::UI_MAP`, the baked square sheet of the whole world
+  (`tools/bake_world_map.py`: the painted map at `world::PAINTED_AT` and
+  terrain-drawn ground around it), in a frame with the painted map's aspect; the
+  crate places the stalker's marker (`MapAnchor`) and repaints a fog texture of
+  one texel per survey cell only when the map opens or `Explored` changes; its
+  `FullMapView` (zoom whole world to 4, 1 the painted map) scales and slides the
+  whole sheet for the wheel zoom and the arrow keys (half the visible sheet a
   second, three times that with Shift, clamped to the sheet's edges;
-  `MapArrows` stands down for a whole cut scene, its first frame included),
+  `MapArrows` stands down for a whole cut scene, its first frame included).
+  `dress_map` hangs the game's own layers on the crate's nodes.
   `ui/map_pins.rs` takes the open map's clicks and keys for the player's pins
   (`world::MapMarks`, saved as `mark` lines). Nine-copy notes wrap to the inner
   frame width minus two 4 px margins (minimum one em) and clamp in both axes,

@@ -140,9 +140,24 @@ suggested fix.
   inside the frame's 2 px border. At the frame's edges the world point under a
   click, a pin, a stroke or the wheel's anchor is up to 2 px off; none in the
   middle.
-- **Where:** `src/ui/map.rs` (`spawn_map`, the frame's `border`),
-  `src/ui/map_pins.rs` (`map_input`, `cursor.normalized`).
+- **Where:** `gt_map`'s `spawn_full_map` (the frame's `FRAME_BORDER`),
+  `src/ui/map_pins.rs` (`map_press`, `cursor.normalized`).
 - **Found:** 2026-12-09, planning the `gt_map` swap, which keeps the offset
   (the controller's ruling).
 - **Fix:** measure the pointer over the padding box, and give
   `src/ui/map_trace.rs`'s comparison an allowance for the shift.
+
+## The map's pointer rests on `ui_focus_system`, which also drives the deprecated `Interaction`
+
+- **What and how it could show:** `gt_map` with `MapHit::Bounds` and Roadside's
+  pins and pen read the pointer on the map's frame from `bevy_ui`'s
+  `RelativeCursorPosition`. Its updater, `ui_focus_system`, also drives
+  `Interaction`, deprecated in 0.20 and noted for removal after it. If the
+  updater goes with it, the map takes no click, wheel or stroke after the
+  upgrade (not checked against a later Bevy).
+- **Where:** `src/ui/map.rs` (`map_plugin`, `hit`), `src/ui/map_pins.rs`
+  (`Pointer`), `gt_map`'s `plugin/input.rs` (`UnderMouse::within`).
+- **Found:** 2026-12-09, the `gt_map` swap.
+- **Fix:** at the Bevy upgrade, check `RelativeCursorPosition` is still written;
+  if not, take the frame's pointer from picking or from the window's cursor and
+  the node's rectangle, in `gt_map` and the pins.
