@@ -127,7 +127,7 @@ messages.
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
 | 8 | `toggle_pause` in `Update` while `InGame` and `run_if(gt_hud::keys_on_world())`, plus the pause list and quit question in `ui/pause.rs` (keys read through `ui/menu_keys.rs`; the list's `read_pause_keys` and the save menu's readers carry the same condition) | App-wide keys, and never the ones a covering UI layer (the settings screen) has: the Esc that closes it does not resume. `toggle_mute` (N) carries it too |
-| 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `admit_scans`, before `gt_playtest`'s `FrameTraceSystems` |
+| 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `gt_stream`'s `StreamTraffic` (Roadside's `ScanTraffic`; and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `StreamSystems`, before `gt_playtest`'s `FrameTraceSystems` |
 
 ```mermaid
 flowchart LR
@@ -230,8 +230,8 @@ the landscape (`world/mod.rs:413-415`).
    does not skip the screen (test at `:343`).
 2. `OnExit(Loading)` despawns everything tagged `DespawnOnExit(Loading)`.
 3. `OnEnter(InGame)` runs the world, player, zone, ambience and HUD spawns,
-   `estimate_scans` (`gpu_scans/streaming.rs:157`, every scan sized as its file
-   length x 1.65 until measured) and `spawn_curtain` (`ui/curtain.rs:56`), a
+   `estimate_scans` (`gpu_scans/streaming.rs`, every scan sized as its file
+   length x `StreamRules::bytes_per_file_byte` 1.65 until measured) and `spawn_curtain` (`ui/curtain.rs:56`), a
    full-screen node at `GlobalZIndex(i32::MAX)`.
 4. The curtain (`lift_curtain`, `ui/curtain.rs:93`) stays while any of these is
    busy (`:111`):
@@ -265,7 +265,7 @@ flowchart LR
     VK["VK_EXT_memory_budget<br/>every 1 s"] --> GPUQ
     GPUQ -->|"scene is Some"| CALLERS["sites, plants, trees<br/>show the full scan"]
     GPUQ -->|"scene is None"| STAND["low or medium stand-in stays"]
-    ERR["render error"] --> REC["recovery.rs<br/>drop scans, squeeze budget"]
+    ERR["render error"] --> REC["gt_stream recovery<br/>drop scans, squeeze budget"]
     REC --> GPUQ
 ```
 
@@ -306,17 +306,26 @@ fill and with it the splash (`measure_files` uses `?`, `ram_source.rs:296`).
 
 ### 3.2 `GpuScans`: which scans may be on the GPU
 
-`GpuScans` (`assets/gpu_scans.rs:167`) is a resource holding a budget and one
-`Scan` per file (`:99-129`: bytes, measured, pinned, last shown, wanted,
-speculative, waiting, handles, resident). Callers never load a UHD scan
-themselves. They *ask* every frame and show what they are given:
+`GpuScans` is `gt_stream`'s `StreamedModels` (`crates/gt_stream/src/plugin/models.rs`):
+its `Ledger` (`ledger.rs`, std only) holds a budget and one `Scan` per file
+(bytes, measured, pinned, last shown, wanted, speculative, waiting, resident),
+and `StreamedModels` adds each admitted scan's handles. The numbers below are
+`StreamRules` (`ledger.rs`), whose defaults are Roadside's; `assets/gpu_scans.rs`
+pins them (`roadside_streaming_keeps_its_numbers`). Roadside keeps the plugin's
+values and the death wiring (`assets/gpu_scans/streaming.rs`), the fallback's
+numbers and the tier (`gpu_scans.rs`, `vram.rs`, `tier.rs`); the golden trace
+`gpu_scans/trace.rs` (`tests/fixtures/stream_trace.csv`) pins the books'
+answers. Method names that were Roadside's: `mourning` is `still_relocating`,
+`respawned` `relocated`, `respawn_room` `relocation_room`, `shadow_room`,
+`reserve_shadows` and `release_shadows` `extra_room`, `reserve_extra` and
+`release_extra`. Callers never load a UHD scan themselves. They *ask* every frame and show what they are given:
 
 | Call | Who | Meaning |
 |---|---|---|
-| `want(path, distance)` (`:342`) | `sites::stream_full_sites`, `plants::stream_full_plants`, `canopy::stream_close_trees`, `golden_sphere::stream_uhd_sphere` (Exceptional and Ultra GPUs only) | Says "I would show this scan"; `distance` is how far the nearest asking anchor is from where it would show (`:336-341`); must be repeated every frame |
-| `pin(path)` (`:331`) | `canopy::pin_tree_scans` once | Always keep it; the three tree scans |
-| `prefill(path)` (`:354`) | `prefill_scans` | Nobody asked; load it while there is spare room |
-| `scene()` (`:309`) | callers | `Some` only once the scan is resident on the GPU |
+| `want(path, distance)` | `sites::stream_full_sites`, `plants::stream_full_plants`, `canopy::stream_close_trees`, `golden_sphere::stream_uhd_sphere` (Exceptional and Ultra GPUs only) | Says "I would show this scan"; `distance` is how far the nearest asking anchor is from where it would show; must be repeated every frame |
+| `pin(path)` | `canopy::pin_tree_scans` once | Always keep it; the three tree scans |
+| `prefill(path)` | `prefill_scans` | Nobody asked; load it while there is spare room |
+| `scene()` | callers | `Some` only once the scan is resident on the GPU |
 
 The life of one scan:
 
@@ -324,82 +333,81 @@ The life of one scan:
 stateDiagram-v2
     [*] --> Off
     Off --> Loading : admitted in plan (Last)
-    Loading --> Loaded : measure_scans, LoadedWithDependencies
+    Loading --> Loaded : measure_models, LoadedWithDependencies
     Loaded --> Resident : render world has every mesh and image
     Resident --> Off : evicted, out of memory or made room
     Loading --> Loaded : load failed, 0 bytes, resident, no handles
     Loaded --> Off : evicted
 ```
 
-1. **Plan** (`admit_scans`, `streaming.rs:166`, `Last` while InGame) calls
-   `GpuScans::plan(now)` (`gpu_scans.rs:388`):
-   - `begin_plan` (`:476`) stamps `last_shown` for scans wanted at distance 0;
-   - if resident bytes exceed the budget, `evict_over_budget` (`:544`) drops
+1. **Plan** (`admit_models`, `gt_stream`'s `plugin.rs`, `Last` while InGame) calls
+   `GpuScans::plan(now)` (`ledger.rs`):
+   - `begin_plan` stamps `last_shown` for scans wanted at distance 0;
+   - if resident bytes exceed the budget, `evict_over_budget` drops
      **one** scan (unwanted and resident only, unpinned before pinned, least
-     recently shown first) and admits nothing that frame (`:391-394`). One per
-     plan because "the reading's numbers lag the GPU's frees" (`:392`);
-   - otherwise `admit` (`:583`) walks `pending()` (`:561`): pinned first, then
+     recently shown first) and admits nothing that frame. One per
+     plan because "the reading's numbers lag the GPU's frees";
+   - otherwise `admit` walks `pending()`: pinned first, then
      the nearest ask, then prefills;
-   - it clears `wanted` and `speculative` (`:399-402`). That is why callers
+   - it clears `wanted` and `speculative`. That is why callers
      ask every frame.
-2. **Admit** an `Off` scan (`:583`):
-   - a prefill loads only if `fits_prefill` (`:591`), never evicts and never
+2. **Admit** an `Off` scan:
+   - a prefill loads only if `fits_prefill`, never evicts and never
      waits;
-   - a pinned or wanted scan loads if it `fits` (`:597`);
-   - a wanted scan that does not fit calls `make_room` (`:615`), which drops
-     loaded, unpinned scans unshown for at least `KEEP_SECONDS` 120 s that are
-     unwanted or wanted farther away (`making_way`, `:642`), and failing that
-     `try_stuck_room` (`:666`);
+   - a pinned or wanted scan loads if it `fits`;
+   - a wanted scan that does not fit calls `make_room`, which drops
+     loaded, unpinned scans unshown for at least `StreamRules::keep_seconds` 120 s that are
+     unwanted or wanted farther away (`making_way`), and failing that
+     `try_stuck_room`;
    - still no room: the scan is marked `waiting`.
 
-   `admit_scans` sends `ScanTraffic::Left` for each scan it drops and
-   `ScanTraffic::Loading` for each it admits (`streaming.rs`), for the
+   `admit_models` sends `ScanTraffic::Left` for each scan it drops and
+   `ScanTraffic::Loading` for each it admits, for the
    `--trace-frames` log.
-3. **Load** (`GpuScans::load`, `streaming.rs:78`) loads `assets::uhd(path)`
+3. **Load** (`StreamedModels::load`, `plugin/models.rs`) loads `assets::uhd(path)`, the plugin's `asset_path`,
    with `RenderAssetUsages::MAIN_WORLD` on meshes and materials (`held_back`),
    so nothing reaches the render world yet: Bevy's mesh allocator writes every
    mesh extracted in a frame at once, and a whole scan in one frame cost
    115-200 ms on the RTX 2060 (1.1-2.4 s at P3/P5).
-4. **Measure** (`measure_scans`, `streaming.rs:248`, Update). On the glTF's
+4. **Measure** (`measure_models`, `plugin.rs`, Update). On the glTF's
    `LoadedWithDependencies` it finds the scene, collects the parts
-   (`ScanParts`, `:210`) and measures the real bytes (`scan_bytes`,
-   `residency.rs:47`), **in that frame, before extract moves the vertex data
-   out**. It queues the parts on `UploadQueue` (`upload.rs`), and
-   `release_scan_parts`, chained after it, marks the oldest parts
-   `RENDER_WORLD` only, up to `UPLOAD_BYTES_PER_FRAME` (12 MB) a frame and at
+   (`ModelParts`) and measures the real bytes (`model_bytes`,
+   `plugin/residency.rs`), **in that frame, before extract moves the vertex data
+   out**. It queues the parts on `UploadQueue` (`plugin/upload.rs`), and
+   `release_parts`, chained after it, marks the oldest parts
+   `RENDER_WORLD` only, up to `StreamRules::upload_bytes_per_frame` (12 MiB) a frame and at
    least one; extract then moves each out of the main world. Parts are whole
    primitives, so `tools/split_scan_meshes.py` keeps every scan primitive under
-   8 MB. An evicted scan's unsent parts leave the queue (`admit_scans`).
+   8 MB. An evicted scan's unsent parts leave the queue (`admit_models`).
    Tests: `a_frame_takes_parts_in_order_while_they_fit`,
    `a_part_larger_than_the_budget_still_goes_alone`,
    `an_evicted_scan_leaves_the_queue`,
    `released_meshes_turn_render_only_a_budget_at_a_time`. A failed load becomes `Loaded` with 0
    bytes, resident and no handles, so `scene()` stays `None` and the caller
-   keeps its lower tier (`fail`, `:129`).
-5. **Resident** is decided in the render world: `publish_scan_residency`
-   (`residency.rs:81`, `RenderSystems::PrepareResources`) moves a scan to
+   keeps its lower tier (`fail`).
+5. **Resident** is decided in the render world: `publish_residency`
+   (`plugin/residency.rs`, `RenderSystems::PrepareResources`) moves a scan to
    `ready` once every mesh is in `RenderAssets<RenderMesh>` and every image in
-   `RenderAssets<GpuImage>` (`settle`, `:64`). Next frame
-   `note_resident_scans` (`First`) calls `mark_resident` (`streaming.rs:293,
-   137`), logs `UHD scan X on the GPU` and sends `ScanTraffic::Landed`. The two worlds talk through
-   `ScanResidency(Arc<Mutex<Residency>>)` (`residency.rs:36`).
-6. **Evict** (`unload`, `streaming.rs:89`) drops the strong handles, which
-   frees the GPU copy; `drop_scan` (`gpu_scans.rs:487`) books the bytes in
+   `RenderAssets<GpuImage>` (`settle`). Next frame
+   `note_resident_models` (`First`) calls `mark_resident`, logs `UHD scan X on the GPU` and sends `ScanTraffic::Landed`. The two worlds talk through
+   `ModelResidency(Arc<Mutex<Residency>>)` (`plugin/residency.rs`).
+6. **Evict** (`unload`, `plugin/models.rs`) drops the strong handles, which
+   frees the GPU copy; `drop_scan` (`ledger.rs`) books the bytes in
    `frees` once a live reading exists.
-7. **Prefill** (`prefill_scans`, `streaming.rs:190`, after `admit_scans`)
-   picks an `Off`, non-failed scan that fits with `PREFILL_HEADROOM_GB` 0.5
+7. **Prefill** (`prefill_scans`, `gpu_scans/streaming.rs`, after `StreamSystems`)
+   picks an `Off`, non-failed scan that fits with `StreamRules::headroom_gb` 0.5
    to spare, one at a time, and only while nothing is loading or waiting
    (`next_prefill`): first the one nearest the stream anchor among those its
-   caller reported within `PREFILL_LEAD` (500 m; `GpuScans::near`, which
+   caller reported within `StreamRules::prefill_lead` (500 m; `GpuScans::near`, which
    `stream_full_sites` calls for every site not yet wanted), then the first of
    `UhdFiles`. Why: the fill order starts at the hangar, so away from it the
    spare room held scans the player was not heading for; nearest first makes
    that room a cache of the next sites, at no risk, as a prefill never evicts
    and leaves first.
 
-**Why each scheduling slot.** `track_vram_budget` and `note_resident_scans`
+**Why each scheduling slot.** `track_vram` and `note_resident_models`
 run in `First`, so callers in `PreUpdate`/`Update` see this frame's residency;
-`note_respawn_coming` runs in `Last` before `admit_scans`, after deaths
+`note_respawn_coming` runs in `Last` before `StreamSystems`, after deaths
 and save restoration in Update/PostUpdate and every caller's `want`.
 Any `Died` holds admissions and reserves 0.5 GiB, dropping unwanted
 residents one per frame if over the reduced budget or if physical driver
@@ -407,77 +415,75 @@ headroom is below 0.6 GiB. A death's `Respawn` is not read while Dead:
 on Running it has been applied, or a load has restored the save. The hold
 lasts until that applied relocation, then for 3 real seconds (also for
 ordinary loads and respawns). A new death starts the death hold again and
-wins a mixed message batch. A bug safety net (`ORPHANED_DEATH_SECONDS`, 10
+wins a mixed message batch. A bug safety net (`StreamRules::orphaned_relocation_seconds`, 10
 real minutes of frames, each capped at one second, restarted every frame
-the death splash is up, `GpuScans::mourning`) releases a death hold whose
+the death splash is up, `GpuScans::still_relocating`) releases a death hold whose
 applied respawn or load never arrived and warns once; a stall counts at most
 one second and a genuine mourning never trips it. The reserve and admission hold expire together;
 a budget shortage may still prevent admissions.
-`admit_scans` runs only in InGame "so no `ram://` load starts before the fill
-is full" (`streaming.rs:163-165`).
+`admit_models` runs only in InGame (`StreamPlugin::run_in`), so no `ram://` load
+starts before the fill is full.
 
 ### 3.3 The live budget
 
-`track_vram_budget` (`gpu_scans/vram.rs:30`) reads the driver once a second
-(`READ_EVERY`, on `Time<Real>`; every 0.25 s, `READ_EVERY_RESERVED`, while a
-Precision shadow reserve is held, so the growth the reserve covers is seen in
+`track_vram` (`gt_stream`'s `plugin/vram.rs`) reads the driver once a second
+(`READ_EVERY`, on `Time<Real>`; every 0.25 s, `READ_EVERY_RESERVED`, while an
+extra reserve (Precision's shadow arrays) is held, so the growth the reserve covers is seen in
 time):
 
-1. `read_vram` (`:90`) reaches into wgpu's Vulkan HAL and calls
+1. `gt_stream::read_vram` reaches into wgpu's Vulkan HAL and calls
    `get_physical_device_memory_properties2` with
-   `PhysicalDeviceMemoryBudgetPropertiesEXT` chained (`:107-117`), only when
+   `PhysicalDeviceMemoryBudgetPropertiesEXT` chained, only when
    `VK_EXT_memory_budget` and `VK_KHR_get_physical_device_properties2` are
-   enabled. `heap_reading` (`:67`) takes the largest device-local heap.
-   Elsewhere (web, macOS) it is `None` (`:135-143`).
-2. `GpuScans::apply_reading` (`gpu_scans.rs:243`):
+   enabled. `heap_reading` (`budget.rs`) takes the largest device-local heap.
+   Elsewhere (web, macOS) it is `None`.
+2. `GpuScans::apply_reading` (`ledger.rs`):
    - keeps the last budget while any scan is still uploading. "While a scan
      uploads, the reading may already hold part of it, which would count as the
-     rest of the game, and for good" (`:240-242`);
+     rest of the game, and for good";
    - `rest = usage - resident scan bytes`, minus bytes still being freed;
    - `rest_peak = max(rest_peak, rest)`, a high-water mark, "so a scan leaving
-     never shrinks it" (`:233-236`). The earlier behaviour emptied the GPU of
+     never shrinks it". The earlier behaviour emptied the GPU of
      scans one per second (commit `d8dde99`);
-   - `budget = min(--vram cap, driver budget) - rest_peak - MARGIN_GB 0.5 -
-     squeeze` (`live_scan_budget`, `:86, 254`).
-3. Without a reading, the budget stays at the fallback `scan_budget(vram_gb)`
-   (`:95`) = `vram - (GAME_VRAM_GB 2.4 + DESKTOP_GB 0.6 + MARGIN_GB 0.5)`,
+   - `budget = min(--vram cap, driver budget) - rest_peak - StreamRules::margin_gb 0.5 -
+     squeeze` (`live_budget`, `budget.rs`).
+3. Without a reading, the budget stays at the fallback `gt_stream::fallback_budget`
+   = `vram - (GAME_VRAM_GB 2.4 + DESKTOP_GB 0.6 + margin_gb 0.5)`,
    2.5 GiB at the default 6 GB, and the game warns once
-   `The driver cannot report VRAM; assuming N GB` (`vram.rs:43-50`).
+   `The driver cannot report VRAM; assuming N GB` (`track_vram`).
 
 **Freed bytes that do not show.** wgpu keeps freed memory in its blocks until a
 block empties, so a dropped scan may not lower the reading; a later load usually
-reuses it, which only a reading after that load can show (`gpu_scans.rs:49-53,
-660-665`). `try_stuck_room` therefore lets one wanted scan at a time load into
-that "stuck" room; if the next reading shows no reuse (`judge_try`, `:679`), the
-next try waits `FREE_WAIT_SECONDS` 30 s. Without it, one burst of evictions lost
+reuses it, which only a reading after that load can show (`ledger.rs`). `try_stuck_room` therefore lets one wanted scan at a time load into
+that "stuck" room; if the next reading shows no reuse (`judge_try`), the
+next try waits `StreamRules::free_wait_seconds` 30 s. Without it, one burst of evictions lost
 that room, and the close-ups with it, for the rest of the run.
 
 **Entering mode.** Until the curtain lifts, every admission leaves 0.5 GiB free
-(`gpu_scans.rs:207-211, 452-458`): the world's own uploads raise the rest of the
+(`ledger.rs`): the world's own uploads raise the rest of the
 game from 1.8-2.0 GiB at the first reading to 2.4 GiB on the 2060, and the
 budget shrinks with them.
 
 ### 3.4 Surviving a render error
 
-Bevy quits on any render error by default. `handle_render_error`
-(`gpu_scans/recovery.rs:55`) is installed as the `RenderErrorHandler` and called
+Bevy quits on any render error by default. `gt_stream::recover_from_out_of_memory`
+(`plugin/recovery.rs`) is installed by `GpuScansPlugin` as the `RenderErrorHandler` and called
 from the render sub-app's extract step:
 
-1. `RenderTrouble::recovers` (`:37`) accepts an `OutOfMemory`, or a validation
+1. `RenderTrouble::recovers` accepts an `OutOfMemory`, or a validation
    error within `ECHO_SECONDS` 2 s of the last recovery, and refuses a fourth
    recovery within `TROUBLE_SECONDS` 60 s (`MAX_RECOVERIES` 3).
-2. Refused: log, `AppExit::error()`, `StopRendering` (`:65-67`).
-3. Accepted: reset the render world's `TextureCache` (`:69`), call
-   `GpuScans::out_of_memory` (`gpu_scans.rs:272`) which drops every non-`Off`
-   scan and adds `OOM_SQUEEZE_GB` 0.5 to `squeeze`, unload them (`:73-76`),
-   return `Ignore` (`:83`). Stand-ins show; scans return as the smaller budget
+2. Refused: log, `AppExit::error()`, `StopRendering`.
+3. Accepted: reset the render world's `TextureCache`, call
+   `GpuScans::out_of_memory` (`ledger.rs`) which drops every non-`Off`
+   scan and adds `StreamRules::oom_squeeze_gb` 0.5 to `squeeze`, unload them,
+   return `Ignore`. Stand-ins show; scans return as the smaller budget
    allows.
 
 **Why not Bevy's full `Recover`.** The terrain, roads and scenery meshes are
 render-only, with no copy left in the main world to upload again
-(`recovery.rs:1-9`). Scans can be dropped because they reload from RAM. The cap
-exists because an error that keeps coming back makes the screen flash
-(`:18-19`).
+(`plugin/recovery.rs`). Scans can be dropped because they reload from RAM. The cap
+exists because an error that keeps coming back makes the screen flash.
 
 ### 3.5 Keeping big meshes out of shared slabs
 
@@ -493,16 +499,16 @@ copied by a growth and is freed exactly when it unloads.
 
 Effects that scale with the GPU (so far the Golden Sphere's, section 6.9) read
 one `TierLevel`: `Modest`, `Strong`, `Exceptional` or `Ultra`. `GpuTier`
-(`gpu_scans/tier.rs:55`) holds the level and a `settled` flag.
+(`gpu_scans/tier.rs`) holds the level and a `settled` flag.
 
 | Step | Code | What happens |
 |---|---|---|
-| Assume | `GpuScansPlugin::build` (`streaming.rs:43`) → `GpuTier::fallback` (`tier.rs:62`) | Before any reading: `--gpu-tier` if given, else the level of `--vram` (6 GB without it, `Strong`) |
-| Settle | `settle_gpu_tier` (`vram.rs:69`, `PreStartup`) → `GpuTier::settle_with` (`tier.rs:76`) | The first call only: a forced tier wins; else the card's size from the driver's reading (`VramReading::card`, the largest device-local heap), capped by `--vram`, with the adapter's ray-query feature (`WgpuFeatures::EXPERIMENTAL_RAY_QUERY` on `RenderAdapter`); else the fallback stays. Logs `GPU: effects at the Strong tier` |
+| Assume | `GpuScansPlugin::build` (`streaming.rs`) → `GpuTier::fallback` (`tier.rs`) | Before any reading: `--gpu-tier` if given, else the level of `--vram` (6 GB without it, `Strong`) |
+| Settle | `settle_gpu_tier` (`vram.rs`, `PreStartup`) → `GpuTier::settle_with` (`tier.rs`) | The first call only: a forced tier wins; else the card's size from the driver's reading (`VramReading::card`, the largest device-local heap), capped by `--vram`, with the adapter's ray-query feature (`WgpuFeatures::EXPERIMENTAL_RAY_QUERY` on `RenderAdapter`); else the fallback stays. Logs `GPU: effects at the Strong tier` |
 | Read | `GpuTier::level` | `OnEnter(InGame)` builds what the level sizes; `Update` systems pick their branch by `run_if` |
-| Say | `track_vram_budget` (`vram.rs:62`) | With the first reading: `GPU: a N GB card, effects at the X tier` |
+| Say | `log_gpu_card` (`gpu_scans/vram.rs`, `First`, after `StreamSystems`) | With the first reading (`GpuScans::first_reading`): `GPU: a N GB card, effects at the X tier` |
 
-`tier_for` (`tier.rs:41`) maps a size to a level: under `STRONG_GB` 4.75 GiB is
+`tier_for` (`tier.rs`) maps a size to a level: under `STRONG_GB` 4.75 GiB is
 Modest, from there to under `EXCEPTIONAL_GB` 15 GiB Strong, above Exceptional;
 a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 GiB and Ultra from 15 GiB. A 16 GB card without ray queries remains Exceptional.
 
@@ -510,19 +516,19 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
 
 - **The card's size, not the budget.** "The live budget drops whenever another
   program holds VRAM, which would judge a 6 GB card as a 4 GB one; the card's
-  size does not" (`tier.rs:3-5`). The scan budget follows the live reading
+  size does not" (`tier.rs`). The scan budget follows the live reading
   because it must; a look that changes with it would flicker between tiers.
 - **Once.** `settle_with` changes nothing after the first call, so the pool's
   grid and the probe's faces, sized at entry, never meet a different level
   (`the_tier_is_decided_once`).
 - **Thresholds in reported GiB.** "Drivers report a little under the size
-  sold" (`tier.rs:11-13`): a 5 GB card reports about 4.9 GiB, hence 4.75; a
+  sold" (`tier.rs`): a 5 GB card reports about 4.9 GiB, hence 4.75; a
   16 GB card, 15. The user chose the sizes (a 5 GB card is the first Strong
   one, a 16 GB card without ray queries is Exceptional and with them Ultra).
 - **Ray tracing as the class marker.** Exceptional costs no more than Strong
   where it matters: on the 6 GB RTX 2060 at the Sphere, 42 FPS against 38
   (one probe face a frame, the Sphere's shadow from its medium model). Hardware
-  ray queries roughly mark that card's class (`tier.rs:15-19`); a 6 GB card
+  ray queries roughly mark that card's class (`tier.rs`); a 6 GB card
   without them (a GTX 1660) stays Strong
   (`a_six_gb_rtx_card_runs_exceptional_effects`). It is a heuristic: slower
   cards report ray queries too (an RTX 3050 6 GB, an RX 6500 XT, an Arc A380),
@@ -578,9 +584,9 @@ flowchart LR
 | Judge | `gt_gpu`'s governor (Update, `run_in` `InGamePhase::Running`, not with `--gpu-tier`'s `pin`) | 1 s windows of GPU time and of the whole frame (`Time<Real>` delta) / budget; 5 under 0.85 with frames on time (within `FRAME_ON_TIME` 1.1) step up, 2 over 1.0 step down; the second after a step is dropped; a failed level is barred 60 s, doubling to 8 min |
 | Apply | `gt_gpu` (PostUpdate, on `resource_changed::<GpuQuality>`), `fit_view_to_zoom` (`player/camera.rs`) | The map size (the rung's `shadow_map_size`); the cascades from `LADDER[level].cascades_at(distance)` |
 | Start | `start_shadows` (Startup) inserts `QualityStart` (`quality_start`), applied by `gt_gpu` in `PostStartup`; `grow_point_maps_on_ultra` (Startup) | `start_level`: Balanced on Modest and Strong, High on Exceptional, Extended on Ultra; Ultra sets 2048 px point maps instead of 1024. No start is Precision, so no reserve is owed at start |
-| Ceiling | `quality_start`, `cap_shadows` (PreUpdate, any phase; writes `QualityCeiling` only on a change), `GpuScans::shadow_room` | Extended (4 × 4096, reach 1.5) except Ultra, which may climb to Precision (4 × 8192, reach 2.0) only with live budget for growth of D32 arrays (256 MiB per layer, four layers per directional light), scans pending at the reading plus subsequent admissions and size growth, and margin |
-| Reserve | `hold_precision_room` (PostUpdate, on `QualityStepped`), `GpuScans::reserve_shadows`, `resident_budget`, `budget` | Reserve growth between readings in the step's frame before any scan admission in Last: twice the largest possible array, for a new array and another descriptor allocation (e.g. headlamp toggle). Include hidden shadow-enabled spots and at least one directional light (sun/moon handoff), e.g. six spots need 10 + 10 layers = 5 GiB. Sleeping probe cameras may retain expired arrays; the reserve does not bound all live allocations. Constrain even a stale scan budget by measured headroom; apply the reserve to prefill, eviction and stuck-free retries. A landing or eviction cannot credit room against an older reading. If the reserve fails (a scan measured larger since `cap_shadows` found the room), lower the ceiling to Extended and warn: `gt_gpu` steps back the next frame. |
-| Memory pressure | `GpuScans::apply_reading`, `live_scan_budget`, `cap_shadows`, `hold_precision_room`, `release_shadows` | Driver usage includes retained arrays; the measured non-scan peak contracts the scan budget and the existing eviction path frees unwanted resident scans. Recheck growth room every frame at Precision, even without fresh timing or outside Running. If it no longer fits (including measured use plus margin exceeding the budget), lower the ceiling to Extended: `gt_gpu` steps down that frame and bars Precision for 60–480 s. Keep the reserve until a fresh live scan budget is applied after downgrade. More allocations before a reading can still cause an overshoot. |
+| Ceiling | `quality_start`, `cap_shadows` (PreUpdate, any phase; writes `QualityCeiling` only on a change), `GpuScans::extra_room` | Extended (4 × 4096, reach 1.5) except Ultra, which may climb to Precision (4 × 8192, reach 2.0) only with live budget for growth of D32 arrays (256 MiB per layer, four layers per directional light), scans pending at the reading plus subsequent admissions and size growth, and margin |
+| Reserve | `hold_precision_room` (PostUpdate, on `QualityStepped`), `GpuScans::reserve_extra`, `resident_budget`, `budget` | Reserve growth between readings in the step's frame before any scan admission in Last: twice the largest possible array, for a new array and another descriptor allocation (e.g. headlamp toggle). Include hidden shadow-enabled spots and at least one directional light (sun/moon handoff), e.g. six spots need 10 + 10 layers = 5 GiB. Sleeping probe cameras may retain expired arrays; the reserve does not bound all live allocations. Constrain even a stale scan budget by measured headroom; apply the reserve to prefill, eviction and stuck-free retries. A landing or eviction cannot credit room against an older reading. If the reserve fails (a scan measured larger since `cap_shadows` found the room), lower the ceiling to Extended and warn: `gt_gpu` steps back the next frame. |
+| Memory pressure | `GpuScans::apply_reading`, `live_budget`, `cap_shadows`, `hold_precision_room`, `release_extra` | Driver usage includes retained arrays; the measured non-scan peak contracts the scan budget and the existing eviction path frees unwanted resident scans. Recheck growth room every frame at Precision, even without fresh timing or outside Running. If it no longer fits (including measured use plus margin exceeding the budget), lower the ceiling to Extended: `gt_gpu` steps down that frame and bars Precision for 60–480 s. Keep the reserve until a fresh live scan budget is applied after downgrade. More allocations before a reading can still cause an overshoot. |
 
 **Why.**
 
@@ -619,18 +625,18 @@ flowchart LR
 | `DEFAULT_VRAM_GB` | 6.0 | `launch.rs:10` |
 | `READS_IN_FLIGHT` | 4 | `ram_source.rs:32` |
 | `RAM_HEADROOM` | 4 GiB | `ram_source.rs:39` |
-| `KEEP_SECONDS` | 120 | `gpu_scans.rs:26` |
-| `UPLOAD_LEAD` | 40 m | `gpu_scans.rs:29` |
-| `MARGIN_GB` | 0.5 | `gpu_scans.rs:31` |
-| `DESKTOP_GB` / `GAME_VRAM_GB` | 0.6 / 2.4 | `gpu_scans.rs:33, 36` |
-| `GPU_BYTES_PER_FILE_BYTE` | 1.65 | `gpu_scans.rs:38` |
-| `PREFILL_HEADROOM_GB` | 0.5 | `gpu_scans.rs:52` |
-| `PREFILL_LEAD` | 500 m | `gpu_scans.rs:61` |
-| `FREE_WAIT_SECONDS` | 30 | `gpu_scans.rs:53` |
-| `OOM_SQUEEZE_GB` | 0.5 | `gpu_scans.rs:56` |
-| `READ_EVERY` / `READ_EVERY_RESERVED` | 1 s / 0.25 s | `vram.rs:12-18` |
-| `STRONG_GB` / `EXCEPTIONAL_GB` / `EXCEPTIONAL_RT_GB` | 4.75 / 15 / 5.75 GiB | `tier.rs:14-19` |
-| `MAX_RECOVERIES` / `TROUBLE_SECONDS` / `ECHO_SECONDS` | 3 / 60 / 2 | `recovery.rs:20-24` |
+| `StreamRules::keep_seconds` | 120 | `gt_stream` `ledger.rs` (defaults; pinned by `gpu_scans.rs`) |
+| `UPLOAD_LEAD` | 40 m | `gpu_scans.rs` |
+| `StreamRules::margin_gb` | 0.5 | `gt_stream` `ledger.rs` |
+| `DESKTOP_GB` / `GAME_VRAM_GB` | 0.6 / 2.4 | `gpu_scans.rs` |
+| `StreamRules::bytes_per_file_byte` | 1.65 | `gt_stream` `ledger.rs` |
+| `StreamRules::headroom_gb` | 0.5 | `gt_stream` `ledger.rs` |
+| `StreamRules::prefill_lead` | 500 m | `gt_stream` `ledger.rs` |
+| `StreamRules::free_wait_seconds` | 30 | `gt_stream` `ledger.rs` |
+| `StreamRules::oom_squeeze_gb` | 0.5 | `gt_stream` `ledger.rs` |
+| `READ_EVERY` / `READ_EVERY_RESERVED` | 1 s / 0.25 s | `gt_stream` `budget.rs` |
+| `STRONG_GB` / `EXCEPTIONAL_GB` / `EXCEPTIONAL_RT_GB` | 4.75 / 15 / 5.75 GiB | `tier.rs` |
+| `MAX_RECOVERIES` / `TROUBLE_SECONDS` / `ECHO_SECONDS` | 3 / 60 / 2 | `gt_stream` `plugin/recovery.rs` |
 | `UP_BELOW` / `DOWN_ABOVE` (share of the frame budget) | 0.85 / 1.0 | `gt_gpu` `governor.rs` |
 | `WINDOW_SECONDS` / `UP_WINDOWS` / `DOWN_WINDOWS` | 1 s / 5 / 2 | `gt_gpu` `governor.rs` |
 | `FRAME_ON_TIME` (share of the frame budget) | 1.1 | `gt_gpu` `governor.rs` |
@@ -645,8 +651,8 @@ flowchart LR
 - Ask every frame before `Last`; show only while `scene()` is `Some`; despawn
   the instance when it turns `None` (that is when the GPU frees it).
 - Never call `Mesh::attributes()` on a scan mesh after extract; use
-  `try_attributes()` (`residency.rs:51-54`).
-- Only the five core PBR maps are tracked (`streaming.rs:230-243`). Enabling a
+  `try_attributes()` (`gt_stream`'s `plugin/residency.rs`).
+- Only the five core PBR maps are tracked (`gt_stream`'s `material_images`). Enabling a
   `bevy/pbr_*_textures` feature would bind images the residency check never
   waits for.
 - `GpuScans` uses `Time<Real>`, which does not pause; callers gated on
@@ -1472,7 +1478,7 @@ FULL_SCAN_RANGE 150`:
   an evicted scan frees only then" (`:1049-1050`).
 
 Sites sharing one scan spawn their own instances; `want` keeps the smallest
-distance (`gpu_scans.rs:342-348`). Site colliders belong to the tile holding the
+distance (`StreamedModels::want`). Site colliders belong to the tile holding the
 site's centre (`sites.rs:1086`).
 
 **Stand-ins are never grounded or recentred**: both files must share the scan's
@@ -3889,8 +3895,8 @@ production (test-only `add_message` calls left out):
 | `SaveFailed` | `gt_save` | `gt_save::SavePlugin` | `gt_save`'s `save` | `report_failed_saves` (`save/mod.rs`) |
 | `SaveTo` | `gt_save` | `gt_save::SavePlugin` | `gt_save`'s `request_autosave`, `request_danger_autosave`, the F5 list (`ui/saves.rs`) | `gt_save`'s `save` |
 | `LoadSave` | `save/mod.rs` | `SavePlugin` | the load list in the Zone (`ui/saves.rs`); `mourn`, a death on Chapter 4's walk, with the newest save | `begin_load` |
-| `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_scans` (`Loading`, `Left`), `note_resident_scans` (`Landed`) | `fill_frame_columns` (`frame_trace.rs`, only with `--trace-frames`) |
-| `AppExit` (Bevy) | | Bevy | `ui::menu_keys::quit` (the pause list's question, the start screen's Quit row, the failed splash), opt-in F12 (`gt_playtest`'s `AgentPlaytestPlugin`), GPU recovery (`gpu_scans/recovery.rs:66`) | `gt_save`'s `request_autosave` (in `OnAppExitSystems`) |
+| `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_models` (`Loading`, `Left`), `note_resident_models` (`Landed`), both `gt_stream`'s | `fill_frame_columns` (`frame_trace.rs`, only with `--trace-frames`) |
+| `AppExit` (Bevy) | | Bevy | `ui::menu_keys::quit` (the pause list's question, the start screen's Quit row, the failed splash), opt-in F12 (`gt_playtest`'s `AgentPlaytestPlugin`), GPU recovery (`gt_stream`'s `plugin/recovery.rs`, `recover_from_out_of_memory`) | `gt_save`'s `request_autosave` (in `OnAppExitSystems`) |
 
 ```mermaid
 flowchart LR
@@ -3915,8 +3921,8 @@ flowchart LR
     TB --> BT["break_selected_trees"]
     SP["gt_save save"] --> PS(["Saved"])
     PS --> SN["show_saved_notice"]
-    AS["admit_scans"] --> ST(["ScanTraffic"])
-    NR["note_resident_scans"] --> ST
+    AS["admit_models"] --> ST(["ScanTraffic"])
+    NR["note_resident_models"] --> ST
     ST --> TF["fill_frame_columns"]
     Q["Confirmed Quit or agent F12"] --> AX(["AppExit"])
     AX --> SD["gt_save request_autosave"]
@@ -3932,7 +3938,7 @@ the write:
   the next frame's `Update`;
 - `Saved` is written in `Last` and read in the next `PostUpdate`;
 - `ScanTraffic` is written in `First` and `Last` and read by
-  `fill_frame_columns` in `Last` after `admit_scans`, so each frame's row holds that frame's traffic.
+  `fill_frame_columns` in `Last` after `StreamSystems`, so each frame's row holds that frame's traffic.
 
 **Lopsided registration.** `CreatureSound` is registered only by the audio
 plugin, `Respawn` only by the player plugin, while other plugins write them. An
@@ -3948,7 +3954,7 @@ gated on `InGamePhase::Running` (frozen while paused); "G" means gated on
 ```mermaid
 flowchart TD
     subgraph FIRST["First"]
-        F1["G: track_vram_budget, note_resident_scans"]
+        F1["G: track_vram, note_resident_models, log_gpu_card"]
     end
     subgraph PRE["PreUpdate: streaming, G"]
         P1["stream_scenery -> unload_stale_tiles -> finish_growing_plants -> spawn_grown_plants -> note_growing_plants"]
@@ -3966,7 +3972,7 @@ flowchart TD
         U6c["R: Chapter 4 chain: end_on_restore, advance_walk, enter_leg, keep_arthur, orders, trail, move_arthur, scene cues"]
         U6b["R: Golden Sphere chain: pose, pull ferrofluid, reflect, stand-ins (modest) or UHD stream (Exceptional, Ultra)"]
         U7["G: paint_shroud_mask, lift_curtain, restore_progress, HUD fps and position, pause, quit"]
-        U8["always: measure_scans, mipmap_filtered_textures, grab_cursor"]
+        U8["always: measure_models, release_parts, mipmap_filtered_textures, grab_cursor"]
     end
     subgraph POST["PostUpdate"]
         Q1["R: wildlife -> pose -> helicopters, before Propagate"]
@@ -3979,12 +3985,12 @@ flowchart TD
     end
     subgraph LAST["Last"]
         L1["toggle_mute -> G: actions, engine, creatures, guns"]
-        L2["G: admit_scans -> prefill_scans; fill_frame_columns after admit_scans (--trace-frames only)"]
+        L2["G: note_respawn_coming -> admit_models -> prefill_scans; fill_frame_columns after StreamSystems (--trace-frames only)"]
         L3["gt_save save when asked"]
     end
     subgraph RW["Render world"]
         R1["Extract: fog uniform, fog field, shroud mask, scan handles"]
-        R2["Prepare: specialize fog pipelines, publish_scan_residency"]
+        R2["Prepare: specialize fog pipelines, publish_residency"]
         R3["Core3d: main pass, sky, transparents, ground fog, post-process"]
         R3b["Probe cameras, order -10 to -5, before the main view: awake faces only (Strong, Exceptional, Ultra)"]
         R4["publish_pipeline_backlog"]

@@ -9,6 +9,20 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
+## Out-of-memory recovery leaves a dropped scan's parts in the upload queue
+
+- **What:** `gt_stream::recover_from_out_of_memory` (`plugin/recovery.rs` in the
+  template's `crates/gt_stream`) unloads every resident scan and forgets each in
+  `ModelResidency`, but not in `UploadQueue`, so a scan still waiting to upload
+  keeps its parts queued. Roadside's old `handle_render_error` did not clear the
+  queue either, so this is not a regression of the `gt_stream` swap.
+- **Status:** the defect lives in the template, not here. Queued in the template:
+  see its `todo-issues.md` for the entry and the suggested fix. Once the template
+  fixes it, Roadside takes the fix with a pin bump; delete this pointer in that
+  commit.
+- **Found:** 2026-12-09, by the independent review of the `gt_stream` swap
+  (`stream-traces`).
+
 ## Frame trace cannot measure per-frame CPU cost
 
 - **What:** `src/frame_trace.rs` writes elapsed frame time, scan traffic,

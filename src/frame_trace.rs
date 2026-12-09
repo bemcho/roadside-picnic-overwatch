@@ -13,8 +13,9 @@
 use bevy::prelude::*;
 use gt_gpu::{GpuFrameTime, GpuQuality};
 use gt_playtest::{FrameTracePlugin, FrameTraceSystems, TraceColumns};
+use gt_stream::StreamSystems;
 
-use crate::assets::gpu_scans::{GpuScans, ScanTraffic, admit_scans};
+use crate::assets::gpu_scans::{GpuScans, ScanTraffic};
 use crate::player::PlayerCamera;
 use crate::states::AppState;
 
@@ -44,7 +45,7 @@ impl Plugin for FrameColumnsPlugin {
             app.add_systems(
                 Last,
                 fill_frame_columns
-                    .after(admit_scans)
+                    .after(StreamSystems)
                     .before(FrameTraceSystems)
                     .run_if(in_state(AppState::InGame)),
             );
