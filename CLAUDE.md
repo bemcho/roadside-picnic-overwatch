@@ -351,7 +351,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 
 | Section | Code |
 |---|---|
-| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
 | Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
@@ -692,11 +692,11 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - Keep Cargo.toml organized with comments grouping `[dependencies]`.
 
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
-`gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map` and `gt_collision`
-come from the rust-game-template repo, each in `Cargo.toml` as
+`gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision` and
+`gt_path` come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "380eed3bcc54112d200e1822e77e86a67bb0b177"` (tagged
-`roadside-pin-2026-12-09` there, so it stays reachable). `gt_settings` owns the
+`rev = "f136dccd698e45f861ecad8c58508a2bdb805186"` (tagged
+`roadside-pin-2026-12-09-2` there, so it stays reachable). `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
@@ -708,11 +708,14 @@ view, open state, wheel, arrow slide, fog of war and the survey grid
 (`ui/map.rs` keeps the sheet, what is drawn on it, the pins and the pen);
 `gt_collision` owns the upright-pillar model and its queries
 (`world/collision.rs` keeps `STEP_HEIGHT` as `PILLARS`,
-`Weight`/`Crusher`/`Unclimbable` and the pillar-file tests).
+`Weight`/`Crusher`/`Unclimbable` and the pillar-file tests); `gt_path` owns one
+mover's trip search and waypoint order, which Roadside calls `MoveOrder` and
+runs on the crate's default rules (`player/{path,orders}.rs` keep what fills the
+grid, which solids a route sees, the click, the markers and the motors).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all eleven `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision`, then the Roadside gate.
+  so GitHub has the commit; change all twelve `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -729,6 +732,7 @@ gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
 gt_hud = { path = "/path/to/rust-game-template/crates/gt_hud" }
 gt_map = { path = "/path/to/rust-game-template/crates/gt_map" }
 gt_npc = { path = "/path/to/rust-game-template/crates/gt_npc" }
+gt_path = { path = "/path/to/rust-game-template/crates/gt_path" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }

@@ -414,7 +414,9 @@ title (`ARTIFACT_COPY`) over it in matching colour; one taken while K is on lose
 its ring and name, and K again clears both kinds. Names read where they crowd: an artifact's name sits just below its ring (an anomaly's floats 2.5 m over it), and any boxes that still overlap on screen are stacked into rows by `stack_rows` (priority order: anomalies first, then artifacts, each by entity; a later one steps down whole rows, so the layout is deterministic and does not flicker under small camera moves; tests `overlapping_labels_are_separated_and_clear_ones_stay`, `stacking_is_stable_under_a_small_camera_move`). The labels carry no `TextShadow`: its dark offset copy read as a second faint text under each name. The map's pencil marks and the
 natural tells are untouched.
 Point-and-click orders (`player/orders.rs`) use grid A* over collider pillars,
-deep water and ground too steep (`player/path.rs`); the vehicle follows them with an autopilot
+deep water and ground too steep (`player/path.rs`); the search and the order that
+follows its waypoints are the template crate `gt_path`'s, the grid's fill Roadside's.
+The vehicle follows them with an autopilot
 in `drive_vehicle`. Each mover is routed by its own `Mobility`: the stalker (water
 to 1.05 m, ground to 45°, a 1.0 grade: `move_player` lets them walk up anything,
 so this is the routing's own limit), the car (1.7 m clear of solids, water to

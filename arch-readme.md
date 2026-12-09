@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map` and `gt_collision` come from the
-rust-game-template repo, each in `Cargo.toml` as
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision` and `gt_path` come
+from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "380eed3bcc54112d200e1822e77e86a67bb0b177"` (tagged
-`roadside-pin-2026-12-09` there, so it stays reachable). `gt_settings` owns
+`rev = "f136dccd698e45f861ecad8c58508a2bdb805186"` (tagged
+`roadside-pin-2026-12-09-2` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -156,11 +156,14 @@ wheel zoom, arrow slide, fog of war and the survey grid (`Explored` is its
 `MapSurvey`); `ui/map.rs` keeps the sheet, what is drawn on it, the pins and
 the pen. `gt_collision` owns the upright-pillar model and its queries; Roadside
 keeps the step height, what gives way (`Weight`, `Crusher`, `Unclimbable`), the
-generated pillar files, streaming and the motors.
+generated pillar files, streaming and the motors. `gt_path` owns one mover's
+trip search and waypoint order, which Roadside calls `MoveOrder` and runs on the
+crate's default rules (`player/{path,orders}.rs` keep what fills the grid, which
+solids a route sees, the click, the markers and the motors).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all eleven `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision`, then the Roadside gate.
+  so GitHub has the commit; change all twelve `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -177,6 +180,7 @@ gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
 gt_hud = { path = "/path/to/rust-game-template/crates/gt_hud" }
 gt_map = { path = "/path/to/rust-game-template/crates/gt_map" }
 gt_npc = { path = "/path/to/rust-game-template/crates/gt_npc" }
+gt_path = { path = "/path/to/rust-game-template/crates/gt_path" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
@@ -902,12 +906,12 @@ override the wet ground beneath them; mud/water/bog do not stack. The
 animation and footsteps share the stride scale, driven by accepted travel;
 the stalker's extra spine lean and mud swing-foot lift leave stance anchors,
 shared NPC clips and other action owners intact.
-`MoveOrder` holds the waypoints of a
-point-and-click order and its clicked stops: `issue_move_order` ray-casts the
+`MoveOrder` (`gt_path`'s `WaypointOrder` with its default rules) holds the
+waypoints of a point-and-click order and its clicked stops: `issue_move_order` ray-casts the
 click onto the rendered terrain (`orders::cast_to_ground`) and plans the route
 with grid A* around collider pillars, deep water and ground too steep for the
-mover (`player/path.rs`, each mover's own `Mobility`: the stalker, the car and
-the carrier); where no such route joins a foot click's ends, `route` searches
+mover (`find_path` in `player/path.rs` fills `gt_path`'s trip grid by each
+mover's own `Mobility`: the stalker, the car and the carrier); where no such route joins a foot click's ends, `route` searches
 once more over any slope for the stalker alone, as `move_player` has no slope
 limit; a vehicle is routed to the reachable spot nearest the click instead
 (`Reach::Nearest`) and stops there. With Shift held it plans from the last stop

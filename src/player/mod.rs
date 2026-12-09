@@ -748,10 +748,10 @@ pub(crate) fn move_player(
         steer_velocity(locomotion.planar_velocity, desired, dt).clamp_length_max(speed);
     if ordered.is_some()
         && dt > 0.0
-        && let Some(next) = order.waypoints().first()
+        && let Some(next) = order.waypoints().next()
     {
         // A long frame must not carry a click order past its waypoint.
-        let remaining = transform.translation.xz().distance(*next);
+        let remaining = transform.translation.xz().distance(next);
         locomotion.planar_velocity = locomotion.planar_velocity.clamp_length_max(remaining / dt);
     }
     // The stalker faces +Z in the rig's resting pose.

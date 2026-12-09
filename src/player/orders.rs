@@ -20,13 +20,14 @@ use super::vehicle::{
 };
 use super::{Player, PlayerCamera, STALKER, STANDING};
 
-/// Orders farther than this make the stalker run instead of walk.
-const RUN_DISTANCE: f32 = 9.0;
+/// Where the stalker was told to go is `gt_path`'s waypoint order, with its
+/// default rules: run past 9 m, 1.7 arrival radii past a corner, stall below
+/// 15 % for 0.8 s, back off 6 m for at most 4 s, 18 m of back-off an order.
+pub(crate) use gt_path::{Turning, WaypointOrder as MoveOrder};
+
 /// How close the stalker and the vehicle get to their targets before stopping.
 pub(super) const STALKER_ARRIVAL: f32 = 0.35;
 pub(super) const VEHICLE_ARRIVAL: f32 = 3.0;
-/// Intermediate waypoints count as reached this many arrival radii away.
-const WAYPOINT_SLACK: f32 = 1.7;
 /// Water the stalker can still wade through (matches `move_player`).
 const WADE_DEPTH: f32 = 1.05;
 /// The car's footprint for pathfinding.
@@ -58,234 +59,13 @@ const BY_CAR: Mobility = Mobility {
     max_depth: FORD_DEPTH,
     max_grade: MAX_GRIP_GRADE,
 };
-/// An order that makes this little of its intended progress is blocked.
-const STALL_RATIO: f32 = 0.15;
-/// How long the stalker may stay blocked before giving up the order.
-const STALL_SECONDS: f32 = 0.8;
 /// Farthest point on the ground a click can reach, in meters.
 const CLICK_REACH: f32 = 12_000.0;
 /// The colour of the stop rings and the route line.
 pub(super) const ORDER_COLOR: Color = Color::srgb(0.95, 0.78, 0.35);
-/// How far a blocked mover backs away before taking the new leg, in meters: a
-/// car pressed nose-first against a rock cannot turn onto it in place, and
-/// needs more than its own length of room to swing round.
-const BACKOFF_DISTANCE: f32 = 6.0;
-/// Back-off travel an order may spend getting unstuck, in meters: three full
-/// back-offs. A car's heading turns with the distance it travels (about 0.19
-/// rad a meter at full lock: tan(0.48) / 2.8 m wheelbase), so where less room
-/// is left behind it, each back-and-turn swings it less and it may take
-/// proportionally more of them: 18 with 1 m behind it.
-const BACKOFF_BUDGET: f32 = 3.0 * BACKOFF_DISTANCE;
-/// The least a back-off is charged, in meters: 0.3 m still swings a car about
-/// 3 degrees, and caps a boxed-in car at 60 attempts.
-const MIN_BACKOFF_CHARGE: f32 = 0.3;
-/// The longest a back-off lasts, in seconds, should it neither get that far
-/// nor stall against something behind.
-const BACKOFF_SECONDS: f32 = 4.0;
 /// One pulse of the waypoint rings, in seconds, and how far they swell.
 const RING_PULSE_PERIOD: f32 = 1.4;
 const RING_PULSE_SWELL: f32 = 0.25;
-
-/// How a blocked mover turns onto a new leg.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) enum Turning {
-    /// On the spot, as the stalker does: the room behind does not matter, and
-    /// every attempt costs a full back-off.
-    InPlace,
-    /// Backing and filling, as a car does: an attempt costs only the room it
-    /// found behind, so a tight spot buys more of them.
-    Reversing,
-}
-
-/// Where the stalker was told to go: the remaining path, target last, and
-/// the clicked stops along it still ahead.
-#[derive(Component, Default)]
-pub struct MoveOrder {
-    waypoints: Vec<Vec2>,
-    stops: Vec<Vec2>,
-    run: bool,
-    arrival: f32,
-    stalled: f32,
-    /// Waiting for Shift to be released before setting off.
-    held: bool,
-    /// The leg to the next stop should be pathfound again from where the
-    /// mover stands: scenery colliders stream in only near the stalker, so a
-    /// far leg was planned without them.
-    replan: bool,
-    /// Back-off travel spent so far, in meters, out of [`BACKOFF_BUDGET`].
-    spent: f32,
-    /// Seconds left backing away from the obstacle that blocked the mover.
-    backoff: f32,
-    /// Whether that back-off reverses the mover, as a car's does; the stalker
-    /// walks on toward the new leg instead.
-    reversing: bool,
-    /// Where the mover stalled, to measure how far it has backed away.
-    stalled_at: Vec2,
-}
-
-impl MoveOrder {
-    pub(super) fn give(&mut self, waypoints: Vec<Vec2>, from: Vec2, run: bool, arrival: f32) {
-        *self = Self {
-            run: run || path_length(from, &waypoints) > RUN_DISTANCE,
-            stops: waypoints.last().copied().into_iter().collect(),
-            waypoints,
-            arrival,
-            ..default()
-        };
-    }
-
-    /// Holds the stalker in place until [`MoveOrder::release`].
-    pub(super) fn hold(&mut self) {
-        self.held = !self.waypoints.is_empty();
-    }
-
-    pub(super) fn release(&mut self) {
-        self.held = false;
-    }
-
-    /// The next stop, when its leg must be pathfound again.
-    fn wants_replan(&self) -> Option<Vec2> {
-        self.stops.first().copied().filter(|_| self.replan)
-    }
-
-    /// Swaps the path to the next stop for `leg`, which ends at that stop (or
-    /// the nearest free spot to it).
-    fn replace_leg(&mut self, leg: Vec<Vec2>) {
-        self.replan = false;
-        let (Some(&stop), Some(&end)) = (self.stops.first(), leg.last()) else {
-            return;
-        };
-        let Some(reach) = self.waypoints.iter().position(|&point| point == stop) else {
-            return;
-        };
-        self.waypoints.splice(..=reach, leg);
-        self.stops[0] = end;
-    }
-
-    /// Adds a leg after the current target; the whole trip decides whether
-    /// the stalker runs.
-    pub(super) fn append(&mut self, leg: Vec<Vec2>, from: Vec2) {
-        self.stops.extend(leg.last().copied());
-        self.waypoints.extend(leg);
-        self.run = self.run || path_length(from, &self.waypoints) > RUN_DISTANCE;
-    }
-
-    /// Distance still to travel along the remaining waypoints.
-    pub(super) fn remaining(&self, at: Vec2) -> f32 {
-        path_length(at, &self.waypoints)
-    }
-
-    /// The path still ahead, target last.
-    pub(crate) fn has_waypoints(&self) -> bool {
-        !self.waypoints().is_empty()
-    }
-
-    pub(super) fn waypoints(&self) -> &[Vec2] {
-        &self.waypoints
-    }
-
-    fn target(&self) -> Option<Vec2> {
-        self.waypoints.last().copied()
-    }
-
-    pub(crate) fn cancel(&mut self) {
-        *self = Self::default();
-    }
-
-    /// Ground direction toward the next waypoint, or `None` once arrived, idle
-    /// or held.
-    pub(super) fn steer(&mut self, at: Vec2) -> Option<Vec2> {
-        if self.held {
-            return None;
-        }
-        while let Some(&next) = self.waypoints.first() {
-            let reach = if self.waypoints.len() == 1 {
-                self.arrival
-            } else {
-                self.arrival * WAYPOINT_SLACK
-            };
-            // Reversing away from what blocked it, the mover passes no
-            // waypoint: the leg planned there may turn off right beside it.
-            let reversing = self.backing_off() && self.reversing;
-            if reversing || at.distance(next) > reach {
-                return Some((next - at).normalize_or_zero());
-            }
-            self.waypoints.remove(0);
-            if self.stops.first() == Some(&next) {
-                self.stops.remove(0);
-                // The next leg was planned from afar: plan it again from here.
-                self.replan = !self.stops.is_empty();
-            }
-        }
-        self.cancel();
-        None
-    }
-
-    pub(super) fn runs(&self) -> bool {
-        !self.waypoints.is_empty() && self.run
-    }
-
-    /// Whether the mover is backing away from an obstacle before the new leg.
-    pub(super) fn backing_off(&self) -> bool {
-        self.backoff > 0.0
-    }
-
-    /// Pathfinds the leg again (after backing away) when the mover at `at`
-    /// keeps pushing against an obstacle, and drops the order once the
-    /// attempts have spent [`BACKOFF_BUDGET`].
-    pub(super) fn track_progress(
-        &mut self,
-        at: Vec2,
-        moved: f32,
-        intended: f32,
-        dt: f32,
-        turning: Turning,
-    ) {
-        if self.waypoints.is_empty() || self.held || intended <= 0.0 {
-            return;
-        }
-        self.stalled = if moved < intended * STALL_RATIO {
-            self.stalled + dt
-        } else {
-            0.0
-        };
-        if self.backing_off() {
-            self.backoff -= dt;
-            let backed = at.distance(self.stalled_at);
-            // Far enough back, backed into something too, or out of time.
-            if backed >= BACKOFF_DISTANCE || self.stalled > STALL_SECONDS || self.backoff <= 0.0 {
-                self.backoff = 0.0;
-                self.stalled = 0.0;
-                self.spent += match turning {
-                    Turning::InPlace => BACKOFF_DISTANCE,
-                    Turning::Reversing => backed.clamp(MIN_BACKOFF_CHARGE, BACKOFF_DISTANCE),
-                };
-            }
-            return;
-        }
-        if self.stalled > STALL_SECONDS {
-            // Half a charge of slack absorbs the rounding of many small ones.
-            if self.spent < BACKOFF_BUDGET - MIN_BACKOFF_CHARGE / 2.0 {
-                self.replan = true;
-                self.stalled = 0.0;
-                self.stalled_at = at;
-                self.backoff = BACKOFF_SECONDS;
-                self.reversing = turning == Turning::Reversing;
-            } else {
-                self.cancel();
-            }
-        }
-    }
-}
-
-fn path_length(from: Vec2, waypoints: &[Vec2]) -> f32 {
-    waypoints
-        .iter()
-        .fold((from, 0.0), |(at, sum), &next| {
-            (next, sum + at.distance(next))
-        })
-        .1
-}
 
 /// A ground ring showing one of the order's stops.
 #[derive(Component)]
@@ -562,7 +342,7 @@ pub(super) fn sync_order_markers(
             .with_rotation(Quat::from_rotation_x(-FRAC_PI_2))
             .with_scale(Vec3::splat(1.0 + RING_PULSE_SWELL * beat))
     };
-    let mut stops = order.stops.iter().copied();
+    let mut stops = order.stops();
     for (mut marker, mut visibility) in &mut markers {
         let shown = match stops.next() {
             Some(at) => {
@@ -615,7 +395,12 @@ pub(crate) fn cast_to_ground(terrain: &Terrain, ray: Ray3d) -> Option<Vec3> {
 }
 
 #[cfg(test)]
+mod trace;
+
+#[cfg(test)]
 mod tests {
+    use gt_path::WaypointRules;
+
     use super::*;
     use crate::world::{CutScan, PILLARS, crater_ramp, cut_scan, posed_pillars, quarry_ramp};
     use crate::zone::RAMP_GRINDER_RADIUS;
@@ -1110,12 +895,11 @@ mod tests {
             .give(path, from, false, VEHICLE_ARRIVAL);
         for _ in 0..3600 {
             app.update();
-            if app
+            if !app
                 .world()
                 .get::<MoveOrder>(player)
                 .expect("order")
-                .waypoints()
-                .is_empty()
+                .has_waypoints()
             {
                 break;
             }
@@ -1188,248 +972,22 @@ mod tests {
     }
 
     #[test]
-    fn orders_walk_short_run_long_and_stop_on_arrival_or_when_blocked() {
-        let mut order = MoveOrder::default();
-        order.give(
-            vec![Vec2::new(2.0, 0.0), Vec2::new(2.0, 2.0)],
-            Vec2::ZERO,
-            false,
-            STALKER_ARRIVAL,
-        );
-        assert!(!order.runs());
-        assert_eq!(order.steer(Vec2::ZERO), Some(Vec2::X));
+    fn roadside_orders_keep_their_numbers() {
+        // Roadside rides on `gt_path`'s defaults: a template change to them
+        // must be a decision here.
         assert_eq!(
-            order.steer(Vec2::new(2.0, -0.3)),
-            Some(Vec2::Y),
-            "next waypoint"
-        );
-        assert_eq!(order.steer(Vec2::new(2.0, 1.8)), None);
-        assert!(order.target().is_none());
-
-        order.give(
-            vec![Vec2::new(30.0, 0.0)],
-            Vec2::ZERO,
-            false,
-            STALKER_ARRIVAL,
-        );
-        assert_eq!(order.remaining(Vec2::ZERO), 30.0);
-        assert!(order.runs());
-        let stuck = Vec2::ZERO;
-        for replan in 0..3 {
-            order.track_progress(stuck, 0.0, 0.2, 0.5, Turning::InPlace);
-            assert_eq!(order.wants_replan(), None, "not blocked long enough");
-            order.track_progress(stuck, 0.0, 0.2, 0.5, Turning::InPlace);
-            assert_eq!(
-                order.wants_replan(),
-                Some(Vec2::new(30.0, 0.0)),
-                "blocked legs are pathfound again ({replan})"
-            );
-            order.replace_leg(vec![Vec2::new(0.0, 5.0), Vec2::new(30.0, 0.0)]);
-            assert!(order.backing_off(), "backs away first");
-            order.track_progress(stuck, 0.0, 0.2, STALL_SECONDS + 0.1, Turning::InPlace);
-            assert!(!order.backing_off(), "nothing to back into: stop");
-        }
-        order.track_progress(stuck, 0.0, 0.2, 0.5, Turning::InPlace);
-        order.track_progress(stuck, 0.0, 0.2, 0.5, Turning::InPlace);
-        assert!(
-            order.target().is_none(),
-            "an order still blocked after replanning is dropped"
-        );
-    }
-
-    #[test]
-    fn a_mover_reversing_away_passes_no_waypoint() {
-        let mut order = MoveOrder::default();
-        let (corner, target) = (Vec2::new(4.0, 0.0), Vec2::new(4.0, 20.0));
-        order.give(vec![corner, target], Vec2::ZERO, false, VEHICLE_ARRIVAL);
-        order.track_progress(
-            Vec2::ZERO,
-            0.0,
-            0.2,
-            STALL_SECONDS + 0.1,
-            Turning::Reversing,
-        );
-        assert!(order.backing_off());
-        // Within the corner's reach, yet still headed for it.
-        let at = Vec2::new(1.5, 0.0);
-        assert_eq!(order.steer(at), Some(Vec2::X));
-        order.track_progress(at, 6.0, 0.2, BACKOFF_SECONDS + 0.1, Turning::Reversing);
-        assert!(!order.backing_off());
-        assert_eq!(order.steer(at), Some((target - at).normalize()));
-    }
-
-    #[test]
-    fn a_walking_mover_backing_off_passes_the_waypoint_beside_it() {
-        let mut order = MoveOrder::default();
-        let (corner, target) = (Vec2::new(2.0, 0.0), Vec2::new(2.0, 10.0));
-        order.give(vec![corner, target], Vec2::ZERO, false, STALKER_ARRIVAL);
-        order.track_progress(Vec2::ZERO, 0.0, 0.2, STALL_SECONDS + 0.1, Turning::InPlace);
-        assert!(order.backing_off());
-        // Within the corner's reach: the stalker takes it and walks on.
-        let at = Vec2::new(1.7, 0.0);
-        assert_eq!(order.steer(at), Some((target - at).normalize()));
-    }
-
-    #[test]
-    fn a_blocked_mover_backs_off_six_meters_unless_blocked_behind() {
-        let mut order = MoveOrder::default();
-        order.give(
-            vec![Vec2::new(60.0, 0.0)],
-            Vec2::ZERO,
-            false,
-            STALKER_ARRIVAL,
-        );
-        order.track_progress(Vec2::ZERO, 0.0, 0.2, STALL_SECONDS + 0.1, Turning::InPlace);
-        assert!(order.backing_off());
-        // Backing freely: a short way back is not enough room to turn.
-        let mut at = Vec2::ZERO;
-        for _ in 0..10 {
-            at.x -= 0.4;
-            order.track_progress(at, 0.4, 0.2, 0.1, Turning::InPlace);
-        }
-        assert!(order.backing_off(), "only {} m back", -at.x);
-        while order.backing_off() {
-            at.x -= 0.4;
-            order.track_progress(at, 0.4, 0.2, 0.1, Turning::InPlace);
-        }
-        assert!(
-            (BACKOFF_DISTANCE..BACKOFF_DISTANCE + 0.4).contains(&-at.x),
-            "stopped {} m back",
-            -at.x
-        );
-        // The next stall finds something behind too: it stops backing there.
-        order.track_progress(at, 0.0, 0.2, STALL_SECONDS + 0.1, Turning::InPlace);
-        assert!(order.backing_off());
-        order.track_progress(at, 0.0, 0.2, 0.5, Turning::InPlace);
-        assert!(order.backing_off(), "a moment's stillness is not a wall");
-        order.track_progress(at, 0.0, 0.2, 0.5, Turning::InPlace);
-        assert!(!order.backing_off(), "backed into something");
-    }
-
-    /// How many back-offs an order makes against an obstacle that never
-    /// moves, with `room` meters free behind the mover.
-    fn attempts(turning: Turning, room: f32) -> u32 {
-        let mut order = MoveOrder::default();
-        order.give(
-            vec![Vec2::new(60.0, 0.0)],
-            Vec2::ZERO,
-            false,
-            STALKER_ARRIVAL,
-        );
-        let mut at = Vec2::ZERO;
-        for attempt in 0..100 {
-            order.track_progress(at, 0.0, 0.2, STALL_SECONDS + 0.1, turning);
-            if order.target().is_none() {
-                return attempt;
+            WaypointRules::default(),
+            WaypointRules {
+                run_distance: 9.0,
+                waypoint_slack: 1.7,
+                stall_ratio: 0.15,
+                stall_seconds: 0.8,
+                backoff_distance: 6.0,
+                backoff_budget: 18.0,
+                min_backoff_charge: 0.3,
+                backoff_seconds: 4.0,
             }
-            assert!(order.backing_off());
-            if let Some(stop) = order.wants_replan() {
-                order.replace_leg(vec![stop]);
-            }
-            // Back up into whatever lies behind, then forward into the obstacle.
-            at.x -= room;
-            order.track_progress(at, room, 0.2, 0.1, turning);
-            if order.backing_off() {
-                order.track_progress(at, 0.0, 0.2, STALL_SECONDS + 0.1, turning);
-            }
-            assert!(!order.backing_off());
-            at.x += room;
-        }
-        panic!("never gave up");
-    }
-
-    #[test]
-    fn the_less_room_behind_a_car_the_more_attempts_it_makes() {
-        assert_eq!(attempts(Turning::Reversing, BACKOFF_DISTANCE), 3);
-        assert_eq!(attempts(Turning::Reversing, 2.0), 9);
-        assert_eq!(attempts(Turning::Reversing, 1.0), 18);
-        assert_eq!(attempts(Turning::Reversing, 0.3), 60);
-        assert_eq!(
-            attempts(Turning::Reversing, 0.05),
-            60,
-            "boxed in: 0.3 m each"
         );
-        assert_eq!(
-            attempts(Turning::InPlace, 0.3),
-            3,
-            "the stalker turns on the spot"
-        );
-    }
-
-    #[test]
-    fn a_reached_stop_replans_the_next_leg_from_where_the_stalker_stands() {
-        let mut order = MoveOrder::default();
-        order.give(
-            vec![Vec2::new(4.0, 0.0)],
-            Vec2::ZERO,
-            false,
-            STALKER_ARRIVAL,
-        );
-        order.append(
-            vec![Vec2::new(40.0, 0.0), Vec2::new(40.0, 30.0)],
-            Vec2::ZERO,
-        );
-        assert_eq!(order.wants_replan(), None);
-        assert_eq!(order.steer(Vec2::new(4.1, 0.0)), Some(Vec2::X));
-        assert_eq!(order.wants_replan(), Some(Vec2::new(40.0, 30.0)));
-        // A tree streamed in on the way: the new leg ends beside the blocked stop.
-        order.replace_leg(vec![Vec2::new(20.0, 10.0), Vec2::new(40.5, 30.0)]);
-        assert_eq!(order.wants_replan(), None);
-        assert_eq!(
-            order.waypoints,
-            [Vec2::new(20.0, 10.0), Vec2::new(40.5, 30.0)]
-        );
-        assert_eq!(order.stops, [Vec2::new(40.5, 30.0)]);
-        assert!(
-            order.steer(Vec2::new(20.0, 10.1)).is_some(),
-            "on along the new leg"
-        );
-        assert_eq!(order.steer(Vec2::new(40.5, 30.1)), None, "arrives");
-        assert_eq!(order.wants_replan(), None, "nothing left to plan");
-    }
-
-    #[test]
-    fn a_held_route_waits_for_shift_to_be_released() {
-        let mut order = MoveOrder::default();
-        order.hold();
-        assert!(!order.held, "nothing to hold");
-        order.give(
-            vec![Vec2::new(4.0, 0.0)],
-            Vec2::ZERO,
-            false,
-            STALKER_ARRIVAL,
-        );
-        order.hold();
-        order.append(vec![Vec2::new(4.0, 3.0)], Vec2::ZERO);
-        assert_eq!(order.steer(Vec2::ZERO), None, "held in place");
-        order.track_progress(Vec2::ZERO, 0.0, 0.2, 2.0, Turning::InPlace);
-        assert_eq!(order.target(), Some(Vec2::new(4.0, 3.0)), "not a stall");
-        order.release();
-        assert_eq!(order.steer(Vec2::ZERO), Some(Vec2::X));
-    }
-
-    #[test]
-    fn shift_clicks_queue_stops_that_clear_as_they_are_reached() {
-        let mut order = MoveOrder::default();
-        order.give(
-            vec![Vec2::new(4.0, 0.0)],
-            Vec2::ZERO,
-            false,
-            STALKER_ARRIVAL,
-        );
-        order.append(vec![Vec2::new(4.0, 3.0), Vec2::new(6.0, 3.0)], Vec2::ZERO);
-        assert_eq!(order.stops, [Vec2::new(4.0, 0.0), Vec2::new(6.0, 3.0)]);
-        assert_eq!(order.target(), Some(Vec2::new(6.0, 3.0)));
-        assert!(!order.runs(), "a short trip walks");
-        order.append(vec![Vec2::new(16.0, 3.0)], Vec2::ZERO);
-        assert!(order.runs(), "a long trip runs");
-        // Reaching the first stop clears it and heads on to the next leg.
-        assert_eq!(order.steer(Vec2::new(4.0, 0.2)), Some(Vec2::Y));
-        assert_eq!(order.stops, [Vec2::new(6.0, 3.0), Vec2::new(16.0, 3.0)]);
-        assert_eq!(order.steer(Vec2::new(4.0, 3.0)), Some(Vec2::X));
-        assert_eq!(order.stops.len(), 2, "a path point is no stop");
-        assert_eq!(order.steer(Vec2::new(6.0, 3.0)), Some(Vec2::X));
-        assert_eq!(order.stops, [Vec2::new(16.0, 3.0)]);
     }
 
     #[test]
@@ -1570,16 +1128,16 @@ mod tests {
             .id();
         app.update();
         let order = app.world().get::<MoveOrder>(player).expect("order");
-        assert!(!order.held, "the first leg starts at once");
-        assert_eq!(order.stops.len(), 3, "one stop per waypoint");
-        for (stop, want) in order.stops.iter().zip([
+        assert!(!order.is_held(), "the first leg starts at once");
+        assert_eq!(order.stops().len(), 3, "one stop per waypoint");
+        for (stop, want) in order.stops().zip([
             Vec2::new(-200.0, 40.0),
             Vec2::new(-260.0, 90.0),
             Vec2::new(-320.0, 40.0),
         ]) {
             assert!(stop.distance(want) < 5.0, "{stop} for {want}");
         }
-        assert_eq!(order.waypoints().last(), order.stops.last());
+        assert_eq!(order.waypoints().last(), order.stops().last());
         assert!(app.world().resource::<ScriptedOrders>().0.is_empty());
     }
 }

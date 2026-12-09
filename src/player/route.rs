@@ -78,18 +78,18 @@ fn drape(terrain: &Terrain, from: Vec2, to: Vec2) -> impl Iterator<Item = Vec3> 
     })
 }
 
-/// The draped line through an order's waypoints from the first one on. The waypoints change only when an order
+/// The draped line through an order's waypoints (world x, z) from the first one on. The waypoints change only when an order
 /// is given, appended to, or reaches one, so the line is laid over the ground then (Precalculate once) rather
 /// than every frame; only the leg from the moving stalker to the first waypoint is laid each frame.
 #[derive(Default)]
 struct RouteCache {
-    waypoints: Vec<Vec2>,
+    waypoints: Vec<[f32; 2]>,
     line: Vec<Vec3>,
 }
 
 impl RouteCache {
     /// Rebuilds the line if `waypoints` differ from the last ones; whether it did.
-    fn refresh(&mut self, terrain: &Terrain, waypoints: &[Vec2]) -> bool {
+    fn refresh(&mut self, terrain: &Terrain, waypoints: &[[f32; 2]]) -> bool {
         if self.waypoints == waypoints {
             return false;
         }
@@ -97,11 +97,15 @@ impl RouteCache {
         self.line.clear();
         match waypoints {
             [] => {}
-            [only] => self.line.extend(drape(terrain, *only, *only).take(1)),
+            [only] => {
+                let only = Vec2::from(*only);
+                self.line.extend(drape(terrain, only, only).take(1));
+            }
             _ => {
                 for leg in waypoints.windows(2) {
                     let skip = usize::from(!self.line.is_empty());
-                    self.line.extend(drape(terrain, leg[0], leg[1]).skip(skip));
+                    let (from, to) = (Vec2::from(leg[0]), Vec2::from(leg[1]));
+                    self.line.extend(drape(terrain, from, to).skip(skip));
                 }
             }
         }
@@ -119,12 +123,12 @@ fn draw_order_route(
     let Ok((stalker, order)) = players.single() else {
         return;
     };
-    let waypoints = order.waypoints();
+    let waypoints = order.waypoint_slice();
     cache.refresh(&terrain, waypoints);
     let Some(&next) = waypoints.first() else {
         return;
     };
-    let head = drape(&terrain, stalker.translation.xz(), next);
+    let head = drape(&terrain, stalker.translation.xz(), Vec2::from(next));
     gizmos.linestrip(
         head.chain(cache.line.iter().skip(1).copied()),
         ORDER_COLOR.with_alpha(ROUTE_ALPHA),
@@ -178,24 +182,20 @@ mod tests {
     fn the_cache_rebuilds_only_when_the_waypoints_change() {
         let terrain = Terrain::new();
         let mut cache = RouteCache::default();
-        let route = [
-            Vec2::new(10.0, 0.0),
-            Vec2::new(10.0, 8.0),
-            Vec2::new(0.0, 8.0),
-        ];
+        let route = [[10.0, 0.0], [10.0, 8.0], [0.0, 8.0]];
+        let [first, second, third] = route.map(Vec2::from);
         assert!(cache.refresh(&terrain, &route));
         // Waypoint 0 first, then the legs through the rest, each leg's start not repeated.
-        assert_eq!(cache.line.first().unwrap().xz(), route[0]);
-        assert_eq!(cache.line.last().unwrap().xz(), route[2]);
-        let legs = drape(&terrain, route[0], route[1]).count()
-            + drape(&terrain, route[1], route[2]).count();
+        assert_eq!(cache.line.first().unwrap().xz(), first);
+        assert_eq!(cache.line.last().unwrap().xz(), third);
+        let legs = drape(&terrain, first, second).count() + drape(&terrain, second, third).count();
         assert_eq!(cache.line.len(), legs - 1);
         assert!(
             !cache.refresh(&terrain, &route),
             "unchanged: nothing to rebuild"
         );
         assert!(cache.refresh(&terrain, &route[1..]), "a waypoint reached");
-        assert_eq!(cache.line.first().unwrap().xz(), route[1]);
+        assert_eq!(cache.line.first().unwrap().xz(), second);
         assert!(cache.refresh(&terrain, &route[1..2]), "a single point left");
         assert_eq!(cache.line.len(), 1);
         assert!(cache.refresh(&terrain, &[]), "the order ended");
