@@ -1815,15 +1815,16 @@ preloaded and verify that the wall and approach stay clear.
 ## How to add a shader or material feature
 
 The game's two surface materials (the terrain's `GroundLayers` and the hangar
-shell's `Cutaway`) share a library, `assets/shaders/surface/{noise,filter,layers,wet}.wesl`
-(`import package::shaders::surface::filter::{band};`), and a key: their `detail`
-(`render::SurfaceDetail`) is `#[bind_group_data(SurfaceKey)]`, so `specialize`
+shell's `Cutaway`) share `gt_surface`'s library, `gt_surface::plugin::{noise,filter,layers,wet}`
+(`import gt_surface::plugin::filter::{band};`), and its key: their `detail`
+(`gt_surface::SurfaceDetail`) is `#[bind_group_data(gt_surface::SurfaceKey)]`, so `specialize`
 defines `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED` and a change of detail
 specializes them again (`world/surface_sync.rs`). Put procedural code in
 whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 @else fn ...` (a statement-level `@if` block is flattened and its `let`s
-collide), take derivatives at the top of the fragment, and add each new
-library function to `tests/surface_check.wesl` so the offline test type-checks it.
+collide), take derivatives at the top of the fragment. A new library function is
+added in the template, with the crate's `tests/library.wesl`, so its offline test
+type-checks it; bump the pin to get it.
 The weather's water reaches the terrain and the hangar shell as the
 `surface_weather` uniform (`world/surface_sync.rs`; the shell's floor takes the
 rain blown in at the door, its walls the rain on their outer faces, its apron the
@@ -1842,8 +1843,8 @@ baked `concrete` set over them past the door (`apron_concrete`; classic returns
 in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
 shell binds the fallback image.
 
-The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
-test, `bake_surface_maps`, like the world dumps) writes each set as float
+The surface maps are baked, not photographed. `gt_surface::bake` (run by the ignored
+test `bake_surface_maps` in `src/surface/mod.rs`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
@@ -1883,8 +1884,9 @@ SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest bake_sur
 python3 tools/encode_surface_maps.py target/surface-bake assets/textures/surface --sources <png dir>
 ```
 
-A new set is one `Recipe` in `src/surface/bake/sets.rs`; the bake is
-deterministic (one seed) and its tiles are seamless (tested).
+A new set is one `Recipe`: the crate's stock `RECIPES`, or a `Recipe` of Roadside's
+own passed to `write_set` in `bake_surface_maps`; the bake is deterministic (one seed)
+and its tiles are seamless (tested in the crate).
 
 1. Keep runtime image paths in `src/assets/mod.rs`.
 2. Load file shaders through `AssetServer`.

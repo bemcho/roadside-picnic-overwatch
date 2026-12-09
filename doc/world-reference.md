@@ -4856,7 +4856,7 @@ the stalker stands still.
   without the fade by pixel footprint, the shimmer measurement's control).
   Chosen in `PreStartup` after the tier settles, again on each preset change,
   and logged as `Surfaces: <detail> (tier <tier>)`. The detail is part of both
-  surface materials' pipeline key (`SurfaceKey`, `#[bind_group_data]` on
+  surface materials' pipeline key (`gt_surface::SurfaceKey`, `#[bind_group_data]` on
   `GroundLayers` and `Cutaway`; `specialize` sets the shader defs
   `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED`), each built with the detail of
   the day, and `world/surface_sync.rs` sets it again when the resource changes,
@@ -4868,8 +4868,8 @@ the stalker stands still.
   `wet_ground` darkens the ground by its porosity, glosses it, stands puddles
   in the hollows of level ground (`hollow_at`, 1-2.4 m noise, fuller hollows
   as `puddles` rise) and rings them while it rains (`ripples`). The shader
-  library is `assets/shaders/surface/{noise,filter,layers,wet}.wesl`, imported
-  as `package::shaders::surface::<module>`; the shaders' own functions
+  library is `gt_surface`'s (`gt_surface::plugin::{noise,filter,layers,wet}`, registered
+  by `gt_surface::SurfacePlugin`), imported as `gt_surface::plugin::<module>`; the shaders' own functions
   (`band`, `stripes`, `grating`, `stochastic`, `map_mean`, `patch_hash`) moved
   there. `stochastic` takes its four lattice weights from `lattice_weights`:
   classic's are bilinear, the procedural ones are raised to the fourth power and
@@ -4880,10 +4880,10 @@ the stalker stands still.
   `stochastic_turned` (procedural mud only) also turns each lattice point's copy
   by its own hashed angle and turns the normal's xy back, so no ridge or rut runs
   the world's way on every bald. `SURFACE_UNFILTERED` makes `shows` always 1: the feature fade by
-  pixel footprint off. `tests/surface_check.wesl` is a test-only harness (kept out of
-  `assets/`) that calls the library functions (all but the lattice helpers `lattice_weights`, `lattice_offset` and `stochastic_turned`, which terrain.wesl reaches); `tests/terrain_shader.rs` compiles terrain, cutaway
-  and the harness in every variant (`cargo test --release --test terrain_shader
-  -- --ignored`). The wet model skips any road (`WetCover.road` is gravel or tar,
+  pixel footprint off. The crate compiles its own library in every variant (its `tests/library.wesl`);
+  `tests/terrain_shader.rs` compiles terrain and cutaway in every variant, serving the
+  library from `gt_surface::SHADER_LIBRARY` (`cargo test --release --test terrain_shader
+  -- --ignored`), and pins their composed text in `tests/fixtures/surface_shader_trace.csv`. The wet model skips any road (`WetCover.road` is gravel or tar,
   `max(road.r, road.b)`; gravel still drinks, only tar sets the porosity; tar's own rain, ruts and cracks filling, is `wet_road`), and
   heat patches and bolt glass (`dry`, `glass`) like snow, mud and the marsh. It
   returns early when both `surface_weather.x` (wet) and `.y` (puddles) are 0, the
@@ -4965,7 +4965,7 @@ the stalker stands still.
   shell holds the set's maps only in a procedural detail (bindings 130-133),
   loaded and dropped with the detail, preloaded at start-up when procedural.
   Walk: V4 dry and rain (`-x 845 -z -85`).
-  *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
+  *Surface maps* (the bake; `gt_surface::bake`, run by `bake_surface_maps` in `src/surface/mod.rs`, `tools/encode_surface_maps.py`,
   `assets/textures/surface/`): seven generated sets, `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
   field), `concrete` (4 m, 1.95 mm, A the crack depth), `soil` (3 m, 1.46 mm,

@@ -6,10 +6,10 @@ import bevy_pbr::render::{
 @if(DISTANCE_FOG) import bevy_pbr::render::mesh_view_bindings::{fog, view};
 // The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
 @if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
-import package::shaders::surface::filter::roughen;
-import package::shaders::surface::layers::{map_mean, stochastic, stochastic_turned};
-import package::shaders::surface::noise::patch_hash;
-import package::shaders::surface::wet::{
+import gt_surface::plugin::filter::roughen;
+import gt_surface::plugin::layers::{map_mean, stochastic, stochastic_turned};
+import gt_surface::plugin::noise::patch_hash;
+import gt_surface::plugin::wet::{
     Wetted, hollow_at, puddle_cover, puddle_rim, ripples, wet_surface,
 };
 

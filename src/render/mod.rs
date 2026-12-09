@@ -24,7 +24,11 @@ impl Plugin for RenderTuningPlugin {
     fn build(&self, app: &mut App) {
         // The governor adds `RenderDiagnosticsPlugin`: GPU timestamps per
         // render pass, the GPU time each frame takes (`gt_gpu::GpuFrameTime`).
-        app.add_plugins((ShadowGovernorPlugin, surfaces::SurfaceDetailPlugin));
+        app.add_plugins((
+            ShadowGovernorPlugin,
+            surfaces::SurfaceDetailPlugin,
+            gt_surface::SurfacePlugin,
+        ));
         // Once every view, the shadow cascades included, has marked what it sees.
         app.init_resource::<SeenRigs>().add_systems(
             PostUpdate,

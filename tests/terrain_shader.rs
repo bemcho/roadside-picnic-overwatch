@@ -1,9 +1,8 @@
 //! Compiles `assets/shaders/{terrain,cutaway}.wesl` offline, the way Bevy's shader cache
-//! does (WESL imports, among them the surface library `assets/shaders/surface/`, and
-//! conditional translation, the material's shader defs as feature flags and a virtual
-//! `constants` module), then validates the result with naga. `tests/surface_check.wesl`
-//! (kept out of `assets/`, which holds only what the game loads) calls every function of
-//! the library, so each is checked in each variant.
+//! does (WESL imports, among them the surface library, which is `gt_surface`'s and served from
+//! its sources, and conditional translation, the material's shader defs as feature flags and a
+//! virtual `constants` module), then validates the result with naga. The crate compiles its
+//! library itself.
 //!
 //! A WESL error otherwise shows only when the game runs. Imports are resolved from
 //! the Bevy sources in the cargo registry, so the test is `#[ignore]`d (run it with
@@ -72,22 +71,28 @@ const UNFILTERED: &[&str] = &["SURFACE_PROCEDURAL", "SURFACE_UNFILTERED"];
 mod adapter {
     use wesl::syntax::{ModulePath, PathOrigin};
 
-    /// The library's source for an import path, when the library is not a file under `assets/`.
-    /// Today it is (`assets/shaders/surface/`), so the resolver reads it like any absolute module.
-    pub(super) fn library_source(_path: &ModulePath) -> Option<&'static str> {
-        None
+    /// The library is gt_surface's: its package, served from the crate's sources.
+    pub(super) fn library_source(path: &ModulePath) -> Option<&'static str> {
+        if path.origin != PathOrigin::Package("gt_surface".into()) {
+            return None;
+        }
+        let import = format!("gt_surface::{}", path.components.join("::"));
+        gt_surface::SHADER_LIBRARY
+            .iter()
+            .find(|module| module.import == import)
+            .map(|module| module.source)
     }
 
     /// The module path of the library's module `name`.
     pub(super) fn library_module(name: &str) -> ModulePath {
         ModulePath {
-            origin: PathOrigin::Absolute,
-            components: vec!["shaders".into(), "surface".into(), name.into()],
+            origin: PathOrigin::Package("gt_surface".into()),
+            components: vec!["plugin".into(), name.into()],
         }
     }
 
     /// The library's modules' mangled prefix under wesl's default (escape) mangler.
-    pub(super) const LIBRARY_PREFIX: &str = "package_shaders_surface_";
+    pub(super) const LIBRARY_PREFIX: &str = "_1gt_surface_plugin_";
 }
 
 struct Registry {
@@ -245,9 +250,6 @@ variants! {
     cutaway_shader_compiles_procedural: "shaders/cutaway", "procedural", [PROCEDURAL];
     cutaway_shader_compiles_procedural_prepass: "shaders/cutaway", "procedural prepass", [PREPASS, PROCEDURAL];
     cutaway_shader_compiles_unfiltered: "shaders/cutaway", "unfiltered", [UNFILTERED];
-    surface_library_compiles_classic: "tests/surface_check", "classic", [NONE];
-    surface_library_compiles_procedural: "tests/surface_check", "procedural", [PROCEDURAL];
-    surface_library_compiles_unfiltered: "tests/surface_check", "unfiltered", [UNFILTERED];
 }
 
 /// The library's module prefix is the one wesl's default mangler gives, so it cannot drift.
