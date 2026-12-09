@@ -115,8 +115,12 @@ const ROCK_FULL: f32 = 0.42;
 // patch noise bends each one's coordinates so the repeats do not line up, and how far (m) the
 // relief slide moves a pixel at the map's top (see `fragment`). Classic: today's 128 px
 // swatches. Procedural: the baked `grass` and `soil` sets (src/surface/bake/sets.rs), 3 m
-// tiles at 1.5 mm a texel, whose own pebbles and blades are real size, so their relief
-// slides less than the swatches' exaggerated height. The warp keeps its share of the tile.
+// tiles at 1.5 mm a texel, whose own pebbles and blades are real size, so they have no
+// relief slide at all (a slide read from a 1.5 mm height field changes from pixel to pixel
+// and the implicit derivatives of the sample that follows drop mips along the view: a
+// camera-anchored smear). The warp is a value noise over 4 m cells, whose steepest slope is
+// 0.375 m per metre, so a warp of k m stretches the maps at most 1 / (1 - 0.375 k) and folds
+// them from k = 2.67: the procedural warps stay at 1.3 m (stretch under 2x), whatever the tile.
 struct GroundScale {
     grass_tile: f32,
     earth_tile: f32,
@@ -127,7 +131,7 @@ struct GroundScale {
 
 @if(SURFACE_PROCEDURAL)
 fn ground_scale() -> GroundScale {
-    return GroundScale(3.0, 3.0, 2.5, 2.8, 0.03);
+    return GroundScale(3.0, 3.0, 1.3, 1.3, 0.0);
 }
 @else
 fn ground_scale() -> GroundScale {
