@@ -25,7 +25,8 @@ use crate::save::SaveRestored;
 use crate::states::Expedition;
 use crate::story::{Chapter, Finished, StoryRoot};
 use crate::world::{
-    Collider, Describe, Place, STEP_HEIGHT, TOWNSFOLK_BODY, Terrain, borscht, support_height,
+    Collider, Describe, PILLARS, Place, STEP_HEIGHT, TOWNSFOLK_BODY, Terrain, borscht,
+    posed_pillars,
 };
 use crate::zone::Brushes;
 use crate::zone::chapter_four::{PANIC_BEATS, PanicBeat};
@@ -467,8 +468,9 @@ pub(super) fn move_arthur(
         let feet = pose.translation.y + STEP_HEIGHT;
         let radius = TOWNSFOLK_BODY[0].radius;
         let ground = terrain.mesh_height_at(next);
-        let top =
-            support_height(next, feet, radius, solids.iter()).map_or(ground, |top| top.max(ground));
+        let top = PILLARS
+            .support_height(next, feet, radius, posed_pillars(solids.iter()))
+            .map_or(ground, |top| top.max(ground));
         let heading = next - at;
         pose.translation = next.extend(top).xzy();
         pose.rotation = Quat::from_rotation_y(heading.x.atan2(heading.y));

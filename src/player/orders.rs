@@ -617,7 +617,7 @@ pub(crate) fn cast_to_ground(terrain: &Terrain, ray: Ray3d) -> Option<Vec3> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{CutScan, crater_ramp, cut_scan, push_out, quarry_ramp};
+    use crate::world::{CutScan, PILLARS, crater_ramp, cut_scan, posed_pillars, quarry_ramp};
     use crate::zone::RAMP_GRINDER_RADIUS;
 
     #[test]
@@ -832,7 +832,12 @@ mod tests {
             let steps = (previous.distance(point) / 0.25).ceil().max(1.0);
             for i in 0..=steps as usize {
                 let at = previous.lerp(point, i as f32 / steps);
-                let clear = push_out(at, terrain.mesh_height_at(at), body, solids.iter().copied());
+                let clear = PILLARS.push_out(
+                    at,
+                    terrain.mesh_height_at(at),
+                    body,
+                    posed_pillars(solids.iter().copied()),
+                );
                 if clear.distance(at) > 0.05 {
                     return Some(clear);
                 }

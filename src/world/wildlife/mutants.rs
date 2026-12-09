@@ -4,9 +4,9 @@ use bevy::prelude::*;
 
 use crate::player::{Cause, Died, Player, Who, vehicle::Driving};
 use crate::world::{
-    Body, Collider,
+    Body, Collider, PILLARS,
     cordon::{PERIMETER_GATE, PERIMETER_X, in_zone, inside_yard, near_wall_or_checkpoint},
-    push_out,
+    posed_pillars,
     terrain::{QUARRY_CENTER, lattice_hash},
 };
 
@@ -416,11 +416,11 @@ fn step(
         &[0.0, 0.58, -0.58, 1.14, -1.14]
     };
     if !obstacles.is_empty() {
-        let clear = push_out(
+        let clear = PILLARS.push_out(
             from,
             terrain.mesh_height_at(from),
             body,
-            obstacles.iter().copied(),
+            posed_pillars(obstacles.iter().copied()),
         );
         if clear != from
             && clear.distance_squared(from) < 1.5_f32.powi(2)
@@ -444,11 +444,11 @@ fn step(
         if obstacles.is_empty() {
             return point;
         }
-        let at = push_out(
+        let at = PILLARS.push_out(
             point,
             terrain.mesh_height_at(point),
             body,
-            obstacles.iter().copied(),
+            posed_pillars(obstacles.iter().copied()),
         );
         if at.distance_squared(home) <= (LEASH + 2.0).powi(2)
             && !deeper(fences, at - from)
@@ -484,11 +484,11 @@ fn lands_hit(
             radius: 0.14,
             height: 1.0,
         };
-        push_out(
+        PILLARS.push_out(
             point,
             terrain.mesh_height_at(point),
             body,
-            obstacles.iter().copied(),
+            posed_pillars(obstacles.iter().copied()),
         ) == point
     })
 }

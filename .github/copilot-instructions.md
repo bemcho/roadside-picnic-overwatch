@@ -141,9 +141,9 @@ Mutant decision state lives in `src/world/wildlife/mutants.rs`, movement in
   fixed seeds and candidates rather than runtime randomness.
 - Distant terrain/forest visuals and the nearby 3x3 collision/undergrowth stream
   are separate budgets. Do not create an entity per distant plant or tree.
-- Static collision is the custom `Collider(&[Pillar])` model in
-  `src/world/collision.rs`. Pillars are upright and `push_out` handles step-over
-  and crawl-under behavior. Large pitch/roll is not represented by this model.
+- Static collision is the custom `Collider(&[Pillar])` model of the
+  `gt_collision` crate, re-exported by `src/world/collision.rs`. Pillars are
+  upright and `PILLARS.push_out` handles step-over and crawl-under behavior. Large pitch/roll is not represented by this model.
 - Do not hand-edit `src/world/pillars/*.rs`. Regenerate a model's pillars from
   the installed runtime GLB with `tools/trim_tree_base.py`; use
   `--split-columns` for roofs and open bays. Spawn the visual and collider with

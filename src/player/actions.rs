@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 
 use super::{PRONE, STANDING};
-use crate::world::{Body, Pillar, STEP_HEIGHT};
+use crate::world::{Body, PILLARS, Pillar};
 use crate::zone::collect::Collectible;
 
 pub(crate) const CROUCH_SPEED: f32 = 1.0;
@@ -250,53 +250,9 @@ impl JumpPose {
     }
 }
 
-fn overlaps(feet: Vec3, body: Body, pillar: Pillar) -> bool {
-    feet.xz().distance_squared(pillar.xz()) < (body.radius + pillar.radius).powi(2)
-}
-
-/// All stock postures have the same radius. Pose the local solids only once
-/// per grounded update and retain the lowest overlapping obstruction that
-/// can limit any of those postures.
-pub(super) fn headroom_obstruction(
-    feet: Vec3,
-    solids: impl Iterator<Item = Pillar>,
-) -> Option<Pillar> {
-    solids
-        .filter(|pillar| {
-            pillar.top > feet.y + STEP_HEIGHT
-                && pillar.bottom < feet.y + STANDING.height
-                && overlaps(feet, STANDING, *pillar)
-        })
-        .min_by(|a, b| a.bottom.total_cmp(&b.bottom))
-}
-
 /// Same cylinder and step-height convention as the traversal solver.
-pub(crate) fn can_stand(feet: Vec3, solids: impl Iterator<Item = Pillar>) -> bool {
-    body_fits(feet, STANDING, solids)
-}
-
-pub(super) fn body_fits(feet: Vec3, body: Body, mut solids: impl Iterator<Item = Pillar>) -> bool {
-    !solids.any(|pillar| {
-        pillar.top > feet.y + STEP_HEIGHT
-            && pillar.bottom < feet.y + body.height
-            && overlaps(feet, body, pillar)
-    })
-}
-
-/// The lowest clear overhead surface at the proposed footprint. Restrict to
-/// pillars above the previous head: a wall being stepped onto or climbed is
-/// not a ceiling. Used before rising into any overhead surface.
-pub(super) fn ceiling_feet(
-    feet: Vec3,
-    body: Body,
-    solids: impl Iterator<Item = Pillar>,
-) -> Option<f32> {
-    solids
-        .filter(|pillar| {
-            pillar.bottom >= feet.y + body.height - 1e-4 && overlaps(feet, body, *pillar)
-        })
-        .map(|pillar| pillar.bottom - body.height)
-        .reduce(f32::min)
+pub(crate) fn can_stand(feet: Vec3, solids: impl IntoIterator<Item = Pillar>) -> bool {
+    PILLARS.fits(feet, STANDING, solids)
 }
 
 #[cfg(test)]

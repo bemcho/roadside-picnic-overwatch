@@ -2,7 +2,7 @@
 use bevy::prelude::*;
 
 use crate::player::{STALKER, STANDING};
-use crate::world::{Collider, TERRAIN_HALF_SIZE, Terrain, Weight, support_height};
+use crate::world::{Collider, PILLARS, TERRAIN_HALF_SIZE, Terrain, Weight, posed_pillars};
 
 /// Choose support under the resting pelvis; the whole standing cylinder must
 /// fit in place through the rise. A roof above the pelvis is never a floor.
@@ -17,14 +17,15 @@ pub(in crate::player) fn clear_standing<'a>(
     }
     let solids: Vec<_> = solids.into_iter().collect();
     let ground = terrain.mesh_height_at(at);
-    let floor = support_height(
-        at,
-        rest.y - crate::world::STEP_HEIGHT,
-        STANDING.radius,
-        solids.iter().copied(),
-    )
-    .unwrap_or(ground)
-    .max(ground);
+    let floor = PILLARS
+        .support_height(
+            at,
+            rest.y - crate::world::STEP_HEIGHT,
+            STANDING.radius,
+            posed_pillars(solids.iter().copied()),
+        )
+        .unwrap_or(ground)
+        .max(ground);
     if !(-0.15..=1.1).contains(&(rest.y - floor)) {
         return None;
     }
@@ -116,19 +117,20 @@ pub(crate) fn safe_save_point<'a>(
     let supported = |rest: Vec3| {
         let stand = clear_standing(terrain, rest, all())?;
         let ground = terrain.mesh_height_at(stand.xz());
-        let stable = support_height(
-            stand.xz(),
-            rest.y - crate::world::STEP_HEIGHT,
-            STANDING.radius,
-            solids
-                .iter()
-                .filter_map(|(solid, pose, fence, seat, helicopter, weight)| {
-                    (!fence && !seat && !helicopter && STALKER.blocked_by(*weight))
-                        .then_some((*solid, *pose))
-                }),
-        )
-        .unwrap_or(ground)
-        .max(ground);
+        let stable = PILLARS
+            .support_height(
+                stand.xz(),
+                rest.y - crate::world::STEP_HEIGHT,
+                STANDING.radius,
+                posed_pillars(solids.iter().filter_map(
+                    |(solid, pose, fence, seat, helicopter, weight)| {
+                        (!fence && !seat && !helicopter && STALKER.blocked_by(*weight))
+                            .then_some((*solid, *pose))
+                    },
+                )),
+            )
+            .unwrap_or(ground)
+            .max(ground);
         (stable + 0.02 >= stand.y).then_some(stand)
     };
     if let Some(at) = supported(root + Vec3::Y * 0.85) {

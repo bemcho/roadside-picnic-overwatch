@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 
 use super::Terrain;
-use super::collision::{Collider, support};
+use super::collision::{Collider, PILLARS};
 
 /// A kind of ground with its own footstep.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,8 +67,11 @@ pub(crate) fn contact_under<'a>(
     solids: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform, Option<&'a Underfoot>)>,
 ) -> (Footing, bool) {
     let ground = terrain.mesh_height_at(feet.xz());
+    let tagged = solids
+        .into_iter()
+        .flat_map(|(collider, pose, tag)| collider.posed(pose).map(move |pillar| (pillar, tag)));
     if feet.y > ground + RAISED
-        && let Some((top, tag)) = support(feet.xz(), feet.y, FOOT_RADIUS, solids)
+        && let Some((top, tag)) = PILLARS.support(feet.xz(), feet.y, FOOT_RADIUS, tagged)
         && top > ground + RAISED
         && feet.y - top <= super::collision::STEP_HEIGHT
     {

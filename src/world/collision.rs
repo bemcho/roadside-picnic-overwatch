@@ -1,6 +1,8 @@
 //! Static collision: every solid model carries a [`Collider`] made of upright
 //! [`Pillar`]s, and moving bodies are pushed out of the pillars they overlap.
 //! Pillars low enough to step over, or high enough to pass under, never block.
+//! The pillar model and its queries are `gt_collision`'s, under the names
+//! below; this file holds Roadside's step height and what gives way.
 //!
 //! A collider with a [`Weight`] gives way to a heavier [`Crusher`] (the stalker,
 //! a car), which runs through it and knocks it down. The stalker climbs solids
@@ -10,63 +12,13 @@
 //! the crawling stalker does through the breach under the Perimeter wall.
 
 use bevy::prelude::*;
+pub use gt_collision::{Pillar, PillarRules, Pillars as Collider, Upright as Body, posed_pillars};
 
 /// Highest obstacle a body walks straight over, in meters.
 pub const STEP_HEIGHT: f32 = 0.4;
 
-/// An upright cylinder in its collider's local space (scaled with it).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pillar {
-    pub x: f32,
-    pub z: f32,
-    pub radius: f32,
-    pub bottom: f32,
-    pub top: f32,
-}
-
-impl Pillar {
-    /// A single pillar centered on its entity, `height` tall.
-    // Only the tests' stand-in solids use it since the placeholder artifacts went.
-    #[cfg_attr(not(test), expect(dead_code))]
-    pub const fn centered(radius: f32, height: f32) -> Self {
-        Self {
-            x: 0.0,
-            z: 0.0,
-            radius,
-            bottom: -height / 2.0,
-            top: height / 2.0,
-        }
-    }
-
-    /// Where its axis stands on the ground plane.
-    pub fn xz(&self) -> Vec2 {
-        Vec2::new(self.x, self.z)
-    }
-}
-
-/// The solid shape of a model, posed by the entity's `GlobalTransform`.
-#[derive(Component, Clone, Copy, Debug)]
-pub struct Collider(pub &'static [Pillar]);
-
-impl Collider {
-    /// The pillars in world space as `transform` poses them: each axis moved,
-    /// its radius scaled by x and its bottom and top by y. The collision
-    /// queries below and the collider dump all read the pillars this way.
-    pub fn posed(&self, transform: &GlobalTransform) -> impl Iterator<Item = Pillar> + '_ {
-        let (scale, _, _) = transform.to_scale_rotation_translation();
-        let transform = *transform;
-        self.0.iter().map(move |pillar| {
-            let center = transform.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
-            Pillar {
-                x: center.x,
-                z: center.z,
-                radius: pillar.radius * scale.x,
-                bottom: center.y + pillar.bottom * scale.y,
-                top: center.y + pillar.top * scale.y,
-            }
-        })
-    }
-}
+/// How Roadside's bodies meet pillars: the step they walk over.
+pub(crate) const PILLARS: PillarRules = PillarRules { step: STEP_HEIGHT };
 
 /// What a solid object weighs, in kilograms. A heavier [`Crusher`] runs
 /// through it and knocks it down; a collider without one is anchored and never
@@ -108,202 +60,11 @@ impl Crusher {
     }
 }
 
-/// A moving body: an upright cylinder standing at its feet.
-#[derive(Clone, Copy, Debug)]
-pub struct Body {
-    pub radius: f32,
-    pub height: f32,
-}
-
-/// Pushes `body`, with feet at `feet` and standing at `point` on the ground
-/// plane, out of every pillar it bumps into.
-pub fn push_out<'a>(
-    point: Vec2,
-    feet: f32,
-    body: Body,
-    colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform)>,
-) -> Vec2 {
-    colliders
-        .into_iter()
-        .fold(point, |point, (collider, transform)| {
-            collider.posed(transform).fold(point, |point, pillar| {
-                if pillar.top <= feet + STEP_HEIGHT || pillar.bottom >= feet + body.height {
-                    return point;
-                }
-                separate(point, pillar.xz(), pillar.radius + body.radius)
-            })
-        })
-}
-
-/// Keeps `body`, with feet at `feet` and standing at `point`, out of every
-/// pillar however high it stands, unless it fits under the pillar's bottom.
-pub fn fence_out<'a>(
-    point: Vec2,
-    feet: f32,
-    body: Body,
-    colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform)>,
-) -> Vec2 {
-    colliders
-        .into_iter()
-        .fold(point, |point, (collider, transform)| {
-            collider.posed(transform).fold(point, |point, pillar| {
-                if pillar.bottom >= feet + body.height {
-                    return point;
-                }
-                separate(point, pillar.xz(), pillar.radius + body.radius)
-            })
-        })
-}
-
-/// The highest pillar top a body of `radius` at `point`, feet at `feet`,
-/// stands on: one under its footprint that it has climbed to within a step of.
-pub fn support_height<'a>(
-    point: Vec2,
-    feet: f32,
-    radius: f32,
-    colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform)>,
-) -> Option<f32> {
-    let tagged = colliders
-        .into_iter()
-        .map(|(collider, pose)| (collider, pose, ()));
-    support(point, feet, radius, tagged).map(|(top, ())| top)
-}
-
-/// [`support_height`] with what the supporting collider was tagged with.
-pub fn support<'a, T: Copy>(
-    point: Vec2,
-    feet: f32,
-    radius: f32,
-    colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform, T)>,
-) -> Option<(f32, T)> {
-    colliders
-        .into_iter()
-        .flat_map(|(collider, transform, tag)| {
-            collider.posed(transform).filter_map(move |pillar| {
-                let reach = pillar.radius + radius;
-                let under = point.distance_squared(pillar.xz()) < reach * reach;
-                (under && pillar.top <= feet + STEP_HEIGHT).then_some((pillar.top, tag))
-            })
-        })
-        .reduce(|a, b| if b.0 > a.0 { b } else { a })
-}
-
-/// The top of the highest pillar that blocks `body` at `point` (feet at
-/// `feet`) and lies ahead of it, toward `toward`: what it climbs while
-/// pressing on.
-pub fn climb_top<'a>(
-    point: Vec2,
-    feet: f32,
-    body: Body,
-    toward: Vec2,
-    colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform)>,
-) -> Option<f32> {
-    colliders
-        .into_iter()
-        .flat_map(|(collider, transform)| {
-            collider.posed(transform).filter_map(move |pillar| {
-                let offset = pillar.xz() - point;
-                let reach = pillar.radius + body.radius;
-                let blocks = pillar.top > feet + STEP_HEIGHT && pillar.bottom < feet + body.height;
-                let ahead = offset.dot(toward) > 0.7 * offset.length();
-                (blocks && ahead && offset.length_squared() < reach * reach).then_some(pillar.top)
-            })
-        })
-        .reduce(f32::max)
-}
-
-/// Moves `point` to at least `reach` from `center`.
-fn separate(point: Vec2, center: Vec2, reach: f32) -> Vec2 {
-    let offset = point - center;
-    let distance = offset.length();
-    if distance >= reach {
-        point
-    } else if distance > f32::EPSILON {
-        center + offset / distance * reach
-    } else {
-        center + Vec2::X * reach
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::f32::consts::FRAC_PI_2;
 
     use super::*;
-
-    const BODY: Body = Body {
-        radius: 0.3,
-        height: 1.8,
-    };
-    const TRUNK: &[Pillar] = &[Pillar {
-        x: 0.0,
-        z: 0.0,
-        radius: 0.05,
-        bottom: 0.0,
-        top: 1.0,
-    }];
-    const LOG: &[Pillar] = &[Pillar {
-        top: 0.02,
-        ..TRUNK[0]
-    }];
-    const BRANCH: &[Pillar] = &[Pillar {
-        bottom: 0.1,
-        ..TRUNK[0]
-    }];
-
-    /// A pillar scaled ten times, at (10, 0, 0).
-    fn posed(pillars: &'static [Pillar]) -> (Collider, GlobalTransform) {
-        let transform = Transform::from_xyz(10.0, 0.0, 0.0).with_scale(Vec3::splat(10.0));
-        (Collider(pillars), GlobalTransform::from(transform))
-    }
-
-    #[test]
-    fn walls_fence_bodies_out_at_any_height_and_tops_carry_climbers() {
-        let (collider, transform) = posed(TRUNK);
-        // Ten meters up, far above the 10 m pillar's top, it still fences out.
-        let fenced = fence_out(Vec2::new(10.2, 0.0), 10.0, BODY, [(&collider, &transform)]);
-        assert!((fenced.distance(Vec2::new(10.0, 0.0)) - 0.8).abs() < 1e-5);
-        // A body that fits under a raised pillar passes below it.
-        let (raised, pose) = posed(BRANCH);
-        let crawler = Body {
-            radius: 0.3,
-            height: 0.5,
-        };
-        let under = Vec2::new(10.2, 0.0);
-        assert_eq!(fence_out(under, 0.0, crawler, [(&raised, &pose)]), under);
-        assert_ne!(fence_out(under, 0.0, BODY, [(&raised, &pose)]), under);
-        // Its top carries a climber who reached it, under any part of the
-        // body's footprint, but not one still below.
-        let solid = || [(&collider, &transform)];
-        assert_eq!(
-            support_height(Vec2::new(10.7, 0.0), 9.9, 0.3, solid()),
-            Some(10.0)
-        );
-        assert_eq!(
-            support_height(Vec2::new(10.1, 0.0), 5.0, 0.3, solid()),
-            None
-        );
-        assert_eq!(
-            support_height(Vec2::new(12.0, 0.0), 10.0, 0.3, solid()),
-            None
-        );
-    }
-
-    #[test]
-    fn a_body_climbs_only_what_blocks_it_ahead() {
-        let (collider, transform) = posed(TRUNK);
-        let solid = || [(&collider, &transform)];
-        let body = Body {
-            radius: 0.3,
-            height: 1.8,
-        };
-        let at = Vec2::new(9.3, 0.0);
-        assert_eq!(climb_top(at, 0.0, body, Vec2::X, solid()), Some(10.0));
-        assert_eq!(climb_top(at, 0.0, body, Vec2::NEG_X, solid()), None);
-        assert_eq!(climb_top(at, 0.0, body, Vec2::Y, solid()), None);
-        // Once within a step of its top, the body walks on instead.
-        assert_eq!(climb_top(at, 9.7, body, Vec2::X, solid()), None);
-    }
 
     #[test]
     fn heavier_crushers_run_through_lighter_colliders_they_touch() {
@@ -319,45 +80,6 @@ mod tests {
         assert!(car.reaches(&pose, Vec2::new(2.9, 0.0), 0.4));
         assert!(!car.reaches(&pose, Vec2::new(0.0, 2.9), 0.4));
         assert!(car.reaches(&Transform::IDENTITY, Vec2::new(0.0, 2.9), 0.4));
-    }
-
-    #[test]
-    fn scaled_pillars_push_bodies_out_but_leave_clear_ground_alone() {
-        let (collider, transform) = posed(TRUNK);
-        let pushed = push_out(Vec2::new(10.2, 0.0), 0.0, BODY, [(&collider, &transform)]);
-        assert!((pushed.distance(Vec2::new(10.0, 0.0)) - 0.8).abs() < 1e-5);
-        let clear = Vec2::new(5.0, 5.0);
-        assert_eq!(push_out(clear, 0.0, BODY, [(&collider, &transform)]), clear);
-    }
-
-    #[test]
-    fn bodies_step_over_low_logs_and_pass_under_high_branches() {
-        let inside = Vec2::new(10.1, 0.0);
-        let (collider, transform) = posed(LOG);
-        assert_eq!(
-            push_out(inside, 0.0, BODY, [(&collider, &transform)]),
-            inside
-        );
-        // Jumping clears a trunk's top.
-        let (collider, transform) = posed(TRUNK);
-        assert_eq!(
-            push_out(inside, 9.8, BODY, [(&collider, &transform)]),
-            inside
-        );
-        // A branch 1 m up stops a standing body; a crawling one slips under.
-        let (collider, transform) = posed(BRANCH);
-        assert_ne!(
-            push_out(inside, 0.0, BODY, [(&collider, &transform)]),
-            inside
-        );
-        let crawling = Body {
-            height: 0.5,
-            ..BODY
-        };
-        assert_eq!(
-            push_out(inside, 0.0, crawling, [(&collider, &transform)]),
-            inside
-        );
     }
 
     /// Every generated collider but the rocks' (`rocks::tests`, fitted to
