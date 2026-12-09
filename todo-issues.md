@@ -63,6 +63,12 @@ suggested fix.
 - **Where / when:** `src/zone/wreck.rs` and other test modules; found 2026-12-04 by the zone-saturation worker.
 - **Fix:** fix the existing errors, then add `--tests` to the gate in dark-factory `integrations/roadside/pwq`.
 
+## The queue never compiles or tests the `experimental-ragdoll` lab
+
+- **What:** `pwq check`, `test` and `gate` run cargo without `--features`, so `src/player/ragdoll_experiment/` and its tests are neither type-checked nor run. A change that breaks the lab passes the gate.
+- **Where / when:** dark-factory `queue/drivers/roadside.py` (the check and gate commands); found 2026-12-09 during the `gt_ragdoll` swap, which edits `scene.rs` and was checked by hand with `cargo clippy --features experimental-ragdoll`.
+- **Fix:** have `check` also type-check with `--features experimental-ragdoll`, and `gate` run the lab's tests with it.
+
 ## The footprint bake silently keeps a stale committed table when the row set is re-ordered
 
 - **What:** Re-baking the wave without first truncating `src/zone/footprint/rows.rs` to rows 0-152 keeps the stale committed rows, misaligned against the new scatter rows; it showed once as a footprint clash at rows 567 and 601.
