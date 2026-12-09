@@ -1,8 +1,9 @@
 //! Compiles `assets/shaders/{terrain,cutaway}.wesl` offline, the way Bevy's shader cache
 //! does (WESL imports, among them the surface library `assets/shaders/surface/`, and
 //! conditional translation, the material's shader defs as feature flags and a virtual
-//! `constants` module), then validates the result with naga. `surface/check.wesl` calls
-//! every function of the library, so each is checked in each variant.
+//! `constants` module), then validates the result with naga. `tests/surface_check.wesl`
+//! (kept out of `assets/`, which holds only what the game loads) calls every function of
+//! the library, so each is checked in each variant.
 //!
 //! A WESL error otherwise shows only when the game runs. Imports are resolved from
 //! the Bevy sources in the cargo registry, so the test is `#[ignore]`d (run it with
@@ -108,10 +109,15 @@ impl Resolver for Registry {
             return Ok(Cow::Borrowed(&self.constants));
         }
         if path.origin == PathOrigin::Absolute {
+            // `tests/...` is a test-only shader; the rest lies under `assets/`.
             let name = path.components.join("/");
-            let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("assets")
-                .join(format!("{name}.wesl"));
+            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            let base = if name.starts_with("tests/") {
+                root
+            } else {
+                root.join("assets")
+            };
+            let file = base.join(format!("{}.wesl", name.trim_start_matches("tests/")));
             return fs::read_to_string(file)
                 .map(Cow::Owned)
                 .map_err(|e| ResolveError::ModuleNotFound(path.clone(), e.to_string()));
@@ -126,7 +132,8 @@ impl Resolver for Registry {
     }
 }
 
-/// Compiles the shader at `assets/shaders/<shader>.wesl` with `flags` set.
+/// Compiles the shader at `assets/<shader>.wesl` (`tests/<name>.wesl` for `tests/<name>`)
+/// with `flags` set.
 fn check(shader: &str, variant: &str, flags: &[&str]) {
     let variant = &format!("{shader} {variant}");
     let mut options = CompileOptions {
@@ -151,11 +158,7 @@ fn check(shader: &str, variant: &str, flags: &[&str]) {
     };
     let root = ModulePath {
         origin: PathOrigin::Absolute,
-        components: ["shaders"]
-            .into_iter()
-            .chain(shader.split('/'))
-            .map(Into::into)
-            .collect(),
+        components: shader.split('/').map(Into::into).collect(),
     };
     let compiled = wesl::compile(&root, &options, &registry)
         .unwrap_or_else(|e| panic!("{variant}: WESL: {}", e.diagnostic().render_plain()));
@@ -187,18 +190,18 @@ macro_rules! variants {
 }
 
 variants! {
-    terrain_shader_compiles_forward: "terrain", "forward", [NONE];
-    terrain_shader_compiles_forward_with_distance_fog: "terrain", "forward+fog", [FOG];
-    terrain_shader_compiles_deferred_prepass: "terrain", "prepass", [PREPASS];
-    terrain_shader_compiles_procedural: "terrain", "procedural", [FOG, PROCEDURAL];
-    terrain_shader_compiles_procedural_prepass: "terrain", "procedural prepass", [PREPASS, PROCEDURAL];
-    terrain_shader_compiles_unfiltered: "terrain", "unfiltered", [FOG, UNFILTERED];
-    cutaway_shader_compiles_forward: "cutaway", "forward", [NONE];
-    cutaway_shader_compiles_deferred_prepass: "cutaway", "prepass", [PREPASS];
-    cutaway_shader_compiles_procedural: "cutaway", "procedural", [PROCEDURAL];
-    cutaway_shader_compiles_procedural_prepass: "cutaway", "procedural prepass", [PREPASS, PROCEDURAL];
-    cutaway_shader_compiles_unfiltered: "cutaway", "unfiltered", [UNFILTERED];
-    surface_library_compiles_classic: "surface/check", "classic", [NONE];
-    surface_library_compiles_procedural: "surface/check", "procedural", [PROCEDURAL];
-    surface_library_compiles_unfiltered: "surface/check", "unfiltered", [UNFILTERED];
+    terrain_shader_compiles_forward: "shaders/terrain", "forward", [NONE];
+    terrain_shader_compiles_forward_with_distance_fog: "shaders/terrain", "forward+fog", [FOG];
+    terrain_shader_compiles_deferred_prepass: "shaders/terrain", "prepass", [PREPASS];
+    terrain_shader_compiles_procedural: "shaders/terrain", "procedural", [FOG, PROCEDURAL];
+    terrain_shader_compiles_procedural_prepass: "shaders/terrain", "procedural prepass", [PREPASS, PROCEDURAL];
+    terrain_shader_compiles_unfiltered: "shaders/terrain", "unfiltered", [FOG, UNFILTERED];
+    cutaway_shader_compiles_forward: "shaders/cutaway", "forward", [NONE];
+    cutaway_shader_compiles_deferred_prepass: "shaders/cutaway", "prepass", [PREPASS];
+    cutaway_shader_compiles_procedural: "shaders/cutaway", "procedural", [PROCEDURAL];
+    cutaway_shader_compiles_procedural_prepass: "shaders/cutaway", "procedural prepass", [PREPASS, PROCEDURAL];
+    cutaway_shader_compiles_unfiltered: "shaders/cutaway", "unfiltered", [UNFILTERED];
+    surface_library_compiles_classic: "tests/surface_check", "classic", [NONE];
+    surface_library_compiles_procedural: "tests/surface_check", "procedural", [PROCEDURAL];
+    surface_library_compiles_unfiltered: "tests/surface_check", "unfiltered", [UNFILTERED];
 }

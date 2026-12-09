@@ -1,4 +1,5 @@
-// Test only (tests/terrain_shader.rs), never loaded by the game: calls every
+// Test only (tests/terrain_shader.rs), never loaded by the game, so it lives here and not
+// in assets/: calls every
 // function of the surface library, so each is type-checked even before a
 // material uses it.
 import package::shaders::surface::filter::{

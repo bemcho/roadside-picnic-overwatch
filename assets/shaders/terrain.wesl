@@ -4,7 +4,8 @@ import bevy_pbr::render::{
 };
 @if(DISTANCE_FOG) import bevy_pbr::render::pbr_functions::apply_fog;
 @if(DISTANCE_FOG) import bevy_pbr::render::mesh_view_bindings::{fog, view};
-import bevy_pbr::render::mesh_view_bindings::globals;
+// The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
+@if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
 import package::shaders::surface::layers::{map_mean, stochastic};
 import package::shaders::surface::noise::patch_hash;
 import package::shaders::surface::wet::{
@@ -506,12 +507,24 @@ const HALL_HALF_X: f32 = 17.5;
 const HALL_FROM_Z: f32 = -19.0;
 const HALL_TO_Z: f32 = 14.5;
 
-// What dresses the ground already, so rain leaves it alone: road (0 to 1), rock on steep
-// ground, and `taken`, snow, mud or the marsh's own dampness.
+// What dresses the ground already, so rain leaves it alone: `road` (0 to 1) any road, gravel
+// or paved, and `paved` its tar alone (gravel still drinks), rock on `steep` ground, and `taken`,
+// snow, mud, the marsh's own dampness, a heat patch or bolt glass.
 struct WetCover {
     road: f32,
+    paved: f32,
     steep: f32,
     taken: f32,
+}
+
+// The clock the ripples run on. The deferred prepass has no globals binding to read it from.
+@if(PREPASS_PIPELINE)
+fn wet_time() -> f32 {
+    return 0.0;
+}
+@else
+fn wet_time() -> f32 {
+    return globals.time;
 }
 
 // How far a world point lies outside the hangar's shell: 0 under it, 1 a metre beyond.
@@ -527,11 +540,12 @@ fn wet_ground(
     p: vec3<f32>, normal: vec3<f32>, pixel_size: f32, cover: WetCover, ground: Wetted,
 ) -> Wetted {
     let open = (1.0 - cover.taken) * outside_hall(p.xz);
-    if surface_weather.x <= 0.0 || open <= 0.0 {
+    // Puddles outlast the wet ground (they drain over four hours, it dries in three).
+    if max(surface_weather.x, surface_weather.y) <= 0.0 || open <= 0.0 {
         return ground;
     }
     // Soil and grass drink most; asphalt and rock less.
-    let porosity = mix(mix(0.85, 0.4, cover.road), 0.5, cover.steep);
+    let porosity = mix(mix(0.85, 0.4, cover.paved), 0.5, cover.steep);
     // Puddles stand on level ground in its hollows, not on roads (their ruts come later) or banks.
     let level_ground = smoothstep(0.975, 0.995, normal.y) * (1.0 - cover.steep) * (1.0 - cover.road);
     var puddle = 0.0;
@@ -544,8 +558,8 @@ fn wet_ground(
     let wet = max(surface_weather.x * open, rim);
     var wetted = wet_surface(ground.albedo, ground.roughness, ground.normal, porosity, wet, puddle);
     if puddle > 0.0 && surface_weather.z > 0.0 {
-        let slope = ripples(p.xz, globals.time, pixel_size) * (surface_weather.z * puddle);
-        wetted.normal = normalize(wetted.normal + vec3<f32>(slope.x, 0.0, slope.y));
+        let slope = ripples(p.xz, wet_time(), pixel_size) * (surface_weather.z * puddle);
+        wetted.normal = normalize(wetted.normal - vec3<f32>(slope.x, 0.0, slope.y));
     }
     return wetted;
 }
@@ -780,7 +794,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The weather's water, over everything else the ground is dressed in.
     let wetted = wet_ground(
         p, normal, pixel_size,
-        WetCover(road.a, steep, max(snow, max(churn, wetness))),
+        WetCover(max(road.r, road.b), road.b, steep, max(max(snow, max(churn, wetness)), max(dry, glass))),
         Wetted(pbr_input.material.base_color.rgb, pbr_input.material.perceptual_roughness, pbr_input.N),
     );
     pbr_input.material.base_color = vec4<f32>(wetted.albedo, 1.0);
