@@ -176,7 +176,7 @@ stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
 (`assets/gpu_scans/` keeps the plugin's values). `gt_terrain` owns open ground
 (`Rings`, `OpenGround`, `GroundPatch`: the drawn surface, vertex patches and tile geometry from a
 live height function; Roadside keeps the height function, water, colours, streaming and
-`terrain.wesl`; the swap is pending, see `world/terrain/trace.rs`).
+`terrain.wesl`; `world/terrain/trace.rs` is the golden trace that proves the swap bit for bit).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all fifteen `rev`s together, run

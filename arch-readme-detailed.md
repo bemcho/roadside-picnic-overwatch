@@ -845,14 +845,14 @@ dioramas or the yard, which come after it in the stack.
 
 | Query | Where | Answers | Use it for |
 |---|---|---|---|
-| `height_at(x, z)` | `terrain.rs:112, 211` | The analytic surface | Building other fields, scatter, tests |
-| `mesh_height_at(at)` | `:117` | The rendered triangles: 2 m inside 1,792 m, 8 m or 16 m beyond, with the same anti-diagonal split as the index buffer (`[a, c, b, b, c, d]`, `:383`) and the same edge stitching (`Rings::vertex_height`, in `gt_terrain`) | Feet, wheels, clicks, the camera, pads, the cut images |
-| `water_depth_at(x, z)` | `:212` | `Wetlands::depth(land_height)`, clamped at 0; 0 without the land's height where `Wetlands::deepest` is not positive (all but the pools, the lake and the coast) | Walking, driving, routes, scatter |
+| `height_at(x, z)` | `terrain.rs` | The analytic surface | Building other fields, scatter, tests |
+| `mesh_height_at(at)` | `terrain.rs` | The rendered triangles: 2 m inside 1,792 m, 8 m or 16 m beyond, with the same anti-diagonal split as the index buffer (`[a, c, b, b, c, d]`, built in `gt_terrain`'s `OpenGround::tile`) and the same edge stitching (`Rings::vertex_height`, in `gt_terrain`) | Feet, wheels, clicks, the camera, pads, the cut images |
+| `water_depth_at(x, z)` | `terrain.rs` | `Wetlands::depth(land_height)`, clamped at 0; 0 without the land's height where `Wetlands::deepest` is not positive (all but the pools, the lake and the coast) | Walking, driving, routes, scatter |
 | `can_wade(from, to, depth)` | | Whether a move stays in shallow enough water | `move_player`, vehicles |
-| `normal_at(x, z)` | `:256` | Central difference, e = 0.25 m | Slope tests, grounding |
-| `mesh_patch(box)` → `MeshPatch` | `:227, 528-620` | The 2 m vertices of a box, read from `OpenGround`'s fine-tile cache (`MeshPatch` wraps `GroundPatch`); `grade_at` (`:537`) is the slope of the triangle under a point, `height_at` (`:552`) the rendered height there (what `mesh_height_at` gives, where `covers`, `:545`), `steep_rims` (`:574`) the steep triangles bordering gentle ones | The route planner's per-mover grade limits and its solids' ground; the locator ring |
-| `small_mesh_patch(box, limit)` | `:209` | `mesh_patch`, unless the box holds more than `limit` vertices or leaves the detail tiles | The locator ring (4096 vertices) |
-| `woodland_at`, `surface_weights_at` | `:266, 292` | Masks from roads, base, quarry, ash and slope | Vegetation, terrain vertex colours |
+| `normal_at(x, z)` | `terrain.rs` | Central difference, e = 0.25 m | Slope tests, grounding |
+| `mesh_patch(box)` → `MeshPatch` | `terrain.rs` | The 2 m vertices of a box, read from `OpenGround`'s fine-tile cache (`MeshPatch` wraps `GroundPatch`); `grade_at` is the slope of the triangle under a point, `height_at` the rendered height there (what `mesh_height_at` gives, where `covers`), `steep_rims` the steep triangles bordering gentle ones | The route planner's per-mover grade limits and its solids' ground; the locator ring |
+| `small_mesh_patch(box, limit)` | `terrain.rs` | `mesh_patch`, unless the box holds more than `limit` vertices or leaves the detail tiles | The locator ring (4096 vertices) |
+| `woodland_at`, `surface_weights_at` | `terrain.rs` | Masks from roads, base, quarry, ash and slope | Vegetation, terrain vertex colours |
 | `road_mask` | | The road's blend at a point | Exposure, grading, clearances |
 
 **Why `mesh_height_at` exists.** The movers stand on the rendered mesh, and
