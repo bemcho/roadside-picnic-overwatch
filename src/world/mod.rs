@@ -224,6 +224,7 @@ impl Plugin for WorldPlugin {
                 wildlife::preload_dog,
                 cordon::preload_cordon,
                 sites::preload_sites,
+                base::preload_concrete,
                 town::preload_town,
                 railway::preload_railway,
                 plants::preload_plants,

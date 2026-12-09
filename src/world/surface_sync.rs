@@ -32,34 +32,40 @@ fn water_stale(current: Vec4, target: Vec4) -> bool {
         .any(|(current, target)| lane_stale(current, target))
 }
 
-/// Draws both materials at the `SurfaceDetail` in force. Run it when that
-/// changes; each material takes the detail of the day when it is built.
+/// Draws both materials at the `SurfaceDetail` in force, the shell with the
+/// floor maps that detail reads. Run it when that changes; each material takes
+/// the detail of the day when it is built. The terrain's ground maps follow it
+/// (`GroundLayers::set_detail`: it loads
+/// the maps of the new detail and lets the old ones go).
 pub(super) fn sync_surface_detail(
     detail: Res<SurfaceDetail>,
+    server: Res<AssetServer>,
     mut terrains: ResMut<Assets<TerrainMaterial>>,
     mut shells: ResMut<Assets<CutawayMaterial>>,
 ) {
     update_where(
         &mut terrains,
         |material| material.extension.detail != *detail,
-        |material| material.extension.detail = *detail,
+        |material| material.extension.set_detail(*detail, &server),
     );
     update_where(
         &mut shells,
         |material| material.extension.detail != *detail,
-        |material| material.extension.detail = *detail,
+        |material| material.extension.set_detail(&server, *detail),
     );
 }
 
-/// Gives the terrain the water the weather has put on the ground. Classic
-/// draws none, so it writes nothing then: the first frame of a procedural
-/// detail catches the uniform up. The hangar shell's own `surface_weather`
-/// is left alone until its surfaces read it (batch 2 writes it here too).
+/// Gives the terrain and the hangar shell the water the weather has put on
+/// the ground (the shell's floor takes the rain blown in at the door, its
+/// apron the rain on the concrete).
+/// Classic draws none, so it writes nothing then: the first frame of a
+/// procedural detail catches the uniforms up.
 pub(super) fn sync_surface_weather(
     detail: Res<SurfaceDetail>,
     clock: Res<WorldClock>,
     weather: Res<Weather>,
     mut terrains: ResMut<Assets<TerrainMaterial>>,
+    mut shells: ResMut<Assets<CutawayMaterial>>,
 ) {
     if *detail == SurfaceDetail::Classic {
         return;
@@ -67,6 +73,11 @@ pub(super) fn sync_surface_weather(
     let water = weather.ground_water(*clock).uniform();
     update_where(
         &mut terrains,
+        |material| water_stale(material.extension.surface_weather, water),
+        |material| material.extension.surface_weather = water,
+    );
+    update_where(
+        &mut shells,
         |material| water_stale(material.extension.surface_weather, water),
         |material| material.extension.surface_weather = water,
     );
@@ -103,6 +114,7 @@ mod tests {
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
             .init_asset::<TerrainMaterial>()
             .init_asset::<CutawayMaterial>()
             .insert_resource(SurfaceDetail::Classic)
@@ -166,10 +178,43 @@ mod tests {
             shells.get(&shell).map(|material| material.extension.detail),
         ];
         assert_eq!(drawn, [Some(SurfaceDetail::Procedural); 2]);
+        // The hall's floor takes the baked plates with the detail, and gives
+        // them up with it.
+        let floor_albedo = |app: &App| {
+            let shells = app.world().resource::<Assets<CutawayMaterial>>();
+            let material = shells.get(&shell).expect("the shell material is alive");
+            material
+                .extension
+                .plate_albedo
+                .path()
+                .map(|path| path.path().to_path_buf())
+        };
+        let path = |path: &str| Some(std::path::PathBuf::from(path));
+        assert_eq!(
+            floor_albedo(&app),
+            path(crate::assets::SURFACE_STEEL_PLATE_ALBEDO)
+        );
+        let apron_loaded = |app: &App| {
+            app.world()
+                .resource::<Assets<CutawayMaterial>>()
+                .get(&shell)
+                .map(|material| material.extension.concrete_albedo.path().is_some())
+        };
+        assert_eq!(
+            apron_loaded(&app),
+            Some(true),
+            "the apron's maps come with it"
+        );
 
         // Set again to the same: nothing to prepare.
         app.insert_resource(SurfaceDetail::Procedural);
         assert_eq!(settle(&mut app), 2);
+
+        app.insert_resource(SurfaceDetail::Classic);
+        assert_eq!(settle(&mut app), 4);
+        assert_eq!(floor_albedo(&app), path(crate::assets::HANGAR_FLOOR_ALBEDO));
+        // And the shell lets the apron's maps go.
+        assert_eq!(apron_loaded(&app), Some(false));
     }
 
     /// The weather sync on one material of each kind, in a sky at an hour, at
@@ -216,13 +261,13 @@ mod tests {
     #[test]
     fn the_weathers_water_is_written_once_per_change() {
         let (mut app, terrain, shell) = rainy_app();
-        // The first frame writes the terrain (the shell's turn comes with its
-        // surfaces); the frames after it, nothing.
-        assert_eq!(settle(&mut app), 1);
-        assert_eq!(settle(&mut app), 1, "the same weather writes nothing");
+        // The first frame writes the terrain and the shell (its floor takes
+        // the rain blown in at the door); the frames after it, nothing.
+        assert_eq!(settle(&mut app), 2);
+        assert_eq!(settle(&mut app), 2, "the same weather writes nothing");
         assert_eq!(
             drawn_water(&app, &terrain, &shell),
-            [Vec4::new(1.0, 1.0, 1.0, 0.0), Vec4::ZERO]
+            [Vec4::new(1.0, 1.0, 1.0, 0.0); 2]
         );
 
         // The rain stops at noon of another day: both are dry again.
@@ -231,9 +276,9 @@ mod tests {
                 sky: Sky::Clear,
                 ..default()
             });
-        assert_eq!(settle(&mut app), 2);
+        assert_eq!(settle(&mut app), 4);
         assert_eq!(drawn_water(&app, &terrain, &shell), [Vec4::ZERO; 2]);
-        assert_eq!(settle(&mut app), 2, "and then nothing more");
+        assert_eq!(settle(&mut app), 4, "and then nothing more");
     }
 
     #[test]
@@ -250,19 +295,20 @@ mod tests {
             .world_mut()
             .resource_mut::<Assets<TerrainMaterial>>()
             .add(TerrainMaterial::default());
+        let shell = app
+            .world_mut()
+            .resource_mut::<Assets<CutawayMaterial>>()
+            .add(CutawayMaterial::default());
         assert_eq!(settle(&mut app), 0, "the rain writes nothing in classic");
-        let water = |app: &App| {
-            app.world()
-                .resource::<Assets<TerrainMaterial>>()
-                .get(&terrain)
-                .map(|material| material.extension.surface_weather)
-        };
-        assert_eq!(water(&app), Some(Vec4::ZERO));
+        assert_eq!(drawn_water(&app, &terrain, &shell), [Vec4::ZERO; 2]);
 
-        // The first procedural frame catches the uniform up.
+        // The first procedural frame catches both uniforms up.
         app.insert_resource(SurfaceDetail::Procedural);
         settle(&mut app);
-        assert_eq!(water(&app), Some(Vec4::new(1.0, 1.0, 1.0, 0.0)));
+        assert_eq!(
+            drawn_water(&app, &terrain, &shell),
+            [Vec4::new(1.0, 1.0, 1.0, 0.0); 2]
+        );
     }
 
     #[test]
@@ -282,14 +328,21 @@ mod tests {
             sky: Sky::Clear,
             ..default()
         });
+        let hair = Vec4::new(0.0, WEATHER_EPSILON / 2.0, 0.0, 0.0);
         app.world_mut()
             .resource_mut::<Assets<TerrainMaterial>>()
             .get_mut(&terrain)
             .expect("the terrain material is alive")
             .extension
-            .surface_weather = Vec4::new(0.0, WEATHER_EPSILON / 2.0, 0.0, 0.0);
+            .surface_weather = hair;
+        app.world_mut()
+            .resource_mut::<Assets<CutawayMaterial>>()
+            .get_mut(&shell)
+            .expect("the shell material is alive")
+            .extension
+            .surface_weather = hair;
         settle(&mut app);
-        assert_eq!(drawn_water(&app, &terrain, &shell)[0], Vec4::ZERO);
+        assert_eq!(drawn_water(&app, &terrain, &shell), [Vec4::ZERO; 2]);
     }
 
     /// The hollows drain over four hours from midnight after the rain, and the

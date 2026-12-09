@@ -216,8 +216,24 @@ line of its own under it).
 - `cargo run --release -- --surfaces <classic|procedural|unfiltered>` forces how
   the ground and the hangar's surfaces are drawn (normally `classic` on Modest
   cards and the graphics preset Low, else `procedural`; `unfiltered` is the
-  shimmer measurement's control). `playtest/settings-4k.txt` is the 4K window
-  for surface walks (`--settings`). See **RAM and GPU**.
+  shimmer measurement's control). Procedural so far: the wet ground, the hangar floor
+  (the baked `steel_plate` maps worn by live layers, `floor_surface` in
+  `cutaway.wesl`; wet by the rain blown in at the door), the hangar walls (the
+  `painted_steel` set, `wall_surface`), the apron (the shell's flat faces past
+  the door, poured from the baked `concrete` set, `apron_over`) and the terrain
+  (`soil` and `grass` in place of the earth and grass swatches, `mud` on the
+  balds, `asphalt` on the roads; classic loads none of them; the bake and
+  encoder commands are in `arch-readme.md`).
+  `playtest/settings-4k.txt` is the 4K window for surface walks (`--settings`).
+  See **RAM and GPU**. The procedural hangar walls also read `assets/textures/hangar/shell_grime.ktx2`, baked from the
+  shell's own base colour (`python3 tools/prepare_hangar_textures.py
+  --shell-grime assets/models/hangar/medium/hangar.glb
+  assets/textures/hangar/shell_grime.ktx2`; rerun it if the shell's texture
+  changes).
+  The helipad's maps are rebaked from the `concrete` set's PNG sources:
+  `python3 tools/bake_helipad.py
+  ~/Projects/agentic/archive/RoadSide-Picnic/textures/surface assets/textures/helipad`
+  (tests: `python3 -m unittest tools/test_bake_helipad.py`).
 - `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
   (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
   it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.
@@ -355,7 +371,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Section | Code |
 |---|---|
 | Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
-| Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
+| Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `src/surface/bake/sets.rs`); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `surface/bake/`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
 | Ground fog and clouds | `world/ground_fog.rs`, `ground_fog/`, `shaders/ground_fog.wesl` |
@@ -699,7 +715,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
 `gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`,
-`gt_path`, `gt_stream` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
+`gt_path`, `gt_stream`, `gt_terrain` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
 `roadside-pin-<date>[-n]`, so it stays reachable). `gt_settings` owns the
@@ -732,11 +748,14 @@ out-of-memory recovery, on the crate's default `StreamRules`, which are Roadside
 numbers (`assets/gpu_scans.rs` pins them); Roadside keeps which files are scans
 (`assets::uhd`, `UhdFiles`), the `ram://` fill, every caller's distance and
 stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
-(`assets/gpu_scans/` keeps the plugin's values).
+(`assets/gpu_scans/` keeps the plugin's values). `gt_terrain` owns open ground
+(`Rings`, `OpenGround`, `GroundPatch`: the drawn surface, vertex patches and tile geometry from a
+live height function; Roadside keeps the height function, water, colours, streaming and
+`terrain.wesl`; `world/terrain/trace.rs` is the golden trace that proves the swap bit for bit).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change every `gt_*` `rev` together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream`, then the Roadside gate.
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -760,6 +779,7 @@ gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
 gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
+gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
 ```
 
 ## Testing

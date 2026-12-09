@@ -5,11 +5,8 @@
 //!
 //! Everything is deterministic — same seed, same Zone on every run.
 
-use std::sync::{Arc, OnceLock};
-
-use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use gt_terrain::{GroundPatch, OpenGround, Rings, Stitch, TileGrid};
 
 use super::footing::Footing;
 use super::hydrology::Wetlands;
@@ -29,6 +26,17 @@ pub(super) const HORIZON_TILE_RADIUS: i32 = 9;
 const SCENIC_HALF_SIZE: f32 = TILE_SIZE * SCENIC_TILE_RADIUS as f32;
 const DISTANT_SPACING: f32 = 8.0;
 const HORIZON_SPACING: f32 = 16.0;
+
+/// The rings the ground is drawn in, for `gt_terrain`'s open ground: 2 m within the
+/// playable tiles, 8 m to the scenic edge, 16 m on the horizon tiles.
+const RINGS: Rings = Rings {
+    tile: TILE_SIZE,
+    cells: CELLS,
+    fine_tiles: TILE_RADIUS,
+    coarse: DISTANT_SPACING,
+    far: HORIZON_SPACING,
+    far_from: SCENIC_HALF_SIZE,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct TerrainGrid {
@@ -102,41 +110,18 @@ pub const SPAWN: (f32, f32) = (840.0, -108.0);
 #[derive(Resource, Clone)]
 pub struct Terrain {
     pub(super) roads: RoadNetwork,
-    /// Shared by every clone, so a tile sampled once serves them all.
-    detail: Arc<DetailHeights>,
-}
-
-/// The detail mesh's vertex heights over the playable tiles, each tile's
-/// sampled once a session: when its mesh is built (`build_grid` has them at
-/// hand) or else when `mesh_patch` first reads them. A click order's search
-/// reads tens of thousands of them, at about 2 µs a sample.
-struct DetailHeights {
-    /// The `(CELLS + 1)²` heights of each playable tile, row by row.
-    tiles: Box<[OnceLock<Box<[f32]>>]>,
-}
-
-impl DetailHeights {
-    fn new() -> Self {
-        let side = 2 * TILE_RADIUS as usize;
-        Self {
-            tiles: (0..side * side).map(|_| OnceLock::new()).collect(),
-        }
-    }
-
-    /// The heights of playable tile `tile`, once known.
-    fn slot(&self, tile: IVec2) -> Option<&OnceLock<Box<[f32]>>> {
-        let side = 2 * TILE_RADIUS;
-        let at = tile + TILE_RADIUS;
-        (at.cmpge(IVec2::ZERO).all() && at.cmplt(IVec2::splat(side)).all())
-            .then(|| &self.tiles[(at.y * side + at.x) as usize])
-    }
+    /// The rings and the detail tiles' heights, shared by every clone: each
+    /// tile is sampled once a session, when its mesh is built or else when
+    /// `mesh_patch` first reads it (a click order's search reads tens of
+    /// thousands of them, at about 2 µs a sample).
+    ground: OpenGround,
 }
 
 impl Terrain {
     pub fn new() -> Self {
         Self {
             roads: RoadNetwork::new(|at| sited_height(at.x, at.y)),
-            detail: Arc::new(DetailHeights::new()),
+            ground: OpenGround::new(RINGS),
         }
     }
 
@@ -147,66 +132,9 @@ impl Terrain {
 
     /// Height on the rendered tile triangles, including between grid vertices.
     pub(crate) fn mesh_height_at(&self, at: Vec2) -> f32 {
-        if at.abs().max_element() > TILE_RADIUS as f32 * TILE_SIZE {
-            self.scenic_height_at(at)
-        } else {
-            self.interpolated_height(at, SPACING)
-        }
-    }
-
-    pub(super) fn scenic_height_at(&self, at: Vec2) -> f32 {
-        let spacing = if at.abs().max_element() > SCENIC_HALF_SIZE {
-            HORIZON_SPACING
-        } else {
-            DISTANT_SPACING
-        };
-        self.interpolated_height(at, spacing)
-    }
-
-    fn interpolated_height(&self, at: Vec2, spacing: f32) -> f32 {
-        let grid = at / spacing;
-        let cell = grid.floor() * spacing;
-        let uv = grid - grid.floor();
-        let x = cell.x + spacing;
-        let z = cell.y + spacing;
-        let b = self.vertex_height(Vec2::new(x, cell.y), self.height_at(x, cell.y));
-        let c = self.vertex_height(Vec2::new(cell.x, z), self.height_at(cell.x, z));
-        if uv.x + uv.y <= 1.0 {
-            let a = self.vertex_height(cell, self.height_at(cell.x, cell.y));
-            a + (b - a) * uv.x + (c - a) * uv.y
-        } else {
-            let d = self.vertex_height(Vec2::new(x, z), self.height_at(x, z));
-            d + (c - d) * (1.0 - uv.x) + (b - d) * (1.0 - uv.y)
-        }
-    }
-
-    fn vertex_height(&self, at: Vec2, sampled: f32) -> f32 {
-        edge_segment(at).map_or(sampled, |(a, b, t)| {
-            lerp(self.height_at(a.x, a.y), self.height_at(b.x, b.y), t)
-        })
-    }
-
-    fn stitched_sample(&self, at: Vec2, sampled: f32, wet: &Wetlands) -> (f32, WaterVertex) {
-        let water_at = |height, wet: &Wetlands| WaterVertex {
-            depth: wet.depth(height),
-            marsh: wet.marsh(),
-            flow: wet.flow(),
-        };
-        let Some((a, b, t)) = edge_segment(at) else {
-            return (sampled, water_at(sampled, wet));
-        };
-        let (ha, wa) = self.sample(a.x, a.y);
-        let (hb, wb) = self.sample(b.x, b.y);
-        let wa = water_at(ha, &wa);
-        let wb = water_at(hb, &wb);
-        (
-            lerp(ha, hb, t),
-            WaterVertex {
-                depth: lerp(wa.depth, wb.depth, t),
-                marsh: lerp(wa.marsh, wb.marsh, t),
-                flow: wa.flow.lerp(wb.flow, t),
-            },
-        )
+        self.ground
+            .rings()
+            .surface_height(at.to_array(), |[x, z]| self.height_at(x, z))
     }
 
     pub(crate) fn water_depth_at(&self, x: f32, z: f32) -> f32 {
@@ -225,58 +153,23 @@ impl Terrain {
     /// read from the heights each playable tile samples once. The playable
     /// map lies wholly on the detail tiles.
     pub(crate) fn mesh_patch(&self, low: Vec2, high: Vec2) -> MeshPatch {
-        Self::gather_mesh_patch(low, high, |vertex| self.detail_vertex(vertex))
-    }
-
-    fn gather_mesh_patch(low: Vec2, high: Vec2, height: impl Fn(IVec2) -> f32) -> MeshPatch {
-        let origin = (low / SPACING).floor().as_ivec2();
-        let size = (high / SPACING).floor().as_ivec2() + 2 - origin;
-        let heights = (0..size.y)
-            .flat_map(|z| (0..size.x).map(move |x| origin + IVec2::new(x, z)))
-            .map(height)
-            .collect();
-        MeshPatch {
-            origin,
-            size,
-            heights,
-        }
+        MeshPatch(
+            self.ground
+                .patch(low.to_array(), high.to_array(), |[x, z]| {
+                    self.height_at(x, z)
+                }),
+        )
     }
 
     /// Samples just the vertices of a small patch, without filling a whole
     /// detail tile's cache. Outside the detail tiles, use `mesh_height_at`.
     pub(crate) fn sampled_mesh_patch(&self, low: Vec2, high: Vec2) -> Option<MeshPatch> {
-        let detail = TILE_RADIUS as f32 * TILE_SIZE;
-        (low.abs().max_element() <= detail && high.abs().max_element() <= detail)
-            .then(|| Self::gather_mesh_patch(low, high, |vertex| self.sample_vertex(vertex)))
-    }
-
-    /// The detail mesh's height at lattice vertex `vertex` (`SPACING` apart),
-    /// sampling its whole tile the first time one of its vertices is read.
-    fn detail_vertex(&self, vertex: IVec2) -> f32 {
-        let cells = CELLS as i32;
-        let tile = vertex.div_euclid(IVec2::splat(cells));
-        let local = vertex - tile * cells;
-        match self.detail.slot(tile) {
-            Some(slot) => {
-                let heights = slot.get_or_init(|| self.sample_detail_tile(tile));
-                heights[(local.y * (cells + 1) + local.x) as usize]
-            }
-            None => self.sample_vertex(vertex),
-        }
-    }
-
-    fn sample_detail_tile(&self, tile: IVec2) -> Box<[f32]> {
-        let first = tile * CELLS as i32;
-        let side = CELLS as i32 + 1;
-        (0..side)
-            .flat_map(|z| (0..side).map(move |x| first + IVec2::new(x, z)))
-            .map(|vertex| self.sample_vertex(vertex))
-            .collect()
-    }
-
-    fn sample_vertex(&self, vertex: IVec2) -> f32 {
-        let at = vertex.as_vec2() * SPACING;
-        self.vertex_height(at, self.height_at(at.x, at.y))
+        self.ground
+            .rings()
+            .sampled_patch(low.to_array(), high.to_array(), |[x, z]| {
+                self.height_at(x, z)
+            })
+            .map(MeshPatch)
     }
 
     /// `mesh_patch` over `low..high`, unless that box holds more than `limit`
@@ -287,12 +180,11 @@ impl Terrain {
         high: Vec2,
         limit: usize,
     ) -> Option<MeshPatch> {
-        let detail = TILE_RADIUS as f32 * TILE_SIZE;
-        let cells = ((high - low) / SPACING).ceil() + 2.0;
-        (low.abs().max_element() <= detail
-            && high.abs().max_element() <= detail
-            && cells.x * cells.y <= limit as f32)
-            .then(|| self.mesh_patch(low, high))
+        self.ground
+            .small_patch(low.to_array(), high.to_array(), limit, |[x, z]| {
+                self.height_at(x, z)
+            })
+            .map(MeshPatch)
     }
 
     pub(crate) fn can_wade(&self, from: Vec2, to: Vec2, limit: f32) -> bool {
@@ -471,83 +363,45 @@ impl Terrain {
 
     /// A shared lattice and normal halo make neighboring chunks meet exactly.
     pub(super) fn build_grid(&self, grid: TerrainGrid) -> (Mesh, Vec<WaterVertex>) {
-        let TerrainGrid {
-            origin,
-            spacing,
-            cells,
-        } = grid;
-        let n = cells + 1;
-        let halo = n + 2;
-        let samples: Vec<_> = (0..halo)
-            .flat_map(|z| {
-                (0..halo).map(move |x| {
-                    self.sample(
-                        origin.x + (x as f32 - 1.0) * spacing,
-                        origin.y + (z as f32 - 1.0) * spacing,
-                    )
-                })
-            })
-            .collect();
-        let mut positions = Vec::with_capacity(n * n);
-        let mut normals = Vec::with_capacity(n * n);
-        let mut colors = Vec::with_capacity(n * n);
-        let mut water = Vec::with_capacity(n * n);
-
-        for iz in 0..n {
-            let z = origin.y + iz as f32 * spacing;
-            for ix in 0..n {
-                let x = origin.x + ix as f32 * spacing;
-                let i = (iz + 1) * halo + ix + 1;
-                let (sampled, wet) = &samples[i];
-                let (h, wet_vertex) = self.stitched_sample(Vec2::new(x, z), *sampled, wet);
-                let normal =
-                    if spacing != SPACING && (ix == 0 || iz == 0 || ix == cells || iz == cells) {
-                        Vec3::new(
-                            self.height_at(x - SPACING, z) - self.height_at(x + SPACING, z),
-                            2.0 * SPACING,
-                            self.height_at(x, z - SPACING) - self.height_at(x, z + SPACING),
-                        )
-                        .normalize()
-                    } else {
-                        Vec3::new(
-                            samples[i - 1].0 - samples[i + 1].0,
-                            2.0 * spacing,
-                            samples[i - halo].0 - samples[i + halo].0,
-                        )
-                        .normalize()
-                    };
-                let slope = normal.xz().length() / normal.y;
-                positions.push([x, h, z]);
-                normals.push(normal.to_array());
-                colors.push(self.surface_weights_at(x, z, h, slope, wet));
-                water.push(wet_vertex);
-            }
-        }
-        // A detail tile's heights are the ones `mesh_patch` reads: keep them.
-        if (spacing, cells) == (SPACING, CELLS)
-            && let Some(slot) = self.detail.slot((origin / TILE_SIZE).round().as_ivec2())
+        let tile = TileGrid {
+            origin: grid.origin.to_array(),
+            spacing: grid.spacing,
+            cells: grid.cells,
+        };
+        let (geometry, vertices) = self.ground.tile(tile, |[x, z]| self.sample(x, z));
+        let water_at = |height, wet: &Wetlands| WaterVertex {
+            depth: wet.depth(height),
+            marsh: wet.marsh(),
+            flow: wet.flow(),
+        };
+        let mut colors = Vec::with_capacity(vertices.len());
+        let mut water = Vec::with_capacity(vertices.len());
+        for ((&[x, h, z], &normal), vertex) in geometry
+            .positions
+            .iter()
+            .zip(&geometry.normals)
+            .zip(&vertices)
         {
-            let _ = slot.set(positions.iter().map(|position| position[1]).collect());
+            let normal = Vec3::from(normal);
+            let slope = normal.xz().length() / normal.y;
+            colors.push(self.surface_weights_at(x, z, h, slope, &vertex.sample));
+            water.push(match &vertex.stitch {
+                None => water_at(h, &vertex.sample),
+                Some(Stitch {
+                    a: (ha, wa),
+                    b: (hb, wb),
+                    t,
+                }) => {
+                    let (wa, wb) = (water_at(*ha, wa), water_at(*hb, wb));
+                    WaterVertex {
+                        depth: lerp(wa.depth, wb.depth, *t),
+                        marsh: lerp(wa.marsh, wb.marsh, *t),
+                        flow: wa.flow.lerp(wb.flow, *t),
+                    }
+                }
+            });
         }
-
-        let mut indices = Vec::with_capacity(cells * cells * 6);
-        for iz in 0..cells {
-            for ix in 0..cells {
-                let a = (iz * n + ix) as u16;
-                let b = a + 1;
-                let c = a + n as u16;
-                let d = c + 1;
-                indices.extend_from_slice(&[a, c, b, b, c, d]);
-            }
-        }
-
-        let mut mesh = Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::RENDER_WORLD,
-        );
-        mesh.insert_indices(Indices::U16(indices));
-        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+        let mut mesh = geometry.into_mesh();
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
         (mesh, water)
     }
@@ -560,47 +414,27 @@ pub(super) struct WaterVertex {
     pub flow: Vec2,
 }
 
-/// The rendered detail mesh's vertex heights over a box (`Terrain::mesh_patch`).
-pub(crate) struct MeshPatch {
-    origin: IVec2,
-    size: IVec2,
-    heights: Vec<f32>,
-}
+/// The rendered detail mesh's vertex heights over a box (`Terrain::mesh_patch`):
+/// `gt_terrain`'s `GroundPatch` on `Vec2`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MeshPatch(GroundPatch);
 
 impl MeshPatch {
     /// The slope (rise over run) of the rendered triangle under `at`, which
     /// lies inside the patch's box.
     pub(crate) fn grade_at(&self, at: Vec2) -> f32 {
-        let grid = at / SPACING - self.origin.as_vec2();
-        let square = grid.floor().as_ivec2().clamp(IVec2::ZERO, self.size - 2);
-        let uv = grid - square.as_vec2();
-        self.grade(square, uv.x + uv.y > 1.0)
+        self.0.grade_at(at.to_array())
     }
 
     /// Whether `at` lies on the patch's triangles, so that `height_at` holds there.
     pub(crate) fn covers(&self, at: Vec2) -> bool {
-        let square = (at / SPACING).floor().as_ivec2() - self.origin;
-        square.cmpge(IVec2::ZERO).all() && square.cmple(self.size - 2).all()
+        self.0.covers(at.to_array())
     }
 
     /// The rendered ground's height at `at`, inside the patch's box: what
     /// `Terrain::mesh_height_at` gives, from vertices sampled once.
     pub(crate) fn height_at(&self, at: Vec2) -> f32 {
-        let grid = at / SPACING - self.origin.as_vec2();
-        let square = grid.floor().as_ivec2().clamp(IVec2::ZERO, self.size - 2);
-        let uv = grid - square.as_vec2();
-        let height = |dx: i32, dz: i32| {
-            let vertex = square + IVec2::new(dx, dz);
-            self.heights[(vertex.y * self.size.x + vertex.x) as usize]
-        };
-        let (b, c) = (height(1, 0), height(0, 1));
-        if uv.x + uv.y <= 1.0 {
-            let a = height(0, 0);
-            a + (b - a) * uv.x + (c - a) * uv.y
-        } else {
-            let d = height(1, 1);
-            d + (c - d) * (1.0 - uv.x) + (b - d) * (1.0 - uv.y)
-        }
+        self.0.height_at(at.to_array())
     }
 
     /// The rendered triangles steeper than `max_grade` that share an edge
@@ -608,74 +442,12 @@ impl MeshPatch {
     /// for a mover, so that every point within some reach of steep ground is
     /// within that reach of a rim.
     pub(crate) fn steep_rims(&self, max_grade: f32) -> Vec<[Vec2; 3]> {
-        let squares = self.size - 1;
-        let inside = |square: IVec2| square.cmpge(IVec2::ZERO).all() && square.cmplt(squares).all();
-        let gentle =
-            |square: IVec2, upper| inside(square) && self.grade(square, upper) <= max_grade;
-        let mut rims = Vec::new();
-        for z in 0..squares.y {
-            for x in 0..squares.x {
-                let square = IVec2::new(x, z);
-                let corner =
-                    |dx, dz| (self.origin + square + IVec2::new(dx, dz)).as_vec2() * SPACING;
-                // A lower triangle borders the upper ones of its own, the
-                // previous and the lower square; an upper one the lower ones
-                // of its own, the next and the upper square.
-                if !gentle(square, false)
-                    && (gentle(square, true)
-                        || gentle(square - IVec2::X, true)
-                        || gentle(square - IVec2::Y, true))
-                {
-                    rims.push([corner(0, 0), corner(1, 0), corner(0, 1)]);
-                }
-                if !gentle(square, true)
-                    && (gentle(square, false)
-                        || gentle(square + IVec2::X, false)
-                        || gentle(square + IVec2::Y, false))
-                {
-                    rims.push([corner(1, 1), corner(0, 1), corner(1, 0)]);
-                }
-            }
-        }
-        rims
+        self.0
+            .steep_rims(max_grade)
+            .into_iter()
+            .map(|rim| rim.map(Vec2::from))
+            .collect()
     }
-
-    /// The slope of one of a lattice square's two triangles (as in
-    /// `interpolated_height`): the lower one at its corner (0, 0), or the upper.
-    fn grade(&self, square: IVec2, upper: bool) -> f32 {
-        let height = |dx: i32, dz: i32| {
-            let vertex = square + IVec2::new(dx, dz);
-            self.heights[(vertex.y * self.size.x + vertex.x) as usize]
-        };
-        let rise = if upper {
-            Vec2::new(height(1, 1) - height(0, 1), height(1, 1) - height(1, 0))
-        } else {
-            Vec2::new(height(1, 0) - height(0, 0), height(0, 1) - height(0, 0))
-        };
-        rise.length() / SPACING
-    }
-}
-
-// Intermediate land and water vertices share the straight segments of the coarser tile.
-fn edge_segment(at: Vec2) -> Option<(Vec2, Vec2, f32)> {
-    let (axis, coordinate) = if at.x % TILE_SIZE == 0.0 {
-        (Vec2::Y, at.y)
-    } else if at.y % TILE_SIZE == 0.0 {
-        (Vec2::X, at.x)
-    } else {
-        return None;
-    };
-    let step = if at.abs().max_element() >= SCENIC_HALF_SIZE {
-        HORIZON_SPACING
-    } else {
-        DISTANT_SPACING
-    };
-    let offset = coordinate.rem_euclid(step);
-    if offset == 0.0 {
-        return None;
-    }
-    let a = at - axis * offset;
-    Some((a, a + axis * step, offset / step))
 }
 
 fn regional_height(x: f32, z: f32) -> f32 {
@@ -803,12 +575,8 @@ pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-pub(super) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+pub(super) use gt_terrain::noise::smoothstep;
 
-/// Deterministic integer-lattice hash in `[0, 1)`.
 /// The quarry's elliptical distance: 1.0 on its rim.
 fn quarry_distance(x: f32, z: f32) -> f32 {
     let qdx = (x - QUARRY_CENTER.0) / QUARRY_RADII.0;
@@ -816,15 +584,7 @@ fn quarry_distance(x: f32, z: f32) -> f32 {
     (qdx * qdx + qdz * qdz).sqrt()
 }
 
-pub(crate) fn lattice_hash(ix: i32, iz: i32, seed: u32) -> f32 {
-    let mut h = (ix as u32).wrapping_mul(0x8da6_b343)
-        ^ (iz as u32).wrapping_mul(0xd816_3841)
-        ^ seed.wrapping_mul(0xcb1a_b31f);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2c1b_3c6d);
-    h ^= h >> 12;
-    h as f32 / u32::MAX as f32
-}
+pub(crate) use gt_terrain::noise::lattice_hash;
 
 /// Bilinearly interpolated value noise in `[0, 1)`.
 pub(super) fn value_noise(x: f32, z: f32, seed: u32) -> f32 {
@@ -867,6 +627,9 @@ pub(super) fn fbm(x: f32, z: f32, seed: u32, octaves: u32, base_freq: f32) -> f3
 
     sum / norm
 }
+
+#[cfg(test)]
+mod trace;
 
 #[cfg(test)]
 mod tests {
@@ -925,9 +688,9 @@ mod tests {
         let built = Terrain::new();
         let tile = IVec2::new(-10, 0);
         built.build_grid(TerrainGrid::detail(tile));
-        let kept = built.detail.slot(tile).and_then(OnceLock::get);
-        let sampled = Terrain::new().sample_detail_tile(tile);
-        assert_eq!(kept, Some(&sampled));
+        let (low, high) = (tile.as_vec2() * TILE_SIZE, (tile + 1).as_vec2() * TILE_SIZE);
+        let sampled = Terrain::new().sampled_mesh_patch(low, high).unwrap();
+        assert_eq!(built.mesh_patch(low, high), sampled);
     }
 
     #[test]

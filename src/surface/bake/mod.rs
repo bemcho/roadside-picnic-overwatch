@@ -47,8 +47,6 @@ mod tests {
 
     use super::*;
 
-    /// 2048 texels over tiles of 2 to 4 m: 1 to 2 mm a texel.
-    const SIZE: usize = 2048;
     const SEED: u32 = 1972;
 
     #[test]
@@ -60,9 +58,52 @@ mod tests {
         );
         fs::create_dir_all(&dir).expect("create the bake directory");
         for recipe in sets::RECIPES {
-            write_set(&dir, &recipe, &recipe.bake(SIZE, SEED)).expect("write the set");
+            write_set(&dir, &recipe, &recipe.bake(recipe.size, SEED)).expect("write the set");
             println!("baked {} into {}", recipe.name, dir.display());
         }
+    }
+
+    /// The numbers of the procedural `GroundScale(...)` of the terrain shader (the first,
+    /// which is the procedural one): grass tile, earth tile, grass warp, earth warp, relief.
+    fn procedural_ground_scale() -> Vec<f32> {
+        let source = include_str!("../../../assets/shaders/terrain.wesl");
+        let (_, rest) = source
+            .split_once("return GroundScale(")
+            .expect("the shader returns a GroundScale");
+        let (list, _) = rest.split_once(')').expect("the literal closes");
+        list.split(',')
+            .map(|number| number.trim().parse().expect("a number"))
+            .collect()
+    }
+
+    #[test]
+    fn the_terrain_shader_draws_the_ground_sets_at_their_tile() {
+        let scale = procedural_ground_scale();
+        let tile = |name: &str| {
+            sets::RECIPES
+                .iter()
+                .find(|recipe| recipe.name == name)
+                .unwrap_or_else(|| panic!("no set named {name}"))
+                .tile_m
+        };
+        assert_eq!(scale[0], tile("grass"));
+        assert_eq!(scale[1], tile("soil"));
+    }
+
+    #[test]
+    fn the_ground_warp_never_folds_or_stretches_the_maps_past_twofold() {
+        // The warp is value noise over 4 m cells: at most 0.375 m of shift per metre, so a
+        // warp of k metres stretches the maps by 1 / (1 - 0.375 k): twofold at 1.33 m, a fold
+        // (mirrored patches, streaks) from 2.67 m.
+        let scale = procedural_ground_scale();
+        for warp in &scale[2..4] {
+            assert!(
+                *warp <= 1.3,
+                "a warp of {warp} m stretches the map past twofold"
+            );
+        }
+        // Real-size pebbles and blades have no relief slide: it would smear with the camera.
+        assert_eq!(scale[4], 0.0);
     }
 
     #[test]

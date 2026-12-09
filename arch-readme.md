@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream` and
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "ead6979d09a97cb57118f67d24fb6f4f73c0dfce"` (tagged
-`roadside-pin-2026-12-09-5` there, so it stays reachable). `gt_settings` owns
+`rev = "53e8edd074812d8a9bbe2068b4536216cf6c9df6"` (tagged
+`roadside-pin-2026-12-09-6` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -173,11 +173,14 @@ out-of-memory recovery, on the crate's default `StreamRules`, which are Roadside
 numbers (`assets/gpu_scans.rs` pins them); Roadside keeps which files are scans
 (`assets::uhd`, `UhdFiles`), the `ram://` fill, every caller's distance and
 stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
-(`assets/gpu_scans/` keeps the plugin's values).
+(`assets/gpu_scans/` keeps the plugin's values). `gt_terrain` owns open ground
+(`Rings`, `OpenGround`, `GroundPatch`: the drawn surface, vertex patches and tile geometry from a
+live height function; Roadside keeps the height function, water, colours, streaming and
+`terrain.wesl`; `world/terrain/trace.rs` is the golden trace that proves the swap bit for bit).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all fourteen `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream`, then the Roadside gate.
+  so GitHub has the commit; change all fifteen `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -201,6 +204,7 @@ gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
 gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
+gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
 ```
 
 ## Bird's-eye runtime graph
@@ -606,13 +610,15 @@ One UHD scan's trip through that loop (see `arch-readme-detailed.md` §3.2):
   own ground with a blurred margin), the roads graded over that sited land,
   the wetlands, the dioramas reclaiming their footprints, and the hangar yard.
 - `mesh_height_at(point)` follows the rendered triangles, including the 2 m,
-  8 m, and horizon interpolation/stitching rules.
+  8 m, and horizon interpolation/stitching rules: it is `gt_terrain`'s open
+  ground (`Rings::surface_height`) called with `height_at`.
 - `water_depth_at(x, z)` is used by walking, driving, wildlife validation, and
   scenery rejection; it skips the land's height where no water can be.
-- `mesh_patch(box)` reads the 2 m detail mesh's vertices from a per-tile cache
-  shared by every clone of `Terrain`, filled once a session when the tile's
-  detail mesh is built or else on the first read (click orders' searches, the
-  locator ring).
+- `mesh_patch(box)` reads the 2 m detail mesh's vertices from `OpenGround`'s
+  per-tile cache, shared by every clone of `Terrain`, filled once a session
+  when the tile's detail mesh is built or else on the first read (click
+  orders' searches, the locator ring); `MeshPatch` wraps `gt_terrain`'s
+  `GroundPatch`.
 - `normal_at(x, z)` drives slope checks and grounding.
 - `woodland_at` and the site masks decide where vegetation belongs.
 - `road_mask` drives terrain exposure, grading, and scenery clearances.
@@ -840,8 +846,14 @@ does two jobs: it cuts the roof for the tactical view, and it repaints the
 scan. Fragments are sorted by their geometric normal and height above the
 floor (`Cutaway::floor`). Floor fragments get the tiling steel plates from
 `textures/hangar/` and procedural paint. Wall fragments keep the scan's
-luminance under steel-grey paint. The paint is antialiased with `fwidth` and
-computed for every fragment, so derivatives stay in uniform control flow.
+luminance under steel-grey paint. In the procedural detail the floor is the
+baked plate set worn by live layers (`floor_surface`: per-plate tone, traffic
+polish, groove dirt, oil, rust, rain at the door; `doc/world-reference.md`,
+**The hangar floor**), and the walls are drawn by `wall_surface` from the
+`painted_steel` set, seams, chips and rust, grimed by
+`textures/hangar/shell_grime.ktx2`, a mask baked from the shell's own colour by
+`tools/prepare_hangar_textures.py --shell-grime`. The paint is antialiased with
+`fwidth` and computed for every fragment, so derivatives stay in uniform control flow.
 The car's bay comes from `parked_vehicle` as a uniform. The walkway lines,
 grate and door band are shader constants in hall meters (+Z toward the door),
 so moving the exhibit rows or the door means moving them too.
@@ -1787,22 +1799,59 @@ whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 @else fn ...` (a statement-level `@if` block is flattened and its `let`s
 collide), take derivatives at the top of the fragment, and add each new
 library function to `tests/surface_check.wesl` so the offline test type-checks it.
-The weather's water reaches the terrain as the `surface_weather` uniform
-(`world/surface_sync.rs`; the hangar shell's own is written once its surfaces read it).
+The weather's water reaches the terrain and the hangar shell as the
+`surface_weather` uniform (`world/surface_sync.rs`; the shell's floor takes the
+rain blown in at the door, its walls the rain on their outer faces, its apron the
+rain on the concrete). A material
+whose maps depend on the detail swaps them in its `set_detail` (`Cutaway`: the
+floor's three plate bindings hold the baked `steel_plate` set or today's swatch,
+`assets::hangar_floor_maps`; the wall bindings 110-115 load `painted_steel` and
+the shell grime the first time a procedural detail asks), which the sync calls,
+and `preload_game_assets` loads the procedural ones for a procedural start. The
+shell's `floor_surface` and `wall_surface` (`cutaway.wesl`) are the model: a whole
+classic function and a whole procedural one behind one call site, derivatives
+first. The apron is a third layer on the floor: `apron_over(deck, ...)` takes
+the floor's layers (`FloorSurface`) and, from `SURFACE_PROCEDURAL` on, lays the
+baked `concrete` set over them past the door (`apron_concrete`; classic returns
+`deck` untouched). The shell holds the set's three maps (bindings 130-133) only
+in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
+shell binds the fallback image.
 
 The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
 test, `bake_surface_maps`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
-chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far, none
-read by a material yet:
+chain, BC7; a `Recipe`'s `size`, 1024 for the mud) in `assets/textures/surface/`
+(Git LFS). Seven sets so far; the hangar floor reads `steel_plate`, the hangar
+walls `painted_steel`, the hangar apron `concrete` (the helipad's maps are baked
+from it, `tools/bake_helipad.py`) and the terrain `soil`, `grass`, `mud` and
+`asphalt` (the crack decal keeps today's file):
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|
 | `steel_plate` (hangar floor) | 3 m | 1.46 mm | the raised tread |
 | `painted_steel` (hangar walls) | 2 m | 0.98 mm | the chip field |
 | `concrete` (apron, helipad) | 4 m | 1.95 mm | the crack depth |
+| `soil` (open ground, in place of `earth_*`) | 3 m | 1.46 mm | the stone share |
+| `grass` (open ground, in place of `grass_*`) | 3 m | 1.46 mm | the moss |
+
+| `mud` (the balds) | 3 m, 1024 px | 2.9 mm | the troughs' water film |
+| `asphalt` (roads, streets, plaza) | 2 m | 0.98 mm | the polished aggregate tops |
+
+The terrain takes its six grass and earth maps by detail: `assets::ground_maps`
+names the swatches in classic and the baked sets otherwise, `GroundLayers::draw_ground_at`
+loads them and sets the detail (the same bindings 100-106 either way; classic
+loads none of the new maps, procedural preloads them), and `sync_surface_detail`
+calls `GroundLayers::set_detail` when the detail changes, which loads every map
+that follows the detail (`DetailMaps`: grass, earth, the asphalt, and the mud in
+bindings 126-128, none in classic) and loads nothing when procedural and
+unfiltered switch. `terrain.wesl`'s `ground_scale()` (a
+whole-function pair) gives the tiles, the warp (at most 1.3 m procedural: more
+folds the maps) and the parallax slide (none procedural) for the variant, and `ground_gradient` has a procedural variant that flips the normal's
+y (the baked sets are y up the texture, the swatches' normals are read as they
+are). Mean albedo, G's scale and B's mean of a ground set are today's swatch's,
+so the ground's tone, gloss and patches do not jump.
 
 ```bash
 SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest bake_surface_maps -- --ignored --nocapture

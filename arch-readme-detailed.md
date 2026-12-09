@@ -782,8 +782,8 @@ sequenceDiagram
 
 ### 5.1 `Terrain` is a function, not a mesh
 
-`Terrain` (`world/terrain.rs:103-107`) holds the `roads: RoadNetwork` and one
-cache, `detail` (below). Every height, depth, slope and mask is evaluated as pure math at
+`Terrain` (`world/terrain.rs`) holds the `roads: RoadNetwork` and one
+cache, `ground: OpenGround` (below). Every height, depth, slope and mask is evaluated as pure math at
 the moment it is asked for: "Pure math until `Terrain::build_grid` is called — insert as
 a resource so any system can sample the ground" (`terrain.rs:97-98`);
 "everything is deterministic — same seed" (`terrain.rs:6`, `SEED` =
@@ -794,10 +794,11 @@ anything to construct (`Terrain::new`, `terrain.rs:105-109`).
 **Why a function.** The same answer is needed by the async landscape build, the
 streamed 2 m tiles, collision, pathfinding, wildlife routes, scenery scatter,
 the ramp cut images and every test, on any thread, with no shared mutable state
-but one write-once cache: `DetailHeights` (`terrain.rs:113`), the 2 m detail
-mesh's vertex heights of each playable tile, a `OnceLock` per tile behind an
-`Arc` that every clone shares. A tile is filled when `build_grid` builds its
-detail mesh (the heights are at hand) or else on the first `mesh_patch` read
+but one write-once cache: `gt_terrain`'s `OpenGround` (`ground`, cut by
+`RINGS`), which keeps the 2 m detail mesh's vertex heights of each playable
+tile, a `OnceLock` per tile behind an `Arc` that every clone shares. A tile is
+filled when `build_grid` builds its detail mesh (`OpenGround::tile` has the
+heights at hand) or else on the first `mesh_patch` read
 (about 10 ms a tile); a click's search reads tens of thousands of these
 vertices, at about 2 µs a sample (precalculate once).
 `Terrain` is `Clone`, so a worker gets its own copy (`landscape.rs:127`) or an
@@ -844,14 +845,14 @@ dioramas or the yard, which come after it in the stack.
 
 | Query | Where | Answers | Use it for |
 |---|---|---|---|
-| `height_at(x, z)` | `terrain.rs:112, 211` | The analytic surface | Building other fields, scatter, tests |
-| `mesh_height_at(at)` | `:117` | The rendered triangles: 2 m inside 1,792 m, 8 m or 16 m beyond, with the same anti-diagonal split as the index buffer (`[a, c, b, b, c, d]`, `:383`) and the same edge stitching (`vertex_height`, `:151`) | Feet, wheels, clicks, the camera, pads, the cut images |
-| `water_depth_at(x, z)` | `:212` | `Wetlands::depth(land_height)`, clamped at 0; 0 without the land's height where `Wetlands::deepest` is not positive (all but the pools, the lake and the coast) | Walking, driving, routes, scatter |
+| `height_at(x, z)` | `terrain.rs` | The analytic surface | Building other fields, scatter, tests |
+| `mesh_height_at(at)` | `terrain.rs` | The rendered triangles: 2 m inside 1,792 m, 8 m or 16 m beyond, with the same anti-diagonal split as the index buffer (`[a, c, b, b, c, d]`, built in `gt_terrain`'s `OpenGround::tile`) and the same edge stitching (`Rings::vertex_height`, in `gt_terrain`) | Feet, wheels, clicks, the camera, pads, the cut images |
+| `water_depth_at(x, z)` | `terrain.rs` | `Wetlands::depth(land_height)`, clamped at 0; 0 without the land's height where `Wetlands::deepest` is not positive (all but the pools, the lake and the coast) | Walking, driving, routes, scatter |
 | `can_wade(from, to, depth)` | | Whether a move stays in shallow enough water | `move_player`, vehicles |
-| `normal_at(x, z)` | `:256` | Central difference, e = 0.25 m | Slope tests, grounding |
-| `mesh_patch(box)` → `MeshPatch` | `:227, 528-620` | The 2 m vertices of a box, read from `DetailHeights`; `grade_at` (`:537`) is the slope of the triangle under a point, `height_at` (`:552`) the rendered height there (what `mesh_height_at` gives, where `covers`, `:545`), `steep_rims` (`:574`) the steep triangles bordering gentle ones | The route planner's per-mover grade limits and its solids' ground; the locator ring |
-| `small_mesh_patch(box, limit)` | `:209` | `mesh_patch`, unless the box holds more than `limit` vertices or leaves the detail tiles | The locator ring (4096 vertices) |
-| `woodland_at`, `surface_weights_at` | `:266, 292` | Masks from roads, base, quarry, ash and slope | Vegetation, terrain vertex colours |
+| `normal_at(x, z)` | `terrain.rs` | Central difference, e = 0.25 m | Slope tests, grounding |
+| `mesh_patch(box)` → `MeshPatch` | `terrain.rs` | The 2 m vertices of a box, read from `OpenGround`'s fine-tile cache (`MeshPatch` wraps `GroundPatch`); `grade_at` is the slope of the triangle under a point, `height_at` the rendered height there (what `mesh_height_at` gives, where `covers`), `steep_rims` the steep triangles bordering gentle ones | The route planner's per-mover grade limits and its solids' ground; the locator ring |
+| `small_mesh_patch(box, limit)` | `terrain.rs` | `mesh_patch`, unless the box holds more than `limit` vertices or leaves the detail tiles | The locator ring (4096 vertices) |
+| `woodland_at`, `surface_weights_at` | `terrain.rs` | Masks from roads, base, quarry, ash and slope | Vegetation, terrain vertex colours |
 | `road_mask` | | The road's blend at a point | Exposure, grading, clearances |
 
 **Why `mesh_height_at` exists.** The movers stand on the rendered mesh, and
@@ -871,22 +872,26 @@ Horizon tiles    512 m at 16 m, -9..9 minus the inner block terrain.rs:24-28
 Detail radius    2 tiles around each anchor                landscape.rs:46
 ```
 
-`build_grid(grid)` (`terrain.rs:322-396`) turns a `TerrainGrid`
-(`detail`/`distant`/`horizon`, `:30-61`) into a mesh:
+`build_grid(grid)` (`terrain.rs`) turns a `TerrainGrid`
+(`detail`/`distant`/`horizon`) into a mesh. `gt_terrain`'s `OpenGround::tile`
+does the geometry and `build_grid` adds the game's own vertex data:
 
-1. sample a (cells+3)² halo (`:328-339`);
-2. call `stitched_sample` per vertex (`:157`): on a tile edge between coarse
-   vertices (`edge_segment`, `:477`) it interpolates the coarser neighbour's two
-   vertices, for height and for water depth, marsh and flow;
+1. `tile` samples a (cells+3)² halo, each sample the height and the vertex's
+   `Wetlands`;
+2. on a tile edge between coarse vertices the vertex comes back with a `Stitch`
+   (the two coarser neighbours' heights and samples): `build_grid` lerps their
+   water depth, marsh and flow the way the height is lerped;
 3. normals from the halo; edge vertices of coarse tiles use 2 m differences, so
-   every LOD agrees on the seam (`:353-360`);
+   every LOD agrees on the seam (both in the crate);
 4. vertex colours `[exposed, wetness, ash, variation]` from
-   `surface_weights_at` (`:371`), "shader data, not a tint" (`:291`);
+   `surface_weights_at`, "shader data, not a tint", with the vertex's own
+   `Wetlands` even where it is stitched, then `into_mesh` and the colour
+   attribute;
 5. `u16` indices, so a grid may not exceed 255 cells a side.
 
 **Why stitch.** "A shared lattice and normal halo make neighboring chunks meet
 exactly" (`:321`); "intermediate land and water vertices share the straight
-segments of the coarser tile" (`:476`). The cost: near tiles stitch their edges
+segments of the coarser tile" (`Rings::stitch`, in `gt_terrain`). The cost: near tiles stitch their edges
 at 8 m, so a narrow road in a deep cut or fill dips where it crosses a tile
 edge. Keep pits and steep relief back from roads.
 
@@ -1056,7 +1061,20 @@ The fragment (`terrain.wesl:615-825`):
    on rough hillsides, a checkerboard of rock" (`:96-97`). Triplanar so quarry
    walls do not stretch (`:472`).
 3. **Grass and earth** (`:642-673`) with patch-noise warp, two rotations, a
-   parallax slide and a moss-to-stone mix by exposure.
+   parallax slide and a moss-to-stone mix by exposure. The maps, the tile
+   sizes, the warp and the slide depend on the surface detail: classic samples
+   the 128 px swatches at 2.3 m and 1.8 m a repeat (warp 1.9 m and 1.7 m, slide
+   0.07 m); procedural samples the baked `grass` and `soil` sets (3 m, warp
+   1.3 m for both (more than 2.67 m folds the maps: the value noise over 4 m
+   cells has a slope of 0.375 m per metre), no slide, `ground_scale()`), whose normals have y up the
+   texture, so `ground_gradient` flips it. Same bindings 100-106 either way:
+   `GroundLayers::draw_ground_at` (`terrain_material.rs`) picks the six
+   handles by `assets::ground_maps(detail)`, at build and again from
+   `sync_surface_detail` when the preset moves the detail. Both sets take
+   today's swatch's mean albedo, G scale and B mean (`sets.rs` `SOIL`, `GRASS`),
+   so the patch blend (`earth_height - grass_height`), the gloss and the tone
+   stay. The rest of the fragment (mud, roads, rain) reads `earth` as before; mud
+   gets the soil's pebbles in its grain until its own set (`mud`) comes.
 4. **Roads** (`:677-704`): the world mask at the fragment's xz; old asphalt is
    a stochastic grain, crack decals and a 12-step relief march. In the Zone
    `old_road_wear` (`terrain.wesl:243`) rises from 0 at 20 m inside the
@@ -1070,6 +1088,13 @@ The fragment (`terrain.wesl:615-825`):
    wear lets the kit in, low spots first. Its gaps show the bare ground;
    today's grain modulates it only under 16 mm per pixel. One parallax step
    instead of a march: it looked the same in the playtest for one fetch.
+   Under `SURFACE_PROCEDURAL` the grain maps are the baked `asphalt` set
+   (conditional consts `ASPHALT_TILE` 2 m and `GRAIN_DEPTH` 6.8 mm, kept equal to the
+   recipe by a test; `asphalt_roughness` and `asphalt_polish` read its roughness
+   and its A channel, `OldAsphalt.crack` and `.polish` carry what the rain needs),
+   and the bald's mud is `mud_ground` (`mud` set, bindings 126-128, puddles by
+   `surface_weather.y`; classic keeps its block as the function's other variant).
+   `GroundLayers::set_detail` loads those sets' handles with the detail.
 5. **Climate** (`:705-710`): wetness darkening, alpine tint from 32 to 100 m,
    snow above `112 + noise x 29 + (1 - n.y) x 72`.
 6. **Surface** (`:751-792`): roughness, AO and normals mixed the same way;
@@ -1085,7 +1110,12 @@ The fragment (`terrain.wesl:615-825`):
    or a bank) and ripple while it rains, the ripple's gradient tilting the
    normal. The forward pass reads the clock for the ripples from `globals`; the
    deferred prepass does not bind it there, so `wet_time` is 0 under
-   `PREPASS_PIPELINE`.
+   `PREPASS_PIPELINE`. Right after it `wet_road` (procedural only) redoes the
+   tar's share of the pixel by the road's rules: porosity 0.7, water in the tyre
+   ruts (`road.g`) and decal cracks (`ROAD_BASIN_*`: the deepest fill first as the
+   puddles rise), roughness 0.1 on the polished aggregate, ripples; it blends
+   over the ground's result by the tar share, and leaves snow, mud and heat
+   patches alone (`RoadWet.taken`).
 8. **Fog** (`:809-821`): Bevy's `apply_fog` mixed in by
    `low_ground = 1 - smoothstep(fog_top - 0.7 x height, fog_top, p.y)`.
    `fog_top`/`fog_height` come from `follow_terrain_fog`
@@ -1527,10 +1557,58 @@ model space, or the swap jumps.
   focus or eye is over the hall, hides `RoofFixture`s, and writes the material
   only on a change (`:145-151`). The shader discards above the cut, sorts
   fragments by normal into floor and wall, paints plates, walkway lines, the
-  car's bay, the door band and grate on the floor and steel-grey paint on the
-  walls, and computes every branch so `fwidth` stays in uniform control flow
-  (`cutaway.wesl:92-153`). Only the main and deferred passes cut: "shadows still
+  car's bay, the door band and grate on the floor (`floor_surface`, one call
+  site; a classic and a procedural function) and steel-grey paint on the
+  walls (`wall_surface`, below), and computes every branch so `fwidth` stays in
+  uniform control flow.
+  The procedural floor reads the baked `steel_plate` maps through the same
+  three plate bindings (`Cutaway::set_detail` swaps them with the detail),
+  hashes each plate's cell for tone, wear and newness, and layers polish
+  (`car_tracks`, `walkway_lane`), groove dirt, oil (`oil_spots`), rust, the
+  worn paint and the rain at the door (`wet_surface`) over the map. Order in
+  the function: everything that takes a derivative (maps, `band`, `stripes`,
+  `grating`, the tread normal's `dpdx`) first, then the loops (`fbm`,
+  `worley`), then the water. The walls are one call, `wall_surface(in, local,
+  normal, lit_normal, base) -> Wall`, with a classic `@else` twin that is the
+  old code verbatim; `with_wall_detail` and `wall_occlusion` are paired the
+  same way so classic's arithmetic is untouched. Procedurally it samples the
+  `painted_steel` maps (bindings 110-113, one repeating sampler, wall meters
+  `(along, -y) / 2` so the map's up is the wall's up) and the shell grime
+  (114-115, the shell's own `in.uv` through `shell_uv`), builds panel seams
+  (`line_cover`, `groove`), the chip cover (`chip_chance` above the baked
+  field `a`, edges by `fwidth(field)`, averaged to the share when wider than
+  the 5 cm chips, `CHIP_GRAIN`), primer ring, bare steel and rust, the paint-layer edge normal (the
+  surface gradient of the cover's screen derivatives), rust streaks
+  (`rust_streaks`) and the outer faces' rain (`wet_surface`). Why not
+  stochastic tiling: it would blend the chip field and lose the edges the
+  threshold makes. Why the mask is baked: the scan's blotches are chart-sized
+  lumps of colour; its blur keeps the panels' slow shading only. The mask
+  comes from `prepare_hangar_textures.py --shell-grime` (the runtime GLB's
+  base colour is a BC7 KTX2, which the tool decodes through a DDS header).
+  Only the main and deferred passes cut: "shadows still
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
+- **Apron** (`cutaway.wesl`, procedural detail only). The floor's layers are a
+  `FloorSurface` (colour, roughness, metallic, normal, AO); one call,
+  `apron_over(plates, ...)`, returns them unchanged in classic and, in a
+  procedural detail, mixes in `apron_concrete` for the fragments past
+  `APRON_Z` (14.25 m, the door) by a pixel-wide edge. `apron_concrete` reads
+  the baked `concrete` set (albedo, normal, surface R AO, G roughness, B height,
+  A cracks; bindings 130-133, `textureSampleGrad` with the fragment's own
+  derivatives, so it may sit in a branch) laid as 4 m slabs: each slab starts
+  at its own hashed offset into the (torus) tile, so the repeat never lines up
+  and the join falls under a joint, a groove 18 mm wide every 4 m (`groove`,
+  `line_cover`; x at -2 + 4n, z from the door). Cracks are the baked field
+  where a macro `fbm` lets them show (`CRACK_GATE`), leaning the normal by the
+  field's slope; the car's wheel tracks (`apron_tracks`, from `bay_pose`) rub
+  the slabs dark and smooth; `apron_oil` leaves a few clustered drips by the
+  door (one per 1.1 m cell at most); dirt tints the front wall's foot off the
+  door. Rain: the concrete is porous (`wet_surface`, porosity 1), puddles stand
+  in the hollows (`hollow_at`, world position, so they carry on from the
+  terrain's) and fill the joints first, and ripple while it rains
+  (`apron_time` is 0 in the deferred prepass, like the terrain's `wet_time`).
+  `Cutaway::set_detail` loads the three maps for `Procedural`/`Unfiltered` and
+  drops them in classic (`sync_surface_detail` calls it); `preload_concrete`
+  (Startup) holds them for the splash in a procedural detail.
 - **Props** (`base/props.rs:14`): hangar-local position, yaw, scale and
   hand-measured pillars. The anomaly field-notes poster is a static, lit
   wall-backed mesh: its copy comes from `ui/text.rs`, baked with original

@@ -544,7 +544,24 @@ the stalker stands still.
   (moss) and `terrain_texture_1.webp` (bare ground); those source sheets are not
   checked in, only the extracted maps in `assets/textures/terrain`. The shader blends irregular
   patches over the terrain masks, uses the heights for shallow parallax, and adds
-  snow on high, gentler slopes. Steep ground (the cut banks and fill faces of
+  snow on high, gentler slopes. Under the procedural surface detail the open
+  ground's grass and earth maps are the baked `grass` and `soil` sets instead
+  (see *Surface maps*): 3 m tiles in place of the swatches' 2.3 m and 1.8 m,
+  the patch noise's warp 1.3 m (`GroundScale`, `ground_scale()`
+  in `terrain.wesl`, a pair of whole functions chosen by `SURFACE_PROCEDURAL`;
+  the swatches' 1.9 m and 1.7 m). The warp is value noise over 4 m cells, so it
+  stretches the maps by at most 1 / (1 - 0.375 k) for k metres of warp: under
+  twofold at 1.3 m, and a fold (mirrored patches, streaks) from 2.67 m, which
+  is why the first procedural values, 2.5 m and 2.8 m, smeared the soil. There is
+  no parallax slide (the swatches' height slides 0.07 m): the sets' pebbles and
+  blades are real size, and a slide read from a 1.5 mm height field changes from
+  pixel to pixel and drops mips along the view, a smear that follows the camera. Their normals read
+  y up the texture (`ground_gradient`'s procedural variant flips y, as the rock and
+  asphalt do). Everything else about the ground, the blend by `exposed`, the
+  slide, the road, mud and rain, is the same; classic keeps the swatches and
+  loads none of the new maps (`assets::ground_maps`,
+  `GroundLayers::draw_ground_at`, which `sync_surface_detail` calls again on a
+  preset change). Steep ground (the cut banks and fill faces of
   the haul ramps, pit walls, the Zone's western scarps) is dressed in rock:
   `tools/prepare_rock_textures.py` takes a 320 px fractured patch of the
   `rock-17m` scan's 4K base colour (assets workspace,
@@ -589,10 +606,11 @@ the stalker stands still.
   Rust: `Ramp { rise_h, drain_h }` and `level`); `raining` is 1 while the sky
   is rain (rain days are on or off for now). A rain day that follows another
   starts wet and full. `world/surface_sync.rs` writes them as `surface_weather`
-  (wet, puddles, raining) on the terrain material in `InGame`, paused too, only
-  in `Procedural`/`Unfiltered`, when a lane moved by more than 1/512 or should
-  be exactly dry (0) or full (1) and is not; the hangar shell's uniform stays
-  unwritten until its surfaces read it.
+  (wet, puddles, raining) on the terrain and the hangar shell's materials in
+  `InGame`, paused too, only in `Procedural`/`Unfiltered`, when a lane moved by
+  more than 1/512 or should be exactly dry (0) or full (1) and is not (the shell's
+  floor reads them for the rain blown in at the door, its apron for the rain on
+  the concrete).
 - **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/{field,render}.rs`,
   `assets/shaders/ground_fog.wesl`): a custom render pass (after the main pass)
   raymarches a thin layer that follows the terrain or open water. Its top sits
@@ -1330,7 +1348,20 @@ the stalker stands still.
   Where the mask's alpha is set, the shader paints four maps baked from one
   photo by `tools/prepare_asphalt_textures.py` (`assets/textures/terrain/asphalt_{albedo,normal,surface,crack}.ktx2`,
   bindings 110-113: 184 px native crops, BC7 with mip chains) over the tar.
-  The mips are the distance versions; there is no second set. Rebuild the maps
+  The mips are the distance versions; there is no second set (classic: the
+  procedural detail reads the baked `asphalt` set, `assets/textures/surface/asphalt_{albedo,normal,surface}.ktx2`,
+  in the same bindings 110-112: a 2 m tile (`ASPHALT_TILE`) at 1 mm a texel,
+  binder, three sizes of aggregate (stones of 1.5 to 26 mm, packed close, from
+  near-black to pale, so a pixel of 8 or 16 mm still sees the coarse ones) with polished tops (surface A, which the
+  rain turns to mirrors at roughness 0.1, `wet_road`), a 6.8 mm relief
+  (`GRAIN_DEPTH`), roughness stored as roughness and widened by the normals'
+  lost length (Toksvig, read from one plain tap of the normal map, not from the
+  blended normal, whose length follows the lattice); beyond the march
+  (`RELIEF_NEAR`) the single step reads the grain's height as it is; the relief march and the crack decals, `asphalt_crack`,
+  and the Zone's road kit strip are unchanged. In the rain `wet_road` replaces
+  the ground's wet model on the tar: strong darkening (porosity 0.7), water
+  standing first in the tyre ruts (the road mask's green) and the decal cracks,
+  deepest first, as the `puddles` rise, rings while it rains). Rebuild the maps
   from the photo kept in the assets workspace (needs Pillow, numpy and the `ctt`
   CLI; the PNGs they are encoded from go to `--sources`):
 
@@ -1573,10 +1604,15 @@ the stalker stands still.
   and its bottom under the lowest, so no edge shows a gap; it is metal
   underfoot (`Terrain::footing_at`) and its own tooltip (`Place::Helipad`).
   Its maps, `textures/helipad/pad_{albedo,normal,surface}.png`, are the
-  hangar floor's plates tiled 8 by 8 into 1024 px with worn paint baked on (a
-  white border, a yellow touchdown ring and a white H, matte, chipped by seeded
-  wear): `python3 tools/bake_helipad.py assets/textures/hangar
-  assets/textures/helipad`.
+  `concrete` set's tile (4 m, from its source PNGs) filtered to the pad's 12.7
+  mm texel in linear light (normals averaged and renormalized) and tiled 6.5
+  times over 2048 px, with worn paint baked on (a white border, a yellow
+  touchdown ring and a white H, matte, chipped by seeded wear); the surface map
+  keeps the concrete's AO and roughness and has no metal (the pad's material
+  multiplies it): `python3 tools/bake_helipad.py
+  ~/Projects/agentic/archive/RoadSide-Picnic/textures/surface
+  assets/textures/helipad`. The pad stays a `StandardMaterial` until the scan
+  overlay takes it.
   The helicopter (`RESCUE_HELICOPTER`, 22 m per model unit: a 19 m fuselage
   under a 21 m rotor) faces north on the pad. It flies with the Institute
   helicopters' model (`Helicopter::on_call`): no survey, it waits on its pad
@@ -2109,7 +2145,8 @@ the stalker stands still.
   over `medium/hangar.glb`. The shell's material (`base/cutaway.rs`,
   `shaders/cutaway.wesl`) repaints it as an industrial hall: steel floor
   plates (`textures/hangar/`, cut from the reference board by
-  `tools/prepare_hangar_floor.py`) with yellow walkway lines beside the
+  `tools/prepare_hangar_floor.py`; in the procedural detail the baked
+  `steel_plate` set, see **Procedural surfaces**, worn by live layers) with yellow walkway lines beside the
   exhibit rows, the parked car's bay, a trench grate and hazard band at the
   door, and steel-grey walls with a hazard band at their foot. The walkway
   lines are shader constants: move them with the exhibit rows. A stronger
@@ -2605,7 +2642,22 @@ the stalker stands still.
   toward the mesh's; all feathered out by the B taper so a 13.5 m or a 31.5 m
   disc fades into the surrounding ground), dry heat patches' baked soil and glaze streaks
   along linked bolts; a heat patch or bolt overlapping a bald paints over the
-  mud. `cargo test --release --test terrain_shader -- --ignored` compiles
+  mud. Procedural detail (`SURFACE_PROCEDURAL`, `terrain.wesl` `mud_ground`,
+  bindings 126-128): the baked `mud` set (3 m tile, 1024 squared, 2.9 mm a
+  texel: clods in two warped layers (14 and 7 cm cells, each shifted by a smooth
+  noise of up to 4 and 2.4 cm so no lattice shows), crumbs, smeared ridges and broad ruts; A the troughs' water
+  film) sets the colour (times the broad tone noise), roughness and normal in
+  place of the earth map's grain, sampled by `stochastic_turned` (each 3 m
+  lattice point turns the maps by its own angle, the normal's xy turned back) with
+  the highlight's widening (Toksvig) from one plain tap of the normal map; the puddle share is no longer 2-5 % but
+  grows with the weather's `puddles` (`surface_weather.y`): the hollow depth
+  under which water stands climbs from `MUD_PUDDLE_DRY` 0.25 (today's 2 %) to
+  `MUD_PUDDLE_FULL` 0.39 (a quarter of the mud, the hollows' 25th percentile),
+  the maps' height joining the noises in the hollows, the troughs' film
+  thickens with it, the puddles flatten the normal and ripple while it rains
+  (`mud_normal`). Classic keeps the old block word for word (`mud_ground`'s
+  other variant) and binds the default image in 126-128.
+  `cargo test --release --test terrain_shader -- --ignored` compiles
   `terrain.wesl` offline the way Bevy's shader cache does (WESL imports resolved
   from the cargo registry's Bevy sources, shader defs as features) and validates
   it with naga, for the forward, forward + `DISTANCE_FOG` and deferred-prepass
@@ -4808,7 +4860,9 @@ the stalker stands still.
   `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED`), each built with the detail of
   the day, and `world/surface_sync.rs` sets it again when the resource changes,
   which specializes them again (a hitch, once). `Classic` runs today's shaders
-  and maps; `Procedural` adds, so far, the wet ground: in the open (not under
+  and maps; `Procedural` replaces the surfaces described under *Surface maps* below
+  (the open ground's soil and grass, the mud, the asphalt, the hangar's floor,
+  walls and apron, `wet_road`), and adds the wet ground: in the open (not under
   the hangar's shell, not on snow, mud or the marsh) `terrain.wesl`'s
   `wet_ground` darkens the ground by its porosity, glosses it, stands puddles
   in the hollows of level ground (`hollow_at`, 1-2.4 m noise, fuller hollows
@@ -4816,24 +4870,144 @@ the stalker stands still.
   library is `assets/shaders/surface/{noise,filter,layers,wet}.wesl`, imported
   as `package::shaders::surface::<module>`; the shaders' own functions
   (`band`, `stripes`, `grating`, `stochastic`, `map_mean`, `patch_hash`) moved
-  there. `SURFACE_UNFILTERED` makes `shows` always 1: the feature fade by
+  there. `stochastic` takes its four lattice weights from `lattice_weights`:
+  classic's are bilinear, the procedural ones are raised to the fourth power and
+  renormalised, so one copy dominates and sparse features (the mud's clods, the
+  asphalt's aggregate) do not ghost where copies cross. That changes every
+  procedural user of `stochastic`: the asphalt's grain, albedo, normal and
+  surface (`old_asphalt`, `grain_depth`) and the rock's three maps (`rock_layer`).
+  `stochastic_turned` (procedural mud only) also turns each lattice point's copy
+  by its own hashed angle and turns the normal's xy back, so no ridge or rut runs
+  the world's way on every bald. `SURFACE_UNFILTERED` makes `shows` always 1: the feature fade by
   pixel footprint off. `tests/surface_check.wesl` is a test-only harness (kept out of
-  `assets/`) that calls every library function; `tests/terrain_shader.rs` compiles terrain, cutaway
+  `assets/`) that calls the library functions (all but the lattice helpers `lattice_weights`, `lattice_offset` and `stochastic_turned`, which terrain.wesl reaches); `tests/terrain_shader.rs` compiles terrain, cutaway
   and the harness in every variant (`cargo test --release --test terrain_shader
   -- --ignored`). The wet model skips any road (`WetCover.road` is gravel or tar,
-  `max(road.r, road.b)`; gravel still drinks, only tar sets the porosity), and
+  `max(road.r, road.b)`; gravel still drinks, only tar sets the porosity; tar's own rain, ruts and cracks filling, is `wet_road`), and
   heat patches and bolt glass (`dry`, `glass`) like snow, mud and the marsh. It
   returns early when both `surface_weather.x` (wet) and `.y` (puddles) are 0, the
   puddles draining past the ground's drying; the sync writes only in a
-  procedural detail, snaps a lane that should be exactly 0 or 1, and leaves the
-  hangar shell's uniform alone until its surfaces read it.
+  procedural detail, snaps a lane that should be exactly 0 or 1, and writes the
+  hangar shell's uniform the same way (its floor and apron read it).
+  *The hangar floor* (`floor_surface` in `cutaway.wesl`, two whole functions
+  chosen by `SURFACE_PROCEDURAL`; classic is today's code moved there
+  unchanged). In the procedural detail the plate bindings (102-107) hold the
+  `steel_plate` set instead of `textures/hangar/floor_*.png`
+  (`assets::hangar_floor_maps`, swapped by `Cutaway::set_detail` when the detail
+  changes; preloaded for a procedural start). The map is sampled once, with no
+  stochastic tiling: the plates are a grid. The shader finds a plate's cell
+  from the same layout as the bake (`PLATE_SIZE` 1.0 x 1.5 m, `PLATE_STAGGER`
+  the middle column's 0.75 m, pinned to the bake's `PLATE_M` and
+  `PLATE_STAGGER_M` by a test) and hashes it for the plate's tone (plus or minus
+  8 %), its wear and whether it is new (12 %, brighter, unworn). Live layers:
+  traffic polish along the car's two wheel tracks from its bay to the door
+  (`car_tracks`, `TRACK_HALF` 0.85 m) and the walkways (`walkway_lane`), which
+  bares the tread's tops (the map's A channel; bright, metallic, smoother);
+  dirt in the grooves (the flats between the lozenges and the seams, from A and
+  the height in B), more toward the walls and the door; oil spots (`oil_spots`,
+  Worley cells, common within `OIL_REACH` of the bay and the repair stand
+  `REPAIR_STAND`, rare elsewhere, 2 cm soft edges); rust only in the damp (a
+  4 m belt inside the door and 1.5 m along the walls, patchy, never on the
+  polish). Today's lines, bay, hazard band and grate are painted under the same
+  wear (thinner where worn and in grooves). Specular anti-aliasing: Toksvig from
+  the normal map's length (what the mips lost of the tread), then
+  `specular_aa` from the tread normal's screen derivatives. Wet: steel porosity
+  0.1; within `RAIN_REACH` (3 m) of the door and `DOOR_HALF_WIDTH` it is
+  darkened and glossed by `surface_weather.x` and water stands in the grooves
+  by `surface_weather.y` (`wet_surface`, mirror-flat). No ripples there. The
+  map's B channel is height, not metallic as in the old swatch: metal comes
+  from the live wear. The shader takes derivatives (the walls', then the floor's
+  own, which come first in `floor_surface`) before any loop or branch; a new
+  layer must keep to that.
+  *Hangar walls* (`Procedural` and `Unfiltered`; `cutaway.wesl`'s `wall_surface`,
+  one call from `fragment`; classic keeps the old code in its `@else`
+  twin, and `with_wall_detail` and `wall_occlusion` return what the scan had):
+  the walls (`on_wall`) are the `painted_steel` set (2 m tile on the wall's own
+  (along, up) meters, not stochastic: the chip field must keep its edges) under
+  a grime read from `textures/hangar/shell_grime.ktx2` (BC4, 512 px, in the
+  shell's UVs) instead of `0.5 + 2 * luma(scan)`: the scan's tone survives only
+  as a slow shading of plus or minus 15 % (`GRIME_RANGE`; the mask is stretched
+  so its 98th percentile of deviation spans 0 to 1, 0.5 the average). Panel seams
+  lie on a 2.4 x 2.1 m grid (`PANEL`) as filtered lines (`line_cover`) with a groove
+  (`groove`) in the normal. A chip is where `chip_chance` (macro: a few percent
+  baseline, up to about a third by seams, in the kick zone, round the door frame
+  and where `dampness` is high, times a 0.35 m scatter, with rare large ones in its
+  peaks) is above the baked chip field (`paint_surface.a`), its edge antialiased by
+  `fwidth` of the field and averaged to the share chipped only where a pixel is
+  wider than the coarse chips, `CHIP_GRAIN` (5 cm; `shows` fades it from a 12 mm to
+  a 25 mm pixel): the 10 to 15 cm chips keep their edges at the walk camera's 3 to
+  10 mm pixels. Inside: a primer ring (`PRIMER_RING` in field units; grey or oxide by
+  0.6 m cell), bare steel, rust only in large chips of damp spots. The paint's
+  layer edge is a normal step (`PAINT_THICKNESS`) from the screen derivatives of
+  the chip cover (`surface_gradient`, Mikkelsen); the kick band is chipped by the
+  same mask; rust streaks run in 5 cm columns below damp seam stretches and damp
+  chip-prone spots (`rust_streaks`, a few columns by hash). The shell's outer faces
+  (normal away from the hall's middle) darken and gloss in rain through
+  `wet_surface` (`PAINT_POROSITY` 0.2); the hall stays dry. Roughness gets
+  `specular_aa` from the final normal. Bindings 110-115 of `Cutaway`
+  (`paint_albedo/normal/surface`, `shell_grime`) hold the default image in
+  classic and load on the first procedural detail (`Cutaway::set_detail`).
+  Rebake the mask with `python3 tools/prepare_hangar_textures.py --shell-grime
+  assets/models/hangar/medium/hangar.glb assets/textures/hangar/shell_grime.ktx2`
+  (decodes the GLB's BC7 base colour itself; needs numpy and `ctt`; tests
+  `tools/test_prepare_hangar_textures.py`). The chip, damp and streak constants
+  are first values to tune by eye at the walls (V2, V0).
+  *Apron* (`cutaway.wesl`, procedural detail; classic keeps the plates):
+  the shell's flat faces past the door (hall-local z over 14.25, about 4.5 m deep
+  and 34 m wide) are poured concrete from the `concrete` set at 4 m a slab:
+  every slab reads its own random offset of the tile, joints (18 mm wide, 7 mm
+  deep) every 4 m (x at -2 + 4n, z from the door), the set's cracks where a
+  macro layer lets them show, dark smooth tyre tracks continuing the car's
+  from its bay, a few oil drips (about a seventh of the 1.1 m cells by the door
+  in clusters), dirt along the front wall's foot, and in rain strong darkening
+  (porosity 1), puddles in the hollows and the joints first, and ripples. The
+  shell holds the set's maps only in a procedural detail (bindings 130-133),
+  loaded and dropped with the detail, preloaded at start-up when procedural.
+  Walk: V4 dry and rain (`-x 845 -z -85`).
   *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
-  `assets/textures/surface/`): three generated sets, `steel_plate` (3 m tile,
+  `assets/textures/surface/`): seven generated sets, `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
-  field) and `concrete` (4 m, 1.95 mm, A the crack depth), each an albedo, a
-  normal and a surface map (R AO, G roughness, B height, A the set's own
-  channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. No material
-  loads them yet. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
+  field), `concrete` (4 m, 1.95 mm, A the crack depth), `soil` (3 m, 1.46 mm,
+  A the share that is stone), `grass` (3 m, 1.46 mm, A the moss), `mud` (3 m,
+  1024 squared: 2.9 mm, A the troughs' water film) and `asphalt` (2 m, 0.98 mm,
+  A the polished aggregate tops), each an albedo, a normal and a surface map (R
+  AO, G roughness, B height, A the set's own channel) of 2048 squared (a
+  `Recipe`'s `size`; the mud's is 1024) in KTX2 with a full mip chain, in Git
+  LFS. The hangar floor loads `steel_plate`, the hangar walls `painted_steel`
+  and the apron `concrete` from the procedural detail on (see *The hangar
+  floor*, *Hangar walls* and *Apron*); the helipad's maps are baked from
+  `concrete`'s sources (`tools/bake_helipad.py`); the terrain loads `soil`,
+  `grass`, `mud` and `asphalt` in the procedural detail (`GroundLayers::set_detail`
+  loads them, and drops the photo asphalt maps, on a change of detail, from
+  `world/surface_sync.rs`; classic loads no mud). A procedural start preloads
+  every one of them (`preload_game_assets`: the ground, asphalt, mud, floor and
+  `painted_steel` sets, with the tier's sampler, and `shell_grime.ktx2`, with
+  the loader's default, and the apron's `concrete` by `preload_concrete`), so the splash waits for them; a
+  switch to procedural at run time cannot, so `GroundLayers::set_detail` logs
+  `Surfaces: loading the ... ground maps` and the ground draws once they are in. `soil` and `grass` keep the
+  scales the terrain shader reads from the swatches they
+  replace: R (occlusion) with a mean of 0.45 (`occlusion_mean`, about the
+  classic maps' 0.41 earth and 0.46 grass: the cavities alone leave 0.93 and
+  0.80, which the shader's `mix(1, r, 0.6)` turned into +48 % ambient light; the
+  bake weights R by the texel's height, `0.35 + 0.65 h`, because lows lie in the
+  highs' shade, and scales it to the mean), mean albedo of `earth_albedo.png` and `grass_albedo.png` (linear
+  0.054 0.044 0.035 and 0.046 0.038 0.026; the shader tints them by `stone` and
+  `moss` as before), G in the swatches' scale (the shader maps 0 to roughness
+  0.34 and 1 to 0.98; a mean near 0.29 for soil and 0.38 for grass) and B (height)
+  near 0.35 in the classic maps, which the patch blend and the slide read; the
+  procedural terrain's relief is 0, so B there only feeds the shader's blends. `soil` is `soil_micro`'s
+  pebbles in a dark bed, grit and grain, under 6 to 18 cm clods (`ground_clods`,
+  one to a 10 cm cell) and gravel patches (a broad noise, dirt to gravel); a
+  clod's rim melts into the dirt (`CLOD_RIM_RISE`), its tone varies in brightness
+  with a hair of warm or cool (about 3 % in R against B, so the hue stays the
+  swatch mean's) and the albedo mean stays pinned to classic's.
+  `grass` (`grass_micro`) is short
+  blades lying every which way, fallen leaves and moss patches
+  (`flat_things`: capsules, one to a Worley cell, turned and narrowing toward
+  their ends), under 5 to 16 cm litter clumps (the dark ones are dead leaves
+  heaped). Neither goes darker than `GROUND_SHADE_FLOOR` (0.12) of its set's
+  colour, which the spans of the clods and patches would otherwise reach near
+  black; a pixel of 12 mm still sees their contrast (`luminance_cv` at least 0.4). Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
   cargo test --profile playtest bake_surface_maps -- --ignored --nocapture`,
   then `python3 tools/encode_surface_maps.py target/surface-bake
   assets/textures/surface --sources <png dir>`.
