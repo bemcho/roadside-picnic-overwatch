@@ -1330,7 +1330,17 @@ the stalker stands still.
   Where the mask's alpha is set, the shader paints four maps baked from one
   photo by `tools/prepare_asphalt_textures.py` (`assets/textures/terrain/asphalt_{albedo,normal,surface,crack}.ktx2`,
   bindings 110-113: 184 px native crops, BC7 with mip chains) over the tar.
-  The mips are the distance versions; there is no second set. Rebuild the maps
+  The mips are the distance versions; there is no second set (classic: the
+  procedural detail reads the baked `asphalt` set, `assets/textures/surface/asphalt_{albedo,normal,surface}.ktx2`,
+  in the same bindings 110-112: a 2 m tile (`ASPHALT_TILE`) at 1 mm a texel,
+  binder, three sizes of aggregate with polished tops (surface A, which the
+  rain turns to mirrors at roughness 0.1, `wet_road`), a 6.8 mm relief
+  (`GRAIN_DEPTH`), roughness stored as roughness and widened by the normals'
+  lost length (Toksvig); the relief march and the crack decals, `asphalt_crack`,
+  and the Zone's road kit strip are unchanged. In the rain `wet_road` replaces
+  the ground's wet model on the tar: strong darkening (porosity 0.7), water
+  standing first in the tyre ruts (the road mask's green) and the decal cracks,
+  deepest first, as the `puddles` rise, rings while it rains). Rebuild the maps
   from the photo kept in the assets workspace (needs Pillow, numpy and the `ctt`
   CLI; the PNGs they are encoded from go to `--sources`):
 
@@ -2605,7 +2615,19 @@ the stalker stands still.
   toward the mesh's; all feathered out by the B taper so a 13.5 m or a 31.5 m
   disc fades into the surrounding ground), dry heat patches' baked soil and glaze streaks
   along linked bolts; a heat patch or bolt overlapping a bald paints over the
-  mud. `cargo test --release --test terrain_shader -- --ignored` compiles
+  mud. Procedural detail (`SURFACE_PROCEDURAL`, `terrain.wesl` `mud_ground`,
+  bindings 126-128): the baked `mud` set (3 m tile, 1024 squared, 2.9 mm a
+  texel: clods, crumbs, smeared ridges and broad ruts; A the troughs' water
+  film) sets the colour (times the broad tone noise), roughness and normal in
+  place of the earth map's grain; the puddle share is no longer 2-5 % but
+  grows with the weather's `puddles` (`surface_weather.y`): the hollow depth
+  under which water stands climbs from `MUD_PUDDLE_DRY` 0.25 (today's 2 %) to
+  `MUD_PUDDLE_FULL` 0.39 (a quarter of the mud, the hollows' 25th percentile),
+  the maps' height joining the noises in the hollows, the troughs' film
+  thickens with it, the puddles flatten the normal and ripple while it rains
+  (`mud_normal`). Classic keeps the old block word for word (`mud_ground`'s
+  other variant) and binds the default image in 126-128.
+  `cargo test --release --test terrain_shader -- --ignored` compiles
   `terrain.wesl` offline the way Bevy's shader cache does (WESL imports resolved
   from the cargo registry's Bevy sources, shader defs as features) and validates
   it with naga, for the forward, forward + `DISTANCE_FOG` and deferred-prepass
@@ -4821,19 +4843,23 @@ the stalker stands still.
   `assets/`) that calls every library function; `tests/terrain_shader.rs` compiles terrain, cutaway
   and the harness in every variant (`cargo test --release --test terrain_shader
   -- --ignored`). The wet model skips any road (`WetCover.road` is gravel or tar,
-  `max(road.r, road.b)`; gravel still drinks, only tar sets the porosity), and
+  `max(road.r, road.b)`; gravel still drinks, only tar sets the porosity; tar's own rain, ruts and cracks filling, is `wet_road`), and
   heat patches and bolt glass (`dry`, `glass`) like snow, mud and the marsh. It
   returns early when both `surface_weather.x` (wet) and `.y` (puddles) are 0, the
   puddles draining past the ground's drying; the sync writes only in a
   procedural detail, snaps a lane that should be exactly 0 or 1, and leaves the
   hangar shell's uniform alone until its surfaces read it.
   *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
-  `assets/textures/surface/`): three generated sets, `steel_plate` (3 m tile,
+  `assets/textures/surface/`): five generated sets, `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
-  field) and `concrete` (4 m, 1.95 mm, A the crack depth), each an albedo, a
-  normal and a surface map (R AO, G roughness, B height, A the set's own
-  channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. No material
-  loads them yet. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
+  field), `concrete` (4 m, 1.95 mm, A the crack depth), `mud` (3 m, 1024
+  squared: 2.9 mm, A the troughs' water film) and `asphalt` (2 m, 0.98 mm, A
+  the polished aggregate tops), each an albedo, a normal and a surface map (R
+  AO, G roughness, B height, A the set's own channel) of 2048 squared (a
+  `Recipe`'s `size`) in KTX2 with a full mip chain, in Git LFS. Only the terrain
+  reads `mud` and `asphalt`, in the procedural detail: `GroundLayers::set_detail`
+  loads them (and drops the photo asphalt maps) on a change of detail, from
+  `world/surface_sync.rs`, and classic loads no mud. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
   cargo test --profile playtest bake_surface_maps -- --ignored --nocapture`,
   then `python3 tools/encode_surface_maps.py target/surface-bake
   assets/textures/surface --sources <png dir>`.

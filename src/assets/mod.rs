@@ -76,6 +76,14 @@ pub const SURFACE_CONCRETE_ALBEDO: &str = "textures/surface/concrete_albedo.ktx2
 pub const SURFACE_CONCRETE_NORMAL: &str = "textures/surface/concrete_normal.ktx2";
 #[expect(dead_code)]
 pub const SURFACE_CONCRETE_SURFACE: &str = "textures/surface/concrete_surface.ktx2";
+/// The balds' mud (1K maps) and the roads' asphalt (the crack decal stays
+/// `TERRAIN_ASPHALT_CRACK`); loaded only by the procedural surfaces.
+pub const SURFACE_MUD_ALBEDO: &str = "textures/surface/mud_albedo.ktx2";
+pub const SURFACE_MUD_NORMAL: &str = "textures/surface/mud_normal.ktx2";
+pub const SURFACE_MUD_SURFACE: &str = "textures/surface/mud_surface.ktx2";
+pub const SURFACE_ASPHALT_ALBEDO: &str = "textures/surface/asphalt_albedo.ktx2";
+pub const SURFACE_ASPHALT_NORMAL: &str = "textures/surface/asphalt_normal.ktx2";
+pub const SURFACE_ASPHALT_SURFACE: &str = "textures/surface/asphalt_surface.ktx2";
 /// Typewritten anomaly field notes, baked by `tools/bake_hangar_poster.py`.
 pub const HANGAR_ANOMALY_POSTER: &str = "textures/hangar/anomaly_signatures.jpg";
 pub const VEGETATION_DEAD_FOREST: &str = "models/vegetation/medium/dead_forest.glb";

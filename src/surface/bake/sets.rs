@@ -3,7 +3,9 @@
 
 use std::num::NonZero;
 
-use super::patterns::{Sample, Stones, crack_field, saturate, stones, tread_plate, trowel};
+use super::patterns::{
+    Sample, Stone, Stones, crack_field, saturate, smoothstep, stones, tread_plate, trowel,
+};
 use super::torus::{Field, mix};
 
 /// One point of a surface.
@@ -22,6 +24,8 @@ pub struct Recipe {
     /// The maps' file names start with it.
     pub name: &'static str,
     pub tile_m: f32,
+    /// Texels to a side of the baked maps.
+    pub size: usize,
     /// The lowest and highest height: 0 and 1 in the height map.
     pub relief_m: [f32; 2],
     /// The mean linear colour the albedo is scaled to.
@@ -35,13 +39,14 @@ pub struct Recipe {
 }
 
 /// The sets baked, in the order they were added.
-pub const RECIPES: [Recipe; 3] = [STEEL_PLATE, PAINTED_STEEL, CONCRETE];
+pub const RECIPES: [Recipe; 5] = [STEEL_PLATE, PAINTED_STEEL, CONCRETE, MUD, ASPHALT];
 
 /// The hangar's floor. Extra: the raised tread. The mean is today's
 /// `textures/hangar/floor_albedo.png`.
 const STEEL_PLATE: Recipe = Recipe {
     name: "steel_plate",
     tile_m: 3.0,
+    size: 2048,
     relief_m: [-0.0045, 0.0065],
     albedo: [0.123, 0.102, 0.085],
     cavity_m: 0.002,
@@ -54,6 +59,7 @@ const STEEL_PLATE: Recipe = Recipe {
 const PAINTED_STEEL: Recipe = Recipe {
     name: "painted_steel",
     tile_m: 2.0,
+    size: 2048,
     relief_m: [-0.0005, 0.0002],
     albedo: [0.20, 0.23, 0.25],
     cavity_m: 0.0002,
@@ -66,11 +72,43 @@ const PAINTED_STEEL: Recipe = Recipe {
 const CONCRETE: Recipe = Recipe {
     name: "concrete",
     tile_m: 4.0,
+    size: 2048,
     relief_m: [-0.002, 0.001],
     albedo: [0.165, 0.155, 0.14],
     cavity_m: 0.0008,
     even_extra: false,
     texel: concrete,
+};
+
+/// The balds' churned ground: clods, crumbs, smeared ridges and broad ruts,
+/// dark and wet. 3 mm a texel is plenty under a stalker's boots, and the 1K
+/// maps save a third of the set's video memory. Extra: the water film in the
+/// troughs, which the rain fills (`mud_ground`, terrain.wesl). The mean is the
+/// shader's old silt at its middle tone.
+const MUD: Recipe = Recipe {
+    name: "mud",
+    tile_m: 3.0,
+    size: 1024,
+    relief_m: [-0.02, 0.04],
+    albedo: [0.047, 0.047, 0.030],
+    cavity_m: 0.01,
+    even_extra: false,
+    texel: mud,
+};
+
+/// The roads' tar in the four-map layout the shader already reads (the crack
+/// decal stays today's file). Extra: the polished tops of the aggregate, worn
+/// flat and glossy, which the rain turns to mirrors. The mean is today's
+/// `asphalt_albedo` (`ALBEDO_LUMINANCE` in tools/prepare_asphalt_textures.py).
+const ASPHALT: Recipe = Recipe {
+    name: "asphalt",
+    tile_m: 2.0,
+    size: 2048,
+    relief_m: [-0.0008, 0.006],
+    albedo: [0.085, 0.085, 0.087],
+    cavity_m: 0.0015,
+    even_extra: false,
+    texel: asphalt,
 };
 
 fn shaded(color: [f32; 3], shade: f32) -> [f32; 3] {
@@ -135,6 +173,68 @@ fn concrete(sample: &Sample) -> Texel {
             + 0.0001 * arcs,
         roughness: saturate(0.83 + 0.18 * grain - 0.06 * arcs.abs() - 0.08 * aggregate.cover),
         extra: crack_field(sample, 101),
+    }
+}
+
+fn mud(sample: &Sample) -> Texel {
+    let layer = |cell_m, share, radius| Stones {
+        cell_m,
+        share,
+        radius,
+    };
+    let clods = stones(sample, layer(0.12, 0.5, [0.3, 0.7]), 131);
+    let crumbs = stones(sample, layer(0.03, 0.6, [0.25, 0.6]), 133);
+    let clod_h = clods.cover * clods.rise * 0.02;
+    let crumb_h = crumbs.cover * crumbs.rise * 0.004;
+    let ridges = sample.streaks(0.045, 0.5, 137);
+    let ruts = sample.streaks(0.35, 1.5, 139);
+    let grain = sample.fbm(0.012, 3, 0.5, 141);
+    let tone = sample.fbm(0.4, 4, 0.55, 143);
+    let height_m = clod_h.max(crumb_h) + 0.006 * ridges + 0.01 * ruts + 0.0015 * grain;
+    // The troughs: where the ground lies low in its ruts and between clods.
+    let trough = (1.0 - clods.cover) * (0.2 + 0.8 * smoothstep(0.1, 0.9, 0.5 - ruts));
+
+    let mut shade = 1.0 + 0.3 * tone + 0.25 * grain - 0.2 * ridges.abs();
+    shade *= mix(1.0, mix(0.6, 1.5, clods.tone), clods.cover * 0.7);
+    shade *= mix(1.0, mix(0.7, 1.3, crumbs.tone), crumbs.cover * 0.5);
+    shade *= 1.0 - 0.3 * trough;
+    Texel {
+        albedo: shaded(MUD.albedo, shade),
+        height_m,
+        roughness: saturate(0.62 + 0.15 * grain - 0.1 * clods.cover - 0.25 * trough),
+        extra: saturate(trough),
+    }
+}
+
+fn asphalt(sample: &Sample) -> Texel {
+    let layer = |cell_m, share| Stones {
+        cell_m,
+        share,
+        radius: [0.2, 0.5],
+    };
+    let coarse = stones(sample, layer(0.026, 0.4), 151);
+    let mid = stones(sample, layer(0.011, 0.6), 153);
+    let fines = stones(sample, layer(0.0035, 0.65), 157);
+    let binder = sample.fbm(0.02, 3, 0.55, 159);
+    let mottle = sample.fbm(0.25, 4, 0.5, 161);
+    // The aggregate's rounded tops, worn flat by tyres.
+    let top = |stone: Stone| stone.cover * smoothstep(0.35, 0.7, stone.rise);
+    let tops = top(coarse).max(top(mid));
+    let stone_h = |stone: Stone, height_m: f32| stone.cover * stone.rise * height_m;
+
+    let mut shade = 1.0 + 0.25 * binder + 0.25 * mottle;
+    shade *= mix(1.0, mix(0.7, 1.5, coarse.tone), coarse.cover * 0.8);
+    shade *= mix(1.0, mix(0.75, 1.35, mid.tone), mid.cover * 0.7);
+    shade *= mix(1.0, mix(0.8, 1.2, fines.tone), fines.cover * 0.5);
+    shade *= 1.0 + 0.3 * tops;
+    Texel {
+        albedo: shaded(ASPHALT.albedo, shade),
+        height_m: stone_h(coarse, 0.0045)
+            .max(stone_h(mid, 0.003))
+            .max(stone_h(fines, 0.0012))
+            + 0.0003 * binder,
+        roughness: saturate(0.9 + 0.05 * binder - 0.08 * mid.cover - 0.45 * tops),
+        extra: tops,
     }
 }
 
@@ -271,7 +371,7 @@ mod tests {
     fn every_set_repeats_with_its_tile() {
         for recipe in RECIPES {
             let tile = recipe.tile_m;
-            let at = |p| recipe.at(p, tile / 2048.0, 9);
+            let at = |p| recipe.at(p, tile / recipe.size as f32, 9);
             let span = recipe.relief_m[1] - recipe.relief_m[0];
             // A stone's edge can land either side of a tile's border by a
             // rounding error: a few steps may differ, a seam makes most.
@@ -298,7 +398,7 @@ mod tests {
         for recipe in RECIPES {
             let [low, high] = recipe.relief_m;
             for p in points(recipe.tile_m) {
-                let height = recipe.at(p, recipe.tile_m / 2048.0, 9).height_m;
+                let height = recipe.at(p, recipe.tile_m / recipe.size as f32, 9).height_m;
                 assert!(
                     (low..=high).contains(&height),
                     "{}: {height} at {p:?}",
@@ -352,6 +452,89 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_sets_are_baked_at_the_texel_sizes_the_design_names() {
+        let texel_mm = |recipe: Recipe| recipe.tile_m / recipe.size as f32 * 1000.0;
+        // Spec 5.4: asphalt 1.0 mm over 2 m, the mud 3 mm over 3 m at 1024 px.
+        assert!(
+            (texel_mm(ASPHALT) - 1.0).abs() < 0.05,
+            "{}",
+            texel_mm(ASPHALT)
+        );
+        assert!((texel_mm(MUD) - 3.0).abs() < 0.1, "{}", texel_mm(MUD));
+        assert_eq!((ASPHALT.tile_m, MUD.tile_m), (2.0, 3.0));
+        for recipe in RECIPES {
+            // The encoder wants a multiple of 4 (BC7 blocks).
+            assert_eq!(recipe.size % 4, 0, "{}", recipe.name);
+        }
+    }
+
+    /// A `const NAME: f32 = value;` of the terrain shader (the first, which is
+    /// the procedural one where it has two).
+    fn terrain_shader_const(name: &str) -> f32 {
+        let source = include_str!("../../../assets/shaders/terrain.wesl");
+        let declaration = format!("const {name}: f32 = ");
+        let value = source
+            .split_once(&declaration)
+            .and_then(|(_, rest)| rest.split_once(';'))
+            .unwrap_or_else(|| panic!("shader constant {name} is missing"))
+            .0;
+        value.trim().parse().expect("a number")
+    }
+
+    #[test]
+    fn the_terrain_shader_reads_the_sets_at_their_tile_and_relief() {
+        let relief = |recipe: Recipe| recipe.relief_m[1] - recipe.relief_m[0];
+        assert_eq!(terrain_shader_const("ASPHALT_TILE"), ASPHALT.tile_m);
+        assert!((terrain_shader_const("GRAIN_DEPTH") - relief(ASPHALT)).abs() < 1.0e-6);
+        assert_eq!(terrain_shader_const("MUD_TILE"), MUD.tile_m);
+    }
+
+    /// The mean of `read` over the texels where `extra` is above `level`
+    /// (`above`), or at and below it.
+    fn mean_where(maps: &Maps, read: &Field, above: bool, level: f32) -> f32 {
+        let picked: Vec<f32> = maps
+            .extra
+            .data
+            .iter()
+            .zip(&read.data)
+            .filter(|(extra, _)| (**extra > level) == above)
+            .map(|(_, value)| *value)
+            .collect();
+        picked.iter().sum::<f32>() / picked.len().max(1) as f32
+    }
+
+    #[test]
+    fn the_asphalts_polished_aggregate_is_smoother_and_higher_than_its_binder() {
+        let maps = ASPHALT.bake(256, 9);
+        let tops = maps.extra.data.iter().filter(|&&v| v > 0.5).count();
+        assert!(tops * 50 > maps.extra.data.len(), "tops are a few percent");
+        assert!(tops * 2 < maps.extra.data.len());
+        let smooth = mean_where(&maps, &maps.roughness, true, 0.5);
+        let binder = mean_where(&maps, &maps.roughness, false, 0.5);
+        assert!(smooth < binder - 0.15, "{smooth} against {binder}");
+        let high = mean_where(&maps, &maps.height, true, 0.5);
+        let low = mean_where(&maps, &maps.height, false, 0.5);
+        assert!(high > low + 0.2, "{high} against {low}");
+    }
+
+    #[test]
+    fn the_muds_troughs_lie_low_and_wet() {
+        let maps = MUD.bake(256, 9);
+        let wet = maps.extra.data.iter().filter(|&&v| v > 0.5).count();
+        assert!(
+            wet * 20 > maps.extra.data.len(),
+            "troughs are a share of it"
+        );
+        assert!(wet * 2 < maps.extra.data.len());
+        let trough = mean_where(&maps, &maps.height, true, 0.5);
+        let ridge = mean_where(&maps, &maps.height, false, 0.5);
+        assert!(trough < ridge - 0.05, "{trough} against {ridge}");
+        let slick = mean_where(&maps, &maps.roughness, true, 0.5);
+        let dull = mean_where(&maps, &maps.roughness, false, 0.5);
+        assert!(slick < dull - 0.05, "{slick} against {dull}");
     }
 
     #[test]

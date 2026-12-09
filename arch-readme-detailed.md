@@ -1070,6 +1070,13 @@ The fragment (`terrain.wesl:615-825`):
    wear lets the kit in, low spots first. Its gaps show the bare ground;
    today's grain modulates it only under 16 mm per pixel. One parallax step
    instead of a march: it looked the same in the playtest for one fetch.
+   Under `SURFACE_PROCEDURAL` the grain maps are the baked `asphalt` set
+   (conditional consts `ASPHALT_TILE` 2 m and `GRAIN_DEPTH` 6.8 mm, kept equal to the
+   recipe by a test; `asphalt_roughness` and `asphalt_polish` read its roughness
+   and its A channel, `OldAsphalt.crack` and `.polish` carry what the rain needs),
+   and the bald's mud is `mud_ground` (`mud` set, bindings 126-128, puddles by
+   `surface_weather.y`; classic keeps its block as the function's other variant).
+   `GroundLayers::set_detail` loads those sets' handles with the detail.
 5. **Climate** (`:705-710`): wetness darkening, alpine tint from 32 to 100 m,
    snow above `112 + noise x 29 + (1 - n.y) x 72`.
 6. **Surface** (`:751-792`): roughness, AO and normals mixed the same way;
@@ -1085,7 +1092,12 @@ The fragment (`terrain.wesl:615-825`):
    or a bank) and ripple while it rains, the ripple's gradient tilting the
    normal. The forward pass reads the clock for the ripples from `globals`; the
    deferred prepass does not bind it there, so `wet_time` is 0 under
-   `PREPASS_PIPELINE`.
+   `PREPASS_PIPELINE`. Right after it `wet_road` (procedural only) redoes the
+   tar's share of the pixel by the road's rules: porosity 0.7, water in the tyre
+   ruts (`road.g`) and decal cracks (`ROAD_BASIN_*`: the deepest fill first as the
+   puddles rise), roughness 0.1 on the polished aggregate, ripples; it blends
+   over the ground's result by the tar share, and leaves snow, mud and heat
+   patches alone (`RoadWet.taken`).
 8. **Fog** (`:809-821`): Bevy's `apply_fog` mixed in by
    `low_ground = 1 - smoothstep(fog_top - 0.7 x height, fog_top, p.y)`.
    `fog_top`/`fog_height` come from `follow_terrain_fog`

@@ -1795,14 +1795,19 @@ test, `bake_surface_maps`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
-chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far, none
-read by a material yet:
+chain, BC7; a `Recipe`'s `size`, 1024 for the mud) in `assets/textures/surface/`
+(Git LFS). Five sets so far; the terrain reads `mud` and `asphalt` under the
+procedural detail (`GroundLayers::set_detail` swaps the handles with the detail,
+`terrain.wesl`'s `mud_ground`, `asphalt_*` and `wet_road`; the crack decal keeps
+today's file), the rest are not read by a material yet:
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|
 | `steel_plate` (hangar floor) | 3 m | 1.46 mm | the raised tread |
 | `painted_steel` (hangar walls) | 2 m | 0.98 mm | the chip field |
 | `concrete` (apron, helipad) | 4 m | 1.95 mm | the crack depth |
+| `mud` (the balds) | 3 m, 1024 px | 2.9 mm | the troughs' water film |
+| `asphalt` (roads, streets, plaza) | 2 m | 0.98 mm | the polished aggregate tops |
 
 ```bash
 SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest bake_surface_maps -- --ignored --nocapture

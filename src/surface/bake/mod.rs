@@ -47,8 +47,6 @@ mod tests {
 
     use super::*;
 
-    /// 2048 texels over tiles of 2 to 4 m: 1 to 2 mm a texel.
-    const SIZE: usize = 2048;
     const SEED: u32 = 1972;
 
     #[test]
@@ -60,7 +58,7 @@ mod tests {
         );
         fs::create_dir_all(&dir).expect("create the bake directory");
         for recipe in sets::RECIPES {
-            write_set(&dir, &recipe, &recipe.bake(SIZE, SEED)).expect("write the set");
+            write_set(&dir, &recipe, &recipe.bake(recipe.size, SEED)).expect("write the set");
             println!("baked {} into {}", recipe.name, dir.display());
         }
     }
