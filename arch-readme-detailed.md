@@ -1056,7 +1056,19 @@ The fragment (`terrain.wesl:615-825`):
    on rough hillsides, a checkerboard of rock" (`:96-97`). Triplanar so quarry
    walls do not stretch (`:472`).
 3. **Grass and earth** (`:642-673`) with patch-noise warp, two rotations, a
-   parallax slide and a moss-to-stone mix by exposure.
+   parallax slide and a moss-to-stone mix by exposure. The maps, the tile
+   sizes, the warp and the slide depend on the surface detail: classic samples
+   the 128 px swatches at 2.3 m and 1.8 m a repeat (warp 1.9 m and 1.7 m, slide
+   0.07 m); procedural samples the baked `grass` and `soil` sets (3 m, warp
+   2.5 m and 2.8 m, slide 0.03 m, `ground_scale()`), whose normals have y up the
+   texture, so `ground_gradient` flips it. Same bindings 100-106 either way:
+   `GroundLayers::draw_ground_at` (`terrain_material.rs`) picks the six
+   handles by `assets::ground_maps(detail)`, at build and again from
+   `sync_surface_detail` when the preset moves the detail. Both sets take
+   today's swatch's mean albedo, G scale and B mean (`sets.rs` `SOIL`, `GRASS`),
+   so the patch blend (`earth_height - grass_height`), the gloss and the tone
+   stay. The rest of the fragment (mud, roads, rain) reads `earth` as before; mud
+   gets the soil's pebbles in its grain until its own set (`mud`) comes.
 4. **Roads** (`:677-704`): the world mask at the fragment's xz; old asphalt is
    a stochastic grain, crack decals and a 12-step relief march. In the Zone
    `old_road_wear` (`terrain.wesl:243`) rises from 0 at 20 m inside the

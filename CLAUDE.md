@@ -358,7 +358,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Section | Code |
 |---|---|
 | Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
-| Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
+| Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `src/surface/bake/sets.rs`); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs`, `shaders/terrain.wesl`, `surface/bake/`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
 | Ground fog and clouds | `world/ground_fog.rs`, `ground_fog/`, `shaders/ground_fog.wesl` |

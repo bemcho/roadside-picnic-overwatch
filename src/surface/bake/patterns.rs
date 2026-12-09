@@ -135,6 +135,101 @@ pub fn soil_micro(sample: &Sample) -> Soil {
     }
 }
 
+/// Half the width of a blade of grass lying in the map, at its middle: a blade
+/// is 3.6 mm wide, 2.5 texels of a 3 m tile baked at 2048.
+pub const BLADE_HALF_WIDTH_M: f32 = 0.0018;
+const BLADE_HALF_LONG_M: f32 = 0.012;
+const LITTER_HALF_WIDTH_M: f32 = 0.006;
+const LITTER_HALF_LONG_M: f32 = 0.022;
+
+/// One layer of flat things lying every which way, one to a cell: blades of
+/// grass and fallen leaves.
+#[derive(Clone, Copy, Debug, Default)]
+struct Flat {
+    /// The texel's share covered.
+    cover: f32,
+    /// The rounded back: 0 at the edge, 1 along the middle.
+    rise: f32,
+    /// The thing's own random shade, 0 to 1.
+    tone: f32,
+}
+
+/// Capsules about `cell_m` apart, each turned its own way and narrowing toward
+/// its ends, in `share` of the cells. A capsule cut by its cell's border ends
+/// there, as a blade under another does.
+fn flat_things(
+    sample: &Sample,
+    cell_m: f32,
+    share: f32,
+    [half_long_m, half_wide_m]: [f32; 2],
+    salt: u32,
+) -> Flat {
+    let (cells, cell_m) = sample.worley(cell_m, salt);
+    let seed = sample.seed.wrapping_add(salt);
+    if torus::random(cells.cell, seed ^ 1) >= share {
+        return Flat::default();
+    }
+    let [turn, tone] = torus::random2(cells.cell, seed ^ 2);
+    let (sin, cos) = (turn * TAU).sin_cos();
+    let [x, y] = cells.offset.map(|v| v * cell_m);
+    let (along, across) = (x * cos + y * sin, y * cos - x * sin);
+    let beyond = (along.abs() - half_long_m).max(0.0);
+    let wide = half_wide_m * (1.0 - 0.6 * saturate(along.abs() / half_long_m));
+    let distance_m = beyond.hypot(across) - wide;
+    let back = saturate(1.0 - (across / wide) * (across / wide));
+    let cover = sample.inside(distance_m);
+    Flat {
+        cover,
+        rise: back * cover,
+        tone,
+    }
+}
+
+/// Short grass lying in a mossy bed: blades flattened into the map, fallen
+/// leaves among them, moss in patches.
+#[derive(Clone, Copy, Debug)]
+pub struct Grass {
+    /// How much lighter (above 0) or darker than the ground's mean.
+    pub shade: f32,
+    pub height_m: f32,
+    /// The share of the point that is dead leaf, not green.
+    pub litter: f32,
+    /// Moss, as a share of the point.
+    pub moss: f32,
+    /// The blades' share of it, for the tests: they must resolve at a texel.
+    pub blade: f32,
+}
+
+pub fn grass_micro(sample: &Sample) -> Grass {
+    let blades = flat_things(
+        sample,
+        0.014,
+        0.9,
+        [BLADE_HALF_LONG_M, BLADE_HALF_WIDTH_M],
+        113,
+    );
+    let leaves = flat_things(
+        sample,
+        0.06,
+        0.5,
+        [LITTER_HALF_LONG_M, LITTER_HALF_WIDTH_M],
+        127,
+    );
+    let moss = saturate(0.5 + 0.8 * sample.fbm(0.15, 3, 0.5, 131));
+    let bed = 1.0 - blades.cover;
+    let litter = leaves.cover * (1.0 - blades.cover * 0.5);
+    Grass {
+        shade: 0.6 * (blades.tone - 0.5) * blades.cover
+            + 0.8 * (leaves.tone - 0.5) * leaves.cover
+            + 0.5 * (moss - 0.5)
+            - 0.35 * bed * (1.0 - litter),
+        height_m: 0.004 * blades.rise + 0.002 * leaves.rise + 0.0008 * moss * bed,
+        litter,
+        moss: moss * bed * (1.0 - litter),
+        blade: blades.cover,
+    }
+}
+
 /// A floor plate across and along. The hangar's shader hashes its plates by the
 /// same layout, so keep the two together.
 pub const PLATE_M: [f32; 2] = [1.0, 1.5];
@@ -347,6 +442,64 @@ mod tests {
         // by 0.75, at y = 0.75.
         assert_eq!(tread_plate(&sample([0.5, 0.75])).gap, 0.0);
         assert_eq!(tread_plate(&sample([1.5, 0.75])).gap, 1.0);
+    }
+
+    #[test]
+    fn grass_repeats_with_its_tile() {
+        let read = |s: &Sample| {
+            let grass = grass_micro(s);
+            grass.shade + grass.litter + grass.moss + grass.blade + grass.height_m * 100.0
+        };
+        let (mut steps, mut seams) = (0, 0);
+        for [x, y] in points().take(150) {
+            for shifted in [[x + TILE_M, y], [x, y + TILE_M]] {
+                steps += 1;
+                seams += usize::from((read(&sample([x, y])) - read(&sample(shifted))).abs() > 0.01);
+            }
+        }
+        assert!(seams * 50 <= steps, "{seams} of {steps}");
+    }
+
+    #[test]
+    fn a_blade_of_grass_resolves_at_the_bake_texel() {
+        // A blade's middle is covered whole where a texel (3 m over 2048) is
+        // narrower than the blade: a thinner one would never show at full
+        // strength in the baked map.
+        let bake_texel_m = TILE_M / 2048.0;
+        assert!(2.0 * BLADE_HALF_WIDTH_M >= 2.0 * bake_texel_m);
+        let whole = points()
+            .map(|p| grass_micro(&sample(p)).blade)
+            .filter(|&cover| cover > 0.99)
+            .count();
+        let thin = points()
+            .map(|p| grass_micro(&sample(p)).blade)
+            .filter(|&cover| cover > 0.0 && cover < 0.99)
+            .count();
+        assert!(whole > 20, "{whole} whole texels");
+        assert!(thin > 0, "an edge is smoothed over a texel");
+    }
+
+    #[test]
+    fn grass_is_blades_leaves_and_moss_in_range() {
+        let count = points().count() as f32;
+        let blades: f32 = points().map(|p| grass_micro(&sample(p)).blade).sum();
+        let litter: f32 = points().map(|p| grass_micro(&sample(p)).litter).sum();
+        // Blades cover a good part of the ground, leaves a lesser one.
+        assert!(
+            (0.05..0.8).contains(&(blades / count)),
+            "{}",
+            blades / count
+        );
+        assert!(
+            (0.01..0.4).contains(&(litter / count)),
+            "{}",
+            litter / count
+        );
+        for p in points() {
+            let grass = grass_micro(&sample(p));
+            assert!((0.0..=1.0).contains(&grass.moss) && (0.0..=1.0).contains(&grass.litter));
+            assert!(grass.height_m >= 0.0);
+        }
     }
 
     #[test]

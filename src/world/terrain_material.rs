@@ -125,7 +125,7 @@ pub(super) fn load_terrain_material(
     let load = |path, is_srgb| load_repeating(server, path, is_srgb);
     let (road_surface, road_bounds) = roads.surface_texture();
     let (road_legs, leg_table) = roads.leg_frame();
-    TerrainMaterial {
+    let mut material = TerrainMaterial {
         base: StandardMaterial {
             // The terrain shader applies distance fog with a low-ground mask.
             fog_enabled: false,
@@ -134,12 +134,12 @@ pub(super) fn load_terrain_material(
         },
         extension: GroundLayers {
             detail,
-            grass_albedo: load(assets::TERRAIN_GRASS_ALBEDO, true),
-            grass_normal: load(assets::TERRAIN_GRASS_NORMAL, false),
-            grass_surface: load(assets::TERRAIN_GRASS_SURFACE, false),
-            earth_albedo: load(assets::TERRAIN_EARTH_ALBEDO, true),
-            earth_normal: load(assets::TERRAIN_EARTH_NORMAL, false),
-            earth_surface: load(assets::TERRAIN_EARTH_SURFACE, false),
+            grass_albedo: Handle::default(),
+            grass_normal: Handle::default(),
+            grass_surface: Handle::default(),
+            earth_albedo: Handle::default(),
+            earth_normal: Handle::default(),
+            earth_surface: Handle::default(),
             road_surface: images.add(road_surface),
             road_bounds,
             fog_settings: Vec4::ZERO,
@@ -160,6 +160,28 @@ pub(super) fn load_terrain_material(
             influence_grid: GroundInfluence::grid(),
             surface_weather: Vec4::ZERO,
         },
+    };
+    material.extension.draw_ground_at(server, detail);
+    material
+}
+
+impl GroundLayers {
+    /// Draws the open ground at `detail`: the shader's variant and the grass and earth
+    /// maps it samples (`assets::ground_maps`: today's swatches in classic, else the
+    /// baked `grass` and `soil` sets). Both the shader's tile sizes and these maps
+    /// follow the detail together, or the ground would be drawn at the wrong scale.
+    pub(super) fn draw_ground_at(&mut self, server: &AssetServer, detail: SurfaceDetail) {
+        let maps = assets::ground_maps(detail);
+        let load = |path, is_srgb| load_repeating(server, path, is_srgb);
+        let [grass_albedo, grass_normal, grass_surface] = maps.grass;
+        let [earth_albedo, earth_normal, earth_surface] = maps.earth;
+        self.detail = detail;
+        self.grass_albedo = load(grass_albedo, true);
+        self.grass_normal = load(grass_normal, false);
+        self.grass_surface = load(grass_surface, false);
+        self.earth_albedo = load(earth_albedo, true);
+        self.earth_normal = load(earth_normal, false);
+        self.earth_surface = load(earth_surface, false);
     }
 }
 
@@ -312,6 +334,56 @@ mod tests {
         // The strip tools/bake_road_kit.py printed: its period along the road and width across.
         assert_eq!(band.z, 60.2789);
         assert_eq!(band.w, 17.8677);
+    }
+
+    /// The path each of the ground's six maps was loaded from.
+    fn ground_paths(layers: &GroundLayers) -> [Option<String>; 6] {
+        [
+            &layers.grass_albedo,
+            &layers.grass_normal,
+            &layers.grass_surface,
+            &layers.earth_albedo,
+            &layers.earth_normal,
+            &layers.earth_surface,
+        ]
+        .map(|handle| handle.path().map(ToString::to_string))
+    }
+
+    #[test]
+    fn the_ground_maps_follow_the_detail() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        let server = app.world().resource::<AssetServer>().clone();
+        let paths_at = |detail| {
+            let mut layers = GroundLayers::default();
+            layers.draw_ground_at(&server, detail);
+            assert_eq!(layers.detail, detail);
+            ground_paths(&layers)
+        };
+        let classic = paths_at(SurfaceDetail::Classic);
+        assert_eq!(
+            classic[3].as_deref(),
+            Some(assets::TERRAIN_EARTH_ALBEDO),
+            "classic keeps today's swatches"
+        );
+        assert!(
+            classic
+                .iter()
+                .flatten()
+                .all(|path| !path.starts_with("textures/surface/")),
+            "classic loads none of the baked sets: {classic:?}"
+        );
+        for detail in [SurfaceDetail::Procedural, SurfaceDetail::Unfiltered] {
+            let procedural = paths_at(detail);
+            assert_eq!(procedural[0].as_deref(), Some(assets::SURFACE_GRASS_ALBEDO));
+            assert_eq!(
+                procedural[2].as_deref(),
+                Some(assets::SURFACE_GRASS_SURFACE)
+            );
+            assert_eq!(procedural[3].as_deref(), Some(assets::SURFACE_SOIL_ALBEDO));
+            assert_eq!(procedural[4].as_deref(), Some(assets::SURFACE_SOIL_NORMAL));
+        }
     }
 
     #[test]

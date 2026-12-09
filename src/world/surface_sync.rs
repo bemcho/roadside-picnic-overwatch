@@ -33,16 +33,18 @@ fn water_stale(current: Vec4, target: Vec4) -> bool {
 }
 
 /// Draws both materials at the `SurfaceDetail` in force. Run it when that
-/// changes; each material takes the detail of the day when it is built.
+/// changes; each material takes the detail of the day when it is built. The
+/// terrain's ground maps follow it (`GroundLayers::draw_ground_at`).
 pub(super) fn sync_surface_detail(
     detail: Res<SurfaceDetail>,
+    server: Res<AssetServer>,
     mut terrains: ResMut<Assets<TerrainMaterial>>,
     mut shells: ResMut<Assets<CutawayMaterial>>,
 ) {
     update_where(
         &mut terrains,
         |material| material.extension.detail != *detail,
-        |material| material.extension.detail = *detail,
+        |material| material.extension.draw_ground_at(&server, *detail),
     );
     update_where(
         &mut shells,
@@ -103,6 +105,7 @@ mod tests {
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
             .init_asset::<TerrainMaterial>()
             .init_asset::<CutawayMaterial>()
             .insert_resource(SurfaceDetail::Classic)

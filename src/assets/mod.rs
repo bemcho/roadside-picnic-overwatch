@@ -15,6 +15,8 @@ use bevy::shader::Shader;
 
 pub mod gpu_scans;
 use gpu_scans::{GpuTier, TierLevel};
+
+use crate::render::SurfaceDetail;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ram_source;
 
@@ -51,6 +53,54 @@ pub const TERRAIN_OLD_ROAD_HEIGHT: &str = "textures/terrain/old_road_height.ktx2
 pub const TERRAIN_ROCK_ALBEDO: &str = "textures/terrain/rock_albedo.ktx2";
 pub const TERRAIN_ROCK_NORMAL: &str = "textures/terrain/rock_normal.ktx2";
 pub const TERRAIN_ROCK_SURFACE: &str = "textures/terrain/rock_surface.ktx2";
+/// The open ground's baked soil and grass (`src/surface/bake`), which the procedural
+/// detail draws in place of the swatches above.
+pub const SURFACE_SOIL_ALBEDO: &str = "textures/surface/soil_albedo.ktx2";
+pub const SURFACE_SOIL_NORMAL: &str = "textures/surface/soil_normal.ktx2";
+pub const SURFACE_SOIL_SURFACE: &str = "textures/surface/soil_surface.ktx2";
+pub const SURFACE_GRASS_ALBEDO: &str = "textures/surface/grass_albedo.ktx2";
+pub const SURFACE_GRASS_NORMAL: &str = "textures/surface/grass_normal.ktx2";
+pub const SURFACE_GRASS_SURFACE: &str = "textures/surface/grass_surface.ktx2";
+
+/// The paths of the open ground's grass and earth maps: albedo, normal, surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroundMaps {
+    pub grass: [&'static str; 3],
+    pub earth: [&'static str; 3],
+}
+
+/// The ground maps a detail draws: the 128 px swatches in classic, else the baked
+/// `grass` and `soil` sets. Classic loads none of the new maps.
+pub fn ground_maps(detail: SurfaceDetail) -> GroundMaps {
+    if detail == SurfaceDetail::Classic {
+        GroundMaps {
+            grass: [
+                TERRAIN_GRASS_ALBEDO,
+                TERRAIN_GRASS_NORMAL,
+                TERRAIN_GRASS_SURFACE,
+            ],
+            earth: [
+                TERRAIN_EARTH_ALBEDO,
+                TERRAIN_EARTH_NORMAL,
+                TERRAIN_EARTH_SURFACE,
+            ],
+        }
+    } else {
+        GroundMaps {
+            grass: [
+                SURFACE_GRASS_ALBEDO,
+                SURFACE_GRASS_NORMAL,
+                SURFACE_GRASS_SURFACE,
+            ],
+            earth: [
+                SURFACE_SOIL_ALBEDO,
+                SURFACE_SOIL_NORMAL,
+                SURFACE_SOIL_SURFACE,
+            ],
+        }
+    }
+}
+
 /// The hangar floor's steel plates (`tools/prepare_hangar_floor.py`).
 pub const HANGAR_FLOOR_ALBEDO: &str = "textures/hangar/floor_albedo.png";
 pub const HANGAR_FLOOR_NORMAL: &str = "textures/hangar/floor_normal.png";
@@ -343,6 +393,7 @@ pub(crate) fn preload_game_assets(
     server: Res<AssetServer>,
     mut assets: ResMut<PreloadedAssets>,
     tier: Res<GpuTier>,
+    detail: Res<SurfaceDetail>,
 ) {
     let level = tier.level();
     let scenes = [
@@ -439,6 +490,18 @@ pub(crate) fn preload_game_assets(
     assets.0.extend(
         data_maps.map(|path| load_repeating_with_tier(&server, path, false, level).untyped()),
     );
+    // The procedural ground's maps stand in for the swatches' (loaded all the same, so a
+    // switch to classic finds them): only a procedural detail loads the baked ones.
+    if *detail != SurfaceDetail::Classic {
+        let ground = ground_maps(*detail);
+        for [albedo, normal, surface] in [ground.grass, ground.earth] {
+            assets.0.extend([
+                load_repeating_with_tier(&server, albedo, true, level).untyped(),
+                load_repeating_with_tier(&server, normal, false, level).untyped(),
+                load_repeating_with_tier(&server, surface, false, level).untyped(),
+            ]);
+        }
+    }
     assets.0.extend([
         server.load::<Image>(SPLASH_HANGAR).untyped(),
         server.load::<Shader>(TERRAIN_SHADER).untyped(),
@@ -565,6 +628,22 @@ fn repeating_sampler(level: TierLevel) -> ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
         ..vehicle_sampler(level)
+    }
+}
+
+#[test]
+fn the_open_ground_draws_the_baked_sets_only_when_procedural() {
+    let classic = ground_maps(SurfaceDetail::Classic);
+    for path in classic.grass.into_iter().chain(classic.earth) {
+        assert!(path.starts_with("textures/terrain/"), "{path}");
+    }
+    for detail in [SurfaceDetail::Procedural, SurfaceDetail::Unfiltered] {
+        let procedural = ground_maps(detail);
+        for path in procedural.grass.into_iter().chain(procedural.earth) {
+            assert!(path.starts_with("textures/surface/"), "{path}");
+            assert!(path.ends_with(".ktx2"), "{path}");
+        }
+        assert_ne!(procedural, classic);
     }
 }
 

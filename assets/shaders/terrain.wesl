@@ -98,6 +98,29 @@ const ROCK_TILE: f32 = 3.5;
 const ROCK_FROM: f32 = 0.3;
 const ROCK_FULL: f32 = 0.42;
 
+// The open ground's grass and earth maps. Metres one repeat of each covers, how far (m) the
+// patch noise bends each one's coordinates so the repeats do not line up, and how far (m) the
+// relief slide moves a pixel at the map's top (see `fragment`). Classic: today's 128 px
+// swatches. Procedural: the baked `grass` and `soil` sets (src/surface/bake/sets.rs), 3 m
+// tiles at 1.5 mm a texel, whose own pebbles and blades are real size, so their relief
+// slides less than the swatches' exaggerated height. The warp keeps its share of the tile.
+struct GroundScale {
+    grass_tile: f32,
+    earth_tile: f32,
+    grass_warp: f32,
+    earth_warp: f32,
+    relief: f32,
+}
+
+@if(SURFACE_PROCEDURAL)
+fn ground_scale() -> GroundScale {
+    return GroundScale(3.0, 3.0, 2.5, 2.8, 0.03);
+}
+@else
+fn ground_scale() -> GroundScale {
+    return GroundScale(2.3, 1.8, 1.9, 1.7, 0.07);
+}
+
 fn patch_noise(p: vec2<f32>) -> f32 {
     let cell = floor(p);
     let t = fract(p);
@@ -478,6 +501,15 @@ fn sample_ground(
         + textureSample(tex, ground_sampler, axes * p.xy).rgb * weights.z;
 }
 
+// The slope a ground normal map gives at a point, in the plane's (u, v). The swatches' normals
+// are used as they are; the baked sets', like the rock's and the asphalt's, have y up the
+// texture, against v (tools/encode_surface_maps.py), so their y is flipped.
+@if(SURFACE_PROCEDURAL)
+fn ground_gradient(tex: texture_2d<f32>, uv: vec2<f32>, axes: mat2x2<f32>) -> vec2<f32> {
+    let n = textureSample(tex, ground_sampler, axes * uv).xyz * 2.0 - 1.0;
+    return transpose(axes) * (vec2<f32>(n.x, -n.y) / max(n.z, 0.3));
+}
+@else
 fn ground_gradient(tex: texture_2d<f32>, uv: vec2<f32>, axes: mat2x2<f32>) -> vec2<f32> {
     let n = textureSample(tex, ground_sampler, axes * uv).xyz * 2.0 - 1.0;
     return transpose(axes) * (n.xy / max(n.z, 0.3));
@@ -646,8 +678,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     ) - 0.5;
     let grass_axes = rotation(0.53);
     let earth_axes = rotation(-0.31);
-    var grass_uv = (p + warp * 1.9) / 2.3;
-    var earth_uv = (p - warp * 1.7) / 1.8;
+    let scale = ground_scale();
+    var grass_uv = (p + warp * scale.grass_warp) / scale.grass_tile;
+    var earth_uv = (p - warp * scale.earth_warp) / scale.earth_tile;
     let grass_height = sample_ground(grass_surface, grass_uv, weights, grass_axes).b;
     let earth_height = sample_ground(earth_surface, earth_uv, weights, earth_axes).b;
     let biome = clamp(in.color.r, 0.0, 1.0);
@@ -660,10 +693,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let facing = dot(normal, pbr_input.V);
     let tangent_view = pbr_input.V - normal * facing;
     let pixel_size = max(length(world_dx), length(world_dy));
-    let relief = (1.0 - smoothstep(0.025, 0.12, pixel_size)) * 0.07;
+    let relief = (1.0 - smoothstep(0.025, 0.12, pixel_size)) * scale.relief;
     let slide = tangent_view * (height - 0.5) * relief / max(facing, 0.32);
-    grass_uv += slide / 2.3;
-    earth_uv += slide / 1.8;
+    grass_uv += slide / scale.grass_tile;
+    earth_uv += slide / scale.earth_tile;
 
     let grass = sample_ground(grass_albedo, grass_uv, weights, grass_axes);
     let earth = sample_ground(earth_albedo, earth_uv, weights, earth_axes);
