@@ -1986,9 +1986,9 @@ sequenceDiagram
 5. **Order.** `give` replaces the order; Shift `append`s it and `hold`s it until
    Shift is released.
 6. **Replan.** `replan_order` re-runs a leg when the mover reaches a stop or
-   stalls: "scenery colliders stream in only near the stalker, so a far leg was
-   planned without them" (`gt_path`'s
-   `WaypointOrder::wants_replan`).
+   stalls (`WaypointOrder::wants_replan`), "now that the scenery colliders around
+   it have streamed in" (`orders.rs:241-242`): a far leg was planned without
+   them.
 
 **Why a grid A* and not a navmesh.** The ground is a height function, obstacles
 are upright pillars, and every mover has a different radius, grade and water
