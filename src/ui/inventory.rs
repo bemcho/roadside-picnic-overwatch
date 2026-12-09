@@ -8,8 +8,8 @@
 
 use bevy::prelude::*;
 use gt_map::FullMapOpen;
+use gt_settings::{MenuKey, menu_keys, step};
 
-use super::menu_keys::{MenuKey, menu_keys, step};
 use super::saves::{CHOSEN_COLOR, DIM_COLOR, ROW_COLOR, label};
 use super::{item_title, map_is_open, text};
 use crate::states::{AppState, CutScene, InGamePhase, InventoryView};

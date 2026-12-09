@@ -18,7 +18,9 @@ use crate::world::{Terrain, in_zone, place_at};
 #[cfg(test)]
 use crate::world::BASE;
 
-use super::menu_keys::{LIT_BACKGROUND, MenuKey, menu_keys, quit, step};
+use gt_save::{SlotRow, civil_date, load_rows, save_rows};
+use gt_settings::{MenuKey, menu_keys, step};
+
 use super::{text, tooltip};
 
 pub(super) struct SavesPlugin;
@@ -68,17 +70,18 @@ impl Plugin for SavesPlugin {
 }
 
 /// One line of the menu.
+// A list holds a handful of rows and the slot rows are most of them: boxing the
+// progress would only cost the patterns their shape.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 enum Row {
-    /// The newest loadable save, and the slot it is in.
-    Continue(Progress, Slot),
-    /// A slot with a file; its progress is `None` when the game can't read it.
-    Saved(SlotInfo),
+    /// A slot's row (`gt_save`'s): the newest loadable save, a slot with a
+    /// file (its progress is `None` when the game can't read it) or an empty
+    /// player slot in the save list.
+    Slot(SlotRow<Progress>),
     /// A finished chapter to replay from its start.
     Chapter(u8),
     NewGame,
-    /// An empty player slot in the save list.
-    EmptySlot(Slot),
     /// The settings screen, on the start screen only.
     Settings,
     /// The way out of the start screen.
@@ -90,8 +93,8 @@ impl Row {
     /// takes a save; only a readable save, a chapter or a new game loads.
     fn pickable(&self, mode: SaveMenu) -> bool {
         match self {
-            Row::Saved(_) | Row::EmptySlot(_) if mode == SaveMenu::Save => true,
-            Row::EmptySlot(_) | Row::Saved(SlotInfo { progress: None, .. }) => false,
+            Row::Slot(_) if mode == SaveMenu::Save => true,
+            Row::Slot(row) => row.loads(),
             _ => true,
         }
     }
@@ -100,30 +103,29 @@ impl Row {
 /// The chapters a finished one can be replayed from (`chapter_start`).
 const REPLAYABLE: [u8; 2] = [1, 4];
 
+/// The slots with a file, as `gt_save`'s rows take them.
+fn listed(slots: &[SlotInfo]) -> Vec<(Slot, Option<Progress>)> {
+    slots
+        .iter()
+        .map(|info| (info.slot, info.progress.clone()))
+        .collect()
+}
+
 /// The rows of the load or save list, given the slots newest first. The load
 /// list on the start screen ends with Quit.
 fn rows(mode: SaveMenu, slots: &[SlotInfo], on_splash: bool) -> Vec<Row> {
+    let slots = listed(slots);
     if mode == SaveMenu::Save {
-        return (1..=PLAYER_SLOTS)
-            .map(Slot::Player)
-            .map(|slot| match slots.iter().find(|info| info.slot == slot) {
-                Some(info) => Row::Saved(info.clone()),
-                None => Row::EmptySlot(slot),
-            })
+        return save_rows(PLAYER_SLOTS, &slots)
+            .into_iter()
+            .map(Row::Slot)
             .collect();
     }
-    let mut rows = Vec::new();
-    let newest = slots
-        .iter()
-        .find_map(|info| info.progress.as_ref().map(|progress| (progress, info.slot)));
-    if let Some((progress, slot)) = newest {
-        rows.push(Row::Continue(progress.clone(), slot));
-    }
-    rows.extend(slots.iter().cloned().map(Row::Saved));
+    let mut rows: Vec<Row> = load_rows(&slots).into_iter().map(Row::Slot).collect();
     for chapter in REPLAYABLE {
         let finished = slots
             .iter()
-            .filter_map(|info| info.progress.as_ref())
+            .filter_map(|(_, progress)| progress.as_ref())
             .any(|progress| progress.finished.contains(&chapter));
         if finished {
             rows.push(Row::Chapter(chapter));
@@ -146,22 +148,22 @@ fn slot_name(slot: Slot) -> String {
 /// A row's name and its detail, the menu's two columns.
 fn columns(row: &Row) -> (String, String) {
     match row {
-        Row::Continue(progress, slot) => (
+        Row::Slot(SlotRow::Continue(progress, slot)) => (
             text::SAVE_CONTINUE.to_owned(),
             format!("{} | {}", slot_name(*slot), detail(progress)),
         ),
-        Row::Saved(info) => (
-            slot_name(info.slot),
-            info.progress
+        Row::Slot(SlotRow::Saved(slot, progress)) => (
+            slot_name(*slot),
+            progress
                 .as_ref()
                 .map_or_else(|| text::SAVE_UNREADABLE.to_owned(), detail),
         ),
+        Row::Slot(SlotRow::Empty(slot)) => (slot_name(*slot), text::SAVE_EMPTY.to_owned()),
         Row::Chapter(number) => (
             text::save_chapter(*number),
             text::SAVE_CHAPTER_DETAIL.to_owned(),
         ),
         Row::NewGame => (text::SAVE_NEW_GAME.to_owned(), String::new()),
-        Row::EmptySlot(slot) => (slot_name(*slot), text::SAVE_EMPTY.to_owned()),
         Row::Settings => (text::PAUSE_SETTINGS.to_owned(), String::new()),
         Row::Quit => (text::PAUSE_QUIT.to_owned(), String::new()),
     }
@@ -190,26 +192,6 @@ fn detail(progress: &Progress) -> String {
         time / 60 % 60,
         text::SAVE_UTC
     )
-}
-
-/// The (year, month, day) of a count of days since 1970-01-01, by Howard
-/// Hinnant's civil-from-days algorithm.
-fn civil_date(days: u64) -> (i64, u32, u32) {
-    let z = days as i64 + 719_468;
-    let era = z.div_euclid(146_097);
-    let day_of_era = z.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted = (5 * day_of_year + 2) / 153;
-    let day = (day_of_year - (153 * shifted + 2) / 5 + 1) as u32;
-    let month = if shifted < 10 {
-        shifted + 3
-    } else {
-        shifted - 9
-    } as u32;
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    (year, month, day)
 }
 
 /// A step asked of the menu, by key or by pointer.
@@ -468,8 +450,7 @@ fn act_on_menu(
             }
             MenuInput::Back => effects.back(),
             MenuInput::Delete => {
-                if let Some(Row::Saved(info)) = menu.rows.get(cursor.0) {
-                    let slot = info.slot;
+                if let Some(&Row::Slot(SlotRow::Saved(slot, _))) = menu.rows.get(cursor.0) {
                     menu.ask(Confirm::Delete(slot));
                 }
             }
@@ -496,23 +477,19 @@ fn pick(row: usize, menu: &mut Menu, effects: &mut MenuEffects) {
     };
     if menu.mode == SaveMenu::Save {
         match picked {
-            Row::EmptySlot(slot) => effects.save(slot),
-            Row::Saved(info) => menu.ask(Confirm::Overwrite(info.slot)),
+            Row::Slot(SlotRow::Empty(slot)) => effects.save(slot),
+            Row::Slot(SlotRow::Saved(slot, _)) => menu.ask(Confirm::Overwrite(slot)),
             _ => {}
         }
         return;
     }
     match picked {
-        Row::Continue(progress, _)
-        | Row::Saved(SlotInfo {
-            progress: Some(progress),
-            ..
-        }) => {
+        Row::Slot(SlotRow::Continue(progress, _) | SlotRow::Saved(_, Some(progress))) => {
             effects.load(Some(progress));
         }
         Row::Chapter(number) => {
             let newest = menu.rows.iter().find_map(|row| match row {
-                Row::Continue(progress, _) => Some(progress),
+                Row::Slot(SlotRow::Continue(progress, _)) => Some(progress),
                 _ => None,
             });
             if let Some(newest) = newest {
@@ -524,7 +501,7 @@ fn pick(row: usize, menu: &mut Menu, effects: &mut MenuEffects) {
         Row::NewGame => menu.ask(Confirm::NewGame),
         Row::Settings => effects.open_settings(),
         Row::Quit => quit("the start screen", &mut effects.exits),
-        Row::Saved(_) | Row::EmptySlot(_) => {}
+        Row::Slot(_) => {}
     }
 }
 
@@ -544,9 +521,19 @@ fn answer(confirm: Confirm, menu: &mut Menu, cursor: &mut Cursor, effects: &mut 
     }
 }
 
+/// The background of the row or button under a menu's cursor.
+pub(super) const LIT_BACKGROUND: Color = Color::srgba(0.61, 0.48, 0.27, 0.35);
+
 pub(super) const ROW_COLOR: Color = Color::srgb(0.85, 0.84, 0.80);
 pub(super) const CHOSEN_COLOR: Color = Color::srgb(1.0, 0.89, 0.63);
 pub(super) const DIM_COLOR: Color = Color::srgb(0.55, 0.54, 0.50);
+
+/// Leaves the game. The log says where from, so a walk can tell a quit by the
+/// keys from its own F12.
+pub(super) fn quit(from: &str, exits: &mut MessageWriter<AppExit>) {
+    info!("Quit: chosen in {from}");
+    exits.write(AppExit::Success);
+}
 
 /// The menu's title line: the mode, a question waiting, or the chapter note.
 fn heading(menu: &Menu) -> (String, &'static str) {
@@ -645,7 +632,11 @@ fn draw_menu(mut commands: Commands, menu: Res<Menu>, roots: Query<Entity, With<
         ] {
             spawn_button(&mut commands, buttons, word, input, lit);
         }
-    } else if menu.rows.iter().any(|row| matches!(row, Row::Saved(_))) {
+    } else if menu
+        .rows
+        .iter()
+        .any(|row| matches!(row, Row::Slot(SlotRow::Saved(..))))
+    {
         let delete = MenuInput::Delete;
         spawn_button(&mut commands, buttons, text::SAVE_DELETE, delete, false);
     }
@@ -769,6 +760,11 @@ mod tests {
         }
     }
 
+    /// A listed slot as its row.
+    fn saved_row(info: SlotInfo) -> Row {
+        Row::Slot(SlotRow::Saved(info.slot, info.progress))
+    }
+
     fn damaged(slot: Slot) -> SlotInfo {
         SlotInfo {
             slot,
@@ -828,9 +824,17 @@ mod tests {
             info(Slot::Player(2), 10, &[]),
         ];
         let rows = rows(SaveMenu::Load, &slots, false);
-        assert!(matches!(&rows[0], Row::Continue(p, Slot::Autosave) if p.saved_at == 30));
-        assert!(matches!(&rows[1], Row::Saved(i) if i.slot == Slot::Autosave));
-        assert!(matches!(&rows[2], Row::Saved(i) if i.slot == Slot::Player(2)));
+        assert!(
+            matches!(&rows[0], Row::Slot(SlotRow::Continue(p, Slot::Autosave)) if p.saved_at == 30)
+        );
+        assert!(matches!(
+            &rows[1],
+            Row::Slot(SlotRow::Saved(Slot::Autosave, _))
+        ));
+        assert!(matches!(
+            &rows[2],
+            Row::Slot(SlotRow::Saved(Slot::Player(2), _))
+        ));
         assert!(matches!(rows[3], Row::Chapter(1)));
         assert!(matches!(rows[4], Row::NewGame));
         assert_eq!(rows.len(), 5);
@@ -849,14 +853,17 @@ mod tests {
             info(Slot::Player(2), 10, &[]),
         ];
         let after = rows(SaveMenu::Load, &slots[1..], false);
-        assert!(matches!(&after[0], Row::Continue(p, _) if p.saved_at == 10));
+        assert!(matches!(&after[0], Row::Slot(SlotRow::Continue(p, _)) if p.saved_at == 10));
     }
 
     #[test]
     fn a_damaged_save_is_listed_but_not_loadable() {
         let slots = [damaged(Slot::Player(3))];
         let rows = rows(SaveMenu::Load, &slots, false);
-        assert!(matches!(&rows[0], Row::Saved(i) if i.slot == Slot::Player(3)));
+        assert!(matches!(
+            &rows[0],
+            Row::Slot(SlotRow::Saved(Slot::Player(3), None))
+        ));
         assert!(!rows[0].pickable(SaveMenu::Load));
         assert!(matches!(rows[1], Row::NewGame));
         assert_eq!(
@@ -864,8 +871,8 @@ mod tests {
             ("Save 3".into(), text::SAVE_UNREADABLE.into())
         );
         // The save list shows it too, so saving over it asks first.
-        let save_rows = super::rows(SaveMenu::Save, &slots, false);
-        assert!(matches!(&save_rows[2], Row::Saved(i) if i.progress.is_none()));
+        let save_list = super::rows(SaveMenu::Save, &slots, false);
+        assert!(matches!(&save_list[2], Row::Slot(SlotRow::Saved(_, None))));
     }
 
     #[test]
@@ -876,9 +883,18 @@ mod tests {
         ];
         let rows = rows(SaveMenu::Save, &slots, false);
         assert_eq!(rows.len(), 6);
-        assert!(matches!(rows[0], Row::EmptySlot(Slot::Player(1))));
-        assert!(matches!(&rows[3], Row::Saved(i) if i.slot == Slot::Player(4)));
-        assert!(matches!(rows[5], Row::EmptySlot(Slot::Player(6))));
+        assert!(matches!(
+            rows[0],
+            Row::Slot(SlotRow::Empty(Slot::Player(1)))
+        ));
+        assert!(matches!(
+            &rows[3],
+            Row::Slot(SlotRow::Saved(Slot::Player(4), _))
+        ));
+        assert!(matches!(
+            rows[5],
+            Row::Slot(SlotRow::Empty(Slot::Player(6)))
+        ));
         // Every slot takes a save, the empty ones first of all.
         assert!(rows.iter().all(|row| row.pickable(SaveMenu::Save)));
         assert!(!rows[0].pickable(SaveMenu::Load));
@@ -895,16 +911,16 @@ mod tests {
         // 1 764 535 860 s is 30 Nov 2025, 20:51 UTC.
         let detail = format!("30 Nov 20:51 UTC | 14:05 | {}", text::HANGAR.title);
         assert_eq!(
-            columns(&Row::Saved(saved.clone())),
+            columns(&saved_row(saved.clone())),
             ("Save 2".into(), detail.clone())
         );
         let newest = saved.progress.clone().expect("a progress");
         assert_eq!(
-            columns(&Row::Continue(newest, Slot::Player(2))),
+            columns(&Row::Slot(SlotRow::Continue(newest, Slot::Player(2)))),
             (text::SAVE_CONTINUE.into(), format!("Save 2 | {detail}"))
         );
         assert_eq!(
-            columns(&Row::EmptySlot(Slot::Player(5))),
+            columns(&Row::Slot(SlotRow::Empty(Slot::Player(5)))),
             ("Save 5".into(), text::SAVE_EMPTY.into())
         );
     }
@@ -950,13 +966,6 @@ mod tests {
                 .iter()
                 .any(|row| matches!(row, Row::Settings | Row::Quit))
         );
-    }
-
-    #[test]
-    fn dates_count_days_from_1970() {
-        assert_eq!(civil_date(0), (1970, 1, 1));
-        assert_eq!(civil_date(1_764_535_860 / 86_400), (2025, 11, 30));
-        assert_eq!(civil_date(11_016), (2000, 2, 29));
     }
 
     #[test]
@@ -1149,7 +1158,7 @@ mod tests {
             let mut app = zone();
             tap(&mut app, KeyCode::F5);
             app.world_mut().resource_mut::<Menu>().rows =
-                vec![Row::Saved(info(Slot::Player(1), 30, &[]))];
+                vec![saved_row(info(Slot::Player(1), 30, &[]))];
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .press(KeyCode::Enter);
@@ -1184,7 +1193,7 @@ mod tests {
             let mut app = zone();
             tap(&mut app, KeyCode::F5);
             app.world_mut().resource_mut::<Menu>().rows =
-                vec![Row::Saved(info(Slot::Player(1), 30, &[]))];
+                vec![saved_row(info(Slot::Player(1), 30, &[]))];
             tap(&mut app, KeyCode::Enter);
             assert!(app.world().resource::<Menu>().confirm.is_some());
             assert!(app.world().resource::<Menu>().yes);
@@ -1244,7 +1253,7 @@ mod tests {
                 let mut app = zone();
                 tap(&mut app, KeyCode::F5);
                 app.world_mut().resource_mut::<Menu>().rows = (1..=3)
-                    .map(|number| Row::Saved(info(Slot::Player(number), 30, &[])))
+                    .map(|number| saved_row(info(Slot::Player(number), 30, &[])))
                     .collect();
                 tap(&mut app, KeyCode::ArrowDown);
                 tap(&mut app, opener);
@@ -1284,7 +1293,8 @@ mod tests {
 
         /// Saves into an empty Save 1 from the open save list.
         fn save_into_an_empty_slot(app: &mut App) {
-            app.world_mut().resource_mut::<Menu>().rows = vec![Row::EmptySlot(Slot::Player(1))];
+            app.world_mut().resource_mut::<Menu>().rows =
+                vec![Row::Slot(SlotRow::Empty(Slot::Player(1)))];
             app.world_mut().write_message(MenuInput::Click(0));
             app.update();
             app.update();
@@ -1325,8 +1335,8 @@ mod tests {
             let mut app = zone();
             tap(&mut app, KeyCode::F5);
             app.world_mut().resource_mut::<Menu>().rows = vec![
-                Row::Saved(info(Slot::Player(1), 30, &[])),
-                Row::EmptySlot(Slot::Player(2)),
+                saved_row(info(Slot::Player(1), 30, &[])),
+                Row::Slot(SlotRow::Empty(Slot::Player(2))),
             ];
             app.world_mut().resource_mut::<Menu>().confirm =
                 Some(Confirm::Overwrite(Slot::Player(1)));
@@ -1374,7 +1384,8 @@ mod tests {
 
             let mut app = zone();
             tap(&mut app, KeyCode::F5);
-            app.world_mut().resource_mut::<Menu>().rows = vec![Row::EmptySlot(Slot::Player(1))];
+            app.world_mut().resource_mut::<Menu>().rows =
+                vec![Row::Slot(SlotRow::Empty(Slot::Player(1)))];
             app.update();
             let row = row_node(&mut app, 0);
             for button in [PointerButton::Secondary, PointerButton::Middle] {
@@ -1385,7 +1396,7 @@ mod tests {
             }
             // A used slot's Delete button asks only for the primary button.
             app.world_mut().resource_mut::<Menu>().rows =
-                vec![Row::Saved(info(Slot::Player(1), 30, &[]))];
+                vec![saved_row(info(Slot::Player(1), 30, &[]))];
             app.update();
             let delete = button_node(&mut app, text::SAVE_DELETE);
             click(app.world_mut(), delete, PointerButton::Secondary);
@@ -1396,7 +1407,8 @@ mod tests {
             assert!(app.world().resource::<Menu>().confirm.is_some());
             // The primary button saves into the empty slot.
             app.world_mut().resource_mut::<Menu>().confirm = None;
-            app.world_mut().resource_mut::<Menu>().rows = vec![Row::EmptySlot(Slot::Player(1))];
+            app.world_mut().resource_mut::<Menu>().rows =
+                vec![Row::Slot(SlotRow::Empty(Slot::Player(1)))];
             app.update();
             let row = row_node(&mut app, 0);
             click(app.world_mut(), row, PointerButton::Primary);

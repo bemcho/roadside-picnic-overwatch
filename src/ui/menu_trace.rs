@@ -95,9 +95,8 @@ mod adapter {
     use crate::save::{LoadSave, PLAYER_SLOTS, Progress, SaveSlots, SaveTo, Slot, progress_sample};
     use crate::states::toggle_pause;
     use crate::states::{AppState, CutScene, InGamePhase, PausePage, SaveMenu, SplashPhase};
-    use crate::ui::menu_keys::LIT_BACKGROUND;
     use crate::ui::pause::{PauseItem, PausePlugin, items};
-    use crate::ui::saves::{MenuRoot, SavesPlugin};
+    use crate::ui::saves::{LIT_BACKGROUND, MenuRoot, SavesPlugin};
     use crate::ui::{PauseMenuRoot, settings_plugin, text};
     use crate::world::{BASE, Terrain};
 

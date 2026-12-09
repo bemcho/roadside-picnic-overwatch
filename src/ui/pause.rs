@@ -7,7 +7,9 @@ use bevy::ecs::system::SystemParam;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 
-use super::menu_keys::{LIT_BACKGROUND, MenuKey, menu_keys, quit, step};
+use gt_settings::{MenuKey, menu_keys, step};
+
+use super::saves::{LIT_BACKGROUND, quit};
 use super::{PauseMenuRoot, text};
 use crate::states::{CutScene, InGamePhase, PausePage, SaveMenu};
 

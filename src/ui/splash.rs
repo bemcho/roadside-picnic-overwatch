@@ -9,13 +9,14 @@ use bevy::light::AmbientLight;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
+use gt_settings::{MenuKey, menu_keys};
 #[cfg(not(target_arch = "wasm32"))]
 use gt_stream::RamFill;
 
 use crate::assets::{PreloadedAssets, SPLASH_HANGAR};
 use crate::states::{AppState, SplashPhase};
 
-use super::menu_keys::{MenuKey, menu_keys, quit};
+use super::saves::quit;
 use super::text;
 
 pub(super) struct SplashPlugin;

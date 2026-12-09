@@ -11,7 +11,6 @@ mod map;
 mod map_input;
 #[cfg(test)]
 mod map_trace;
-mod menu_keys;
 #[cfg(test)]
 mod menu_trace;
 pub(crate) use inventory::{Chosen, thing_to_throw};
