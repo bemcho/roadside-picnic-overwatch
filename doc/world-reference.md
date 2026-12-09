@@ -4812,10 +4812,26 @@ the stalker stands still.
   as `package::shaders::surface::<module>`; the shaders' own functions
   (`band`, `stripes`, `grating`, `stochastic`, `map_mean`, `patch_hash`) moved
   there. `SURFACE_UNFILTERED` makes `shows` always 1: the feature fade by
-  pixel footprint off. `surface/check.wesl` is a test-only harness that calls
-  every library function; `tests/terrain_shader.rs` compiles terrain, cutaway
+  pixel footprint off. `tests/surface_check.wesl` is a test-only harness (kept out of
+  `assets/`) that calls every library function; `tests/terrain_shader.rs` compiles terrain, cutaway
   and the harness in every variant (`cargo test --release --test terrain_shader
-  -- --ignored`).
+  -- --ignored`). The wet model skips any road (`WetCover.road` is gravel or tar,
+  `max(road.r, road.b)`; gravel still drinks, only tar sets the porosity), and
+  heat patches and bolt glass (`dry`, `glass`) like snow, mud and the marsh. It
+  returns early when both `surface_weather.x` (wet) and `.y` (puddles) are 0, the
+  puddles draining past the ground's drying; the sync writes only in a
+  procedural detail, snaps a lane that should be exactly 0 or 1, and leaves the
+  hangar shell's uniform alone until its surfaces read it.
+  *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
+  `assets/textures/surface/`): three generated sets, `steel_plate` (3 m tile,
+  1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
+  field) and `concrete` (4 m, 1.95 mm, A the crack depth), each an albedo, a
+  normal and a surface map (R AO, G roughness, B height) of 2048 squared in
+  KTX2 with 12 mips, in Git LFS. No material loads them yet. Rebake with
+  `SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest
+  bake_surface_maps -- --ignored --nocapture`, then `python3
+  tools/encode_surface_maps.py target/surface-bake assets/textures/surface
+  --sources <png dir>`.
   *GPU governor* (`gt_gpu`'s `GpuGovernorPlugin`, on Roadside's ladder and
   glue in `src/render/governor.rs`): the card's size picks
   where quality starts; the time the GPU actually spends per frame moves it.

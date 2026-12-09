@@ -1066,6 +1066,17 @@ The fragment (`terrain.wesl:524-673`):
    instead of a march: it looked the same in the playtest for one fetch.
 5. **Climate** (`:615-621`): wetness darkening, alpine tint from 32 to 100 m,
    snow above `112 + noise x 29 + (1 - n.y) x 72`.
+   **Rain** (`wet_ground`, last, over everything above; the procedural detail
+   only, classic returns the ground as it is): it returns at once when neither
+   the wet lane nor the puddle lane of `surface_weather` is above 0 (puddles
+   drain over four hours, the ground dries in three), or under the hangar's
+   shell (`outside_hall`) or where `WetCover.taken` is 1 (snow, mud, the marsh,
+   a heat patch, bolt glass). Otherwise `wet_surface` darkens and glosses by the
+   porosity (soil 0.85, tar 0.4, rock 0.5), puddles stand on level ground in the
+   hollows of `hollow_at` (never on a road, gravel or tar, or a bank) and
+   ripple while it rains, the ripple's gradient tilting the normal. The forward
+   pass reads the clock for the ripples from `globals`; the deferred prepass
+   does not bind it there, so `wet_time` is 0 under `PREPASS_PIPELINE`.
 6. **Surface** (`:624-650`): roughness, AO and normals mixed the same way;
    roads flatten the ground normal.
 7. **Fog** (`:652-671`): Bevy's `apply_fog` mixed in by

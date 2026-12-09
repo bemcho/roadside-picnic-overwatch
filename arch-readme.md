@@ -1760,8 +1760,31 @@ specializes them again (`world/surface_sync.rs`). Put procedural code in
 whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 @else fn ...` (a statement-level `@if` block is flattened and its `let`s
 collide), take derivatives at the top of the fragment, and add each new
-library function to `surface/check.wesl` so the offline test type-checks it.
-The weather's water reaches both as the `surface_weather` uniform.
+library function to `tests/surface_check.wesl` so the offline test type-checks it.
+The weather's water reaches the terrain as the `surface_weather` uniform
+(`world/surface_sync.rs`; the hangar shell's own is written once its surfaces read it).
+
+The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
+test, `bake_surface_maps`, like the world dumps) writes each set as float
+`.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
+a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
+AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
+chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far, none
+read by a material yet:
+
+| Set | Tile | Texel | A holds |
+|---|---|---|---|
+| `steel_plate` (hangar floor) | 3 m | 1.46 mm | the raised tread |
+| `painted_steel` (hangar walls) | 2 m | 0.98 mm | the chip field |
+| `concrete` (apron, helipad) | 4 m | 1.95 mm | the crack depth |
+
+```bash
+SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest bake_surface_maps -- --ignored --nocapture
+python3 tools/encode_surface_maps.py target/surface-bake assets/textures/surface --sources <png dir>
+```
+
+A new set is one `Recipe` in `src/surface/bake/sets.rs`; the bake is
+deterministic (one seed) and its tiles are seamless (tested).
 
 1. Keep runtime image paths in `src/assets/mod.rs`.
 2. Load file shaders through `AssetServer`.
