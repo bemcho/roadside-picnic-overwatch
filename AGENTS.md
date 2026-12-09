@@ -127,7 +127,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
   frame that pauses, dies, loads or begins a cut scene drops it. Does nothing
   while paused, in a cut scene, dead, in a vehicle (the car, the galosh or the
   carrier), or while a map note is being typed
-- **F7** — lift / restore the fog of war (for testing)
+- **V** (or **F7**) — lift / restore the fog of war: reveal everything (for testing)
 - **K** — highlight every anomaly, and ring and name every artifact still lying in the Zone (for testing)
 - **F5** — pause and open the save list (six slots; a used one asks before
   overwriting). The autosave also writes every minute, after danger (an
@@ -162,14 +162,15 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - `cargo run --profile playtest -- --dump-colliders <FILE>` enters the Zone on
   its own, sweeps a stream anchor over the whole map, writes every posed
   collider pillar to a CSV and quits, leaving the save alone. See **Collision**.
-- `cargo run --profile playtest -- --continue --place <mutt|machine|gun-lock|galosh> <x> <z>`
+- `cargo run --profile playtest -- --continue --place <mutt|machine|machine-march|gun-lock|galosh> <x> <z>`
   (repeatable) and `--orders "x,z x,z ..."` are the playtest-only scene aid
   (`src/playtest_aid.rs`, native only, nothing without the flags): `mutt` and
   `machine` are put down at (x, z) and lured straight into the nearest anomaly
   (it judges them, the remains log keeps the body; each logs a `Playtest aid:` line
   when placed and when its lure ends: taken by which anomaly and body kept, reached
   the centre alive, or downed; a placed Mutt has a spare spawn slot, so its body is a
-  `carcass` like a Zone Mutt's), `gun-lock` is a Mutt standing
+  `carcass` like a Zone Mutt's), `machine-march` stages an ordinary eastbound
+  machine at (x, z) using the shared anomaly avoidance (saves off), `gun-lock` is a Mutt standing
   still in a Perimeter gun's sight, `galosh` puts the real Chapter 1 galosh at
   (x, z) **standing** (keel on the ground, not at its flying altitude) and seats
   the stalker aboard as if F had been pressed (one `Playtest aid:` line; refused
@@ -609,15 +610,16 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - Plugin choices should be minimal and justified — each added crate increases compile time.
 - Keep Cargo.toml organized with comments grouping `[dependencies]`.
 
-**Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save` and `gt_sound` come from the
-rust-game-template repo, each in `Cargo.toml` as
-`git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "2e3d17714708d661934e8827bf87c97ea0198199"` (tagged
-`roadside-pin-2026-12-08` there, so it stays reachable).
+**Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
+`gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`,
+`gt_stream` and `gt_ragdoll` (native only) come from the rust-game-template repo, each
+in `Cargo.toml` as `git = "https://github.com/bemcho/rust-game-template"` at one shared
+`rev` (`Cargo.toml` is the one place the value lives; the template tags each pin
+`roadside-pin-<date>[-n]`, so it stays reachable). `CLAUDE.md` says what each crate owns.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all five `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound`, then the Roadside gate.
+  so GitHub has the commit; change every `gt_*` `rev` together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -627,11 +629,20 @@ rust-game-template repo, each in `Cargo.toml` as
 
 ```toml
 [patch."https://github.com/bemcho/rust-game-template"]
+gt_camera = { path = "/path/to/rust-game-template/crates/gt_camera" }
+gt_collision = { path = "/path/to/rust-game-template/crates/gt_collision" }
 gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
 gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
+gt_hud = { path = "/path/to/rust-game-template/crates/gt_hud" }
+gt_map = { path = "/path/to/rust-game-template/crates/gt_map" }
+gt_npc = { path = "/path/to/rust-game-template/crates/gt_npc" }
+gt_path = { path = "/path/to/rust-game-template/crates/gt_path" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
+gt_ragdoll = { path = "/path/to/rust-game-template/crates/gt_ragdoll" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
+gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
+gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
 ```
 
 ## Testing

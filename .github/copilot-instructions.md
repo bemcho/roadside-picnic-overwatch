@@ -71,7 +71,7 @@ cannot add or reshape components, resources, messages, or system signatures.
 ## Runtime architecture
 
 `src/main.rs` composes Bevy with `GameAudioPlugin`, `WorldPlugin`,
-`PlayerPlugin`, `ZonePlugin`, `UiPlugin`, and `SavePlugin` (plus, on native
+`PlayerPlugin`, `ZonePlugin`, `StoryPlugin`, `UiPlugin`, and `SavePlugin` (plus, on native
 builds, `FrameColumnsPlugin` for `--trace-frames`).
 
 - `AppState::Loading -> AppState::InGame` is the world lifecycle.
@@ -106,8 +106,8 @@ rendered GLBs, and streamed pillar collision. Treat those as one change and run
 the site/road/terrain tests together.
 
 The hangar display artifacts in `src/world/base/artifacts.rs` are visual
-showpieces; gameplay `Artifact` components in `src/zone/` are separate
-placeholder collectibles. Do not conflate them.
+showpieces; the gameplay artifacts (`ZoneArtifact` in `src/zone/artifacts.rs`,
+taken through `zone/collect.rs`) are separate. Do not conflate them.
 
 Wildlife shares the `Kind -> source GLB -> Rig -> Wildlife motion` pipeline.
 Mutant decision state lives in `src/world/wildlife/mutants.rs`, movement in
@@ -179,7 +179,7 @@ Mutant decision state lives in `src/world/wildlife/mutants.rs`, movement in
 - Put every player-visible string in `src/ui/text.rs`.
 - Footsteps follow accepted distance and gait. Vehicle door/engine cues and
   creature cues follow actual state transitions, not held keys.
-- `M` must mute live audio sinks and pending playback settings; `GlobalVolume`
+- `N` must mute live audio sinks and pending playback settings; `GlobalVolume`
   alone is insufficient.
 
 ### Code shape
