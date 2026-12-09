@@ -654,7 +654,7 @@ mod tests {
     fn the_ground_sets_are_baked_at_a_texel_of_one_and_a_half_millimetres() {
         for recipe in [SOIL, GRASS] {
             assert_eq!(recipe.tile_m, 3.0, "{}", recipe.name);
-            let texel_mm = recipe.tile_m / 2048.0 * 1000.0;
+            let texel_mm = recipe.tile_m / recipe.size as f32 * 1000.0;
             assert!((texel_mm - 1.46).abs() < 0.01, "{} {texel_mm}", recipe.name);
         }
     }
