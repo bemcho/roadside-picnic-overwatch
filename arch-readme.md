@@ -1816,16 +1816,29 @@ test, `bake_surface_maps`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
-chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far; the
-hangar floor reads `steel_plate`, the hangar walls `painted_steel` and the
-hangar apron `concrete` (the helipad's maps are baked from it,
-`tools/bake_helipad.py`):
+chain, BC7) in `assets/textures/surface/` (Git LFS). Five sets so far; the
+hangar floor reads `steel_plate`, the hangar walls `painted_steel`, the hangar
+apron `concrete` (the helipad's maps are baked from it, `tools/bake_helipad.py`)
+and the terrain `soil` and `grass`:
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|
 | `steel_plate` (hangar floor) | 3 m | 1.46 mm | the raised tread |
 | `painted_steel` (hangar walls) | 2 m | 0.98 mm | the chip field |
 | `concrete` (apron, helipad) | 4 m | 1.95 mm | the crack depth |
+| `soil` (open ground, in place of `earth_*`) | 3 m | 1.46 mm | the stone share |
+| `grass` (open ground, in place of `grass_*`) | 3 m | 1.46 mm | the moss |
+
+The terrain takes its six grass and earth maps by detail: `assets::ground_maps`
+names the swatches in classic and the baked sets otherwise, `GroundLayers::draw_ground_at`
+loads them and sets the detail (the same bindings 100-106 either way; classic
+loads none of the new maps, procedural preloads them), and `sync_surface_detail`
+calls it again when the detail changes. `terrain.wesl`'s `ground_scale()` (a
+whole-function pair) gives the tiles, the warp and the parallax slide for the
+variant, and `ground_gradient` has a procedural variant that flips the normal's
+y (the baked sets are y up the texture, the swatches' normals are read as they
+are). Mean albedo, G's scale and B's mean of a ground set are today's swatch's,
+so the ground's tone, gloss and patches do not jump.
 
 ```bash
 SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest bake_surface_maps -- --ignored --nocapture

@@ -34,7 +34,8 @@ fn water_stale(current: Vec4, target: Vec4) -> bool {
 
 /// Draws both materials at the `SurfaceDetail` in force, the shell with the
 /// floor maps that detail reads. Run it when that changes; each material takes
-/// the detail of the day when it is built.
+/// the detail of the day when it is built. The terrain's ground maps follow it
+/// (`GroundLayers::draw_ground_at`).
 pub(super) fn sync_surface_detail(
     detail: Res<SurfaceDetail>,
     server: Res<AssetServer>,
@@ -44,7 +45,7 @@ pub(super) fn sync_surface_detail(
     update_where(
         &mut terrains,
         |material| material.extension.detail != *detail,
-        |material| material.extension.detail = *detail,
+        |material| material.extension.draw_ground_at(&server, *detail),
     );
     update_where(
         &mut shells,

@@ -544,7 +544,19 @@ the stalker stands still.
   (moss) and `terrain_texture_1.webp` (bare ground); those source sheets are not
   checked in, only the extracted maps in `assets/textures/terrain`. The shader blends irregular
   patches over the terrain masks, uses the heights for shallow parallax, and adds
-  snow on high, gentler slopes. Steep ground (the cut banks and fill faces of
+  snow on high, gentler slopes. Under the procedural surface detail the open
+  ground's grass and earth maps are the baked `grass` and `soil` sets instead
+  (see *Surface maps*): 3 m tiles in place of the swatches' 2.3 m and 1.8 m,
+  the patch noise's warp widened to 2.5 m and 2.8 m (`GroundScale`, `ground_scale()`
+  in `terrain.wesl`, a pair of whole functions chosen by `SURFACE_PROCEDURAL`),
+  the parallax slide 0.03 m at the map's top where the swatches' height slides
+  0.07 m (the sets' pebbles and blades are real size), and their normals read
+  y up the texture (`ground_gradient`'s procedural variant flips y, as the rock and
+  asphalt do). Everything else about the ground, the blend by `exposed`, the
+  slide, the road, mud and rain, is the same; classic keeps the swatches and
+  loads none of the new maps (`assets::ground_maps`,
+  `GroundLayers::draw_ground_at`, which `sync_surface_detail` calls again on a
+  preset change). Steep ground (the cut banks and fill faces of
   the haul ramps, pit walls, the Zone's western scarps) is dressed in rock:
   `tools/prepare_rock_textures.py` takes a 320 px fractured patch of the
   `rock-17m` scan's 4K base colour (assets workspace,
@@ -4815,7 +4827,8 @@ the stalker stands still.
   `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED`), each built with the detail of
   the day, and `world/surface_sync.rs` sets it again when the resource changes,
   which specializes them again (a hitch, once). `Classic` runs today's shaders
-  and maps; `Procedural` adds, so far, the wet ground: in the open (not under
+  and maps; `Procedural` adds, so far, the baked soil and grass of the open ground (see
+  the terrain textures above) and the wet ground: in the open (not under
   the hangar's shell, not on snow, mud or the marsh) `terrain.wesl`'s
   `wet_ground` darkens the ground by its porosity, glosses it, stands puddles
   in the hollows of level ground (`hollow_at`, 1-2.4 m noise, fuller hollows
@@ -4908,15 +4921,26 @@ the stalker stands still.
   loaded and dropped with the detail, preloaded at start-up when procedural.
   Walk: V4 dry and rain (`-x 845 -z -85`).
   *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
-  `assets/textures/surface/`): three generated sets, `steel_plate` (3 m tile,
+  `assets/textures/surface/`): five generated sets, `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
-  field) and `concrete` (4 m, 1.95 mm, A the crack depth), each an albedo, a
-  normal and a surface map (R AO, G roughness, B height, A the set's own
-  channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. The hangar
+  field), `concrete` (4 m, 1.95 mm, A the crack depth), `soil` (3 m, 1.46 mm,
+  A the share that is stone) and `grass` (3 m, 1.46 mm, A the moss), each an
+  albedo, a normal and a surface map (R AO, G roughness, B height, A the set's
+  own channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. The hangar
   floor loads `steel_plate`, the hangar walls `painted_steel` and the apron
   `concrete` from the procedural detail on (see *The hangar floor*, *Hangar
   walls* and *Apron*); the helipad's maps are baked from `concrete`'s sources
-  (`tools/bake_helipad.py`). Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
+  (`tools/bake_helipad.py`); the terrain loads `soil` and `grass` in the
+  procedural detail. `soil` and `grass` keep the scales the terrain shader reads from the swatches they
+  replace: mean albedo of `earth_albedo.png` and `grass_albedo.png` (linear
+  0.054 0.044 0.035 and 0.046 0.038 0.026; the shader tints them by `stone` and
+  `moss` as before), G in the swatches' scale (the shader maps 0 to roughness
+  0.34 and 1 to 0.98; a mean near 0.29 for soil and 0.38 for grass) and B (height)
+  near 0.35, which the patch blend and the slide read. `soil` is `soil_micro`'s
+  pebbles in a dark bed, grit and grain; `grass` (`grass_micro`) is short
+  blades lying every which way, fallen leaves and moss patches
+  (`flat_things`: capsules, one to a Worley cell, turned and narrowing toward
+  their ends). Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
   cargo test --profile playtest bake_surface_maps -- --ignored --nocapture`,
   then `python3 tools/encode_surface_maps.py target/surface-bake
   assets/textures/surface --sources <png dir>`.

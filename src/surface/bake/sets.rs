@@ -3,7 +3,9 @@
 
 use std::num::NonZero;
 
-use super::patterns::{Sample, Stones, crack_field, saturate, stones, tread_plate, trowel};
+use super::patterns::{
+    Sample, Stones, crack_field, grass_micro, saturate, soil_micro, stones, tread_plate, trowel,
+};
 use super::torus::{Field, mix};
 
 /// One point of a surface.
@@ -35,7 +37,7 @@ pub struct Recipe {
 }
 
 /// The sets baked, in the order they were added.
-pub const RECIPES: [Recipe; 3] = [STEEL_PLATE, PAINTED_STEEL, CONCRETE];
+pub const RECIPES: [Recipe; 5] = [STEEL_PLATE, PAINTED_STEEL, CONCRETE, SOIL, GRASS];
 
 /// The hangar's floor. Extra: the raised tread. The mean is today's
 /// `textures/hangar/floor_albedo.png`.
@@ -72,6 +74,39 @@ const CONCRETE: Recipe = Recipe {
     even_extra: false,
     texel: concrete,
 };
+
+/// The open ground's bare soil, in place of `earth_*` under the procedural
+/// detail. Extra: the share that is stone. The mean is today's
+/// `textures/terrain/earth_albedo.png`, and the surface map's G keeps that map's
+/// scale (the terrain shader's `mix(0.34, 0.98, g)`), so the ground's gloss is
+/// today's. B (height) is today's mean too, which the shader's patches read.
+const SOIL: Recipe = Recipe {
+    name: "soil",
+    tile_m: 3.0,
+    relief_m: [-0.0025, 0.0095],
+    albedo: [0.0540, 0.0437, 0.0346],
+    cavity_m: 0.002,
+    even_extra: false,
+    texel: soil,
+};
+
+/// The open ground's short grass, in place of `grass_*`. Extra: the share that
+/// is moss. The mean is today's `textures/terrain/grass_albedo.png`; G and B as
+/// for the soil.
+const GRASS: Recipe = Recipe {
+    name: "grass",
+    tile_m: 3.0,
+    relief_m: [-0.0015, 0.0075],
+    albedo: [0.0460, 0.0379, 0.0257],
+    cavity_m: 0.0012,
+    even_extra: false,
+    texel: grass,
+};
+
+/// A roughness as the terrain shader's ground maps hold it: 0 is 0.34, 1 is 0.98.
+fn ground_gloss(roughness: f32) -> f32 {
+    saturate((roughness - 0.34) / 0.64)
+}
 
 fn shaded(color: [f32; 3], shade: f32) -> [f32; 3] {
     color.map(|channel| channel * shade.max(0.05))
@@ -135,6 +170,41 @@ fn concrete(sample: &Sample) -> Texel {
             + 0.0001 * arcs,
         roughness: saturate(0.83 + 0.18 * grain - 0.06 * arcs.abs() - 0.08 * aggregate.cover),
         extra: crack_field(sample, 101),
+    }
+}
+
+fn soil(sample: &Sample) -> Texel {
+    let soil = soil_micro(sample);
+    let mottle = sample.fbm(0.4, 3, 0.5, 149);
+    let shade = 1.0 + 0.45 * soil.shade + 0.2 * mottle;
+    // Pebbles are greyer than the dirt round them.
+    let grey = (SOIL.albedo[0] + SOIL.albedo[1] + SOIL.albedo[2]) / 3.0;
+    let color = SOIL
+        .albedo
+        .map(|channel| mix(channel, grey, 0.5 * soil.stone));
+    Texel {
+        albedo: shaded(color, shade),
+        height_m: soil.height_m,
+        roughness: ground_gloss(0.57 - 0.12 * soil.stone + 0.04 * mottle),
+        extra: soil.stone,
+    }
+}
+
+fn grass(sample: &Sample) -> Texel {
+    let grass = grass_micro(sample);
+    // Dead leaves are redder and the moss greener than the blades.
+    let tint =
+        |channel, litter, moss| channel * mix(mix(1.0, litter, grass.litter), moss, grass.moss);
+    let color = [
+        tint(GRASS.albedo[0], 1.3, 0.85),
+        tint(GRASS.albedo[1], 0.95, 1.2),
+        tint(GRASS.albedo[2], 0.7, 0.8),
+    ];
+    Texel {
+        albedo: shaded(color, 1.0 + grass.shade),
+        height_m: grass.height_m,
+        roughness: ground_gloss(0.6 + 0.2 * grass.litter - 0.12 * grass.blade),
+        extra: grass.moss,
     }
 }
 
@@ -351,6 +421,52 @@ mod tests {
                     recipe.name
                 );
             }
+        }
+    }
+
+    /// The mean of one map of a recipe's 64 x 64 bake.
+    fn mean_of(recipe: &Recipe, map: impl Fn(&Maps) -> &Field) -> f32 {
+        let field = map(&recipe.bake(SIZE, 9)).data.clone();
+        field.iter().sum::<f32>() / field.len() as f32
+    }
+
+    #[test]
+    fn the_ground_sets_keep_the_scales_the_terrain_shader_reads() {
+        // Today's `earth_surface.png` and `grass_surface.png` means: the
+        // shader's roughness (G), its height blend (B) and its patches read
+        // them, so a set that drifted would change the ground's gloss and its
+        // share of soil and grass. The bake at 64 texels is a coarse sample.
+        for (recipe, gloss) in [(&SOIL, 0.29), (&GRASS, 0.38)] {
+            let g = mean_of(recipe, |maps| &maps.roughness);
+            assert!((g - gloss).abs() < 0.12, "{} gloss {g}", recipe.name);
+            let height = mean_of(recipe, |maps| &maps.height);
+            assert!(
+                (0.2..0.55).contains(&height),
+                "{} height {height}",
+                recipe.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_ground_sets_are_baked_at_a_texel_of_one_and_a_half_millimetres() {
+        for recipe in [SOIL, GRASS] {
+            assert_eq!(recipe.tile_m, 3.0, "{}", recipe.name);
+            let texel_mm = recipe.tile_m / 2048.0 * 1000.0;
+            assert!((texel_mm - 1.46).abs() < 0.01, "{} {texel_mm}", recipe.name);
+        }
+    }
+
+    #[test]
+    fn the_ground_sets_differ_and_carry_their_own_extra() {
+        let soil = SOIL.bake(SIZE, 9);
+        let grass = GRASS.bake(SIZE, 9);
+        assert_ne!(soil.albedo, grass.albedo);
+        // Stones in the soil, moss in the grass: both sparse and both there.
+        for (name, extra) in [("soil", &soil.extra), ("grass", &grass.extra)] {
+            let share =
+                extra.data.iter().filter(|&&v| v > 0.5).count() as f32 / extra.data.len() as f32;
+            assert!((0.02..0.9).contains(&share), "{name} extra {share}");
         }
     }
 
