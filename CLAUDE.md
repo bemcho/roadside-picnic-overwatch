@@ -397,7 +397,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders`; the stalker's on-foot motion (`gt_collision`'s walker) | `world/{collision,crush}.rs` (pillar model and queries: `gt_collision`), `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors), `player/{mod,actions}.rs` (`STALKER_WALK`, the keys, the bodies, the pickup) |
-| Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies, the insects only in the Zone; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the listener's ear swap: `listener`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff}.rs`, `world/footing.rs`, `zone/senses.rs` |
+| Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies, the insects only in the Zone; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the listener's ear swap: `listener`; the clips on `gt_synth`: the `Footing` → `Surface` map in `audio/footsteps.rs`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff}.rs`, `world/footing.rs`, `zone/senses.rs` |
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
@@ -715,7 +715,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
 `gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`,
-`gt_path`, `gt_stream`, `gt_terrain` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
+`gt_path`, `gt_stream`, `gt_terrain`, `gt_synth` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
 `roadside-pin-<date>[-n]`, so it stays reachable). `gt_settings` owns the
@@ -752,10 +752,15 @@ stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
 (`Rings`, `OpenGround`, `GroundPatch`: the drawn surface, vertex patches and tile geometry from a
 live height function; Roadside keeps the height function, water, colours, streaming and
 `terrain.wesl`; `world/terrain/trace.rs` is the golden trace that proves the swap bit for bit).
+`gt_synth` (std only) owns the sound clips made in code: the WAV encoder, the seeded noise, the render
+helpers, the footsteps by `Surface` and `Tread`, the step, door, engine, ready chime, call voice, blast, bursts of
+fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; Roadside keeps its creature, anomaly,
+nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
+`audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events. `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change every `gt_*` `rev` together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain`, then the Roadside gate.
+  so GitHub has the commit; change all sixteen `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -779,6 +784,7 @@ gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
 gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
+gt_synth = { path = "/path/to/rust-game-template/crates/gt_synth" }
 gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
 ```
 

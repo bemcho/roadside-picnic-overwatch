@@ -3,6 +3,8 @@
 mod ambience;
 mod anomalies;
 mod blasts;
+#[cfg(test)]
+mod clip_trace;
 mod creatures;
 mod effects;
 mod falloff;
@@ -21,6 +23,7 @@ use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackSettings, SpatialAudioSi
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use gt_settings::{BaseVolume, ManualVolume, VolumeChannel};
+use gt_synth::Tread;
 
 use crate::player::{
     Gait, Locomotion, Player, Solids, supporting_solids,
@@ -30,7 +33,7 @@ use crate::states::{AppState, InGamePhase, SplashPhase};
 use crate::world::{Blast, CreatureSound, Footing, GunSound, Terrain, footing_under};
 use crate::zone::NutLanded;
 
-const SAMPLE_RATE: u32 = 22_050;
+const SAMPLE_RATE: u32 = gt_synth::RATE;
 
 pub struct GameAudioPlugin;
 
@@ -227,7 +230,7 @@ fn play_ready_signal(
 ) {
     commands.spawn((
         AudioPlayer(bank.add(AudioSource {
-            bytes: effects::ready_signal(),
+            bytes: gt_synth::ready_signal(),
         })),
         on_channel(mode.settings(PlaybackSettings::DESPAWN), EFFECTS),
         DespawnOnExit(AppState::Loading),
@@ -239,12 +242,12 @@ fn load_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
     commands.insert_resource(Sounds {
         ambience: ambience::synth_ambience_stems().map(&mut clip),
         steps: Footing::ALL.map(|footing| {
-            footsteps::TREADS.map(|tread| clip(footsteps::footstep(footing, tread)))
+            Tread::ALL.map(|tread| clip(gt_synth::footstep(footsteps::surface(footing), tread)))
         }),
-        jump: clip(effects::step(0xA13, 0.12, 120.0, 0.145)),
-        enter: clip(effects::door(true)),
-        exit: clip(effects::door(false)),
-        engine: clip(effects::engine()),
+        jump: clip(gt_synth::step(0xA13, 0.12, 120.0, 0.145)),
+        enter: clip(gt_synth::door(true)),
+        exit: clip(gt_synth::door(false)),
+        engine: clip(gt_synth::engine()),
     });
 }
 
@@ -521,25 +524,9 @@ fn sync_engine(
     }
 }
 
+/// The content's clips, at the game's rate.
 fn encode_wav(sample_count: usize, samples: impl IntoIterator<Item = f32>) -> Arc<[u8]> {
-    let len = 2 * sample_count as u32;
-    let mut out = Vec::with_capacity(44 + len as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
-    out.extend_from_slice(&(2 * SAMPLE_RATE).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&len.to_le_bytes());
-    for value in samples {
-        out.extend_from_slice(&((value.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).to_le_bytes());
-    }
-    out.into()
+    gt_synth::encode_wav(SAMPLE_RATE, sample_count, samples)
 }
 
 #[cfg(test)]

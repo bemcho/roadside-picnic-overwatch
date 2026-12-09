@@ -1,21 +1,15 @@
 //! Gunfire from the Perimeter guns: a synthesized burst for each gun, played
 //! where it fires and carrying far across the Zone.
 
-use std::f32::consts::TAU;
-use std::sync::Arc;
-
 use bevy::audio::{PlaybackSettings, SpatialListener, Volume};
 use bevy::prelude::*;
+use gt_synth::Burst;
 
 use crate::states::{AppState, InGamePhase};
 use crate::world::{Gun, GunSound};
 
 use super::falloff::{self, Reach};
-use super::{AudioMode, EFFECTS, SAMPLE_RATE, ambience::XorShift64, encode_wav, on_channel};
-
-/// Seconds of fire in a burst (as `world::turrets` fires them) and of the whole clip.
-const FIRING: f32 = 0.6;
-const LENGTH: f32 = 0.8;
+use super::{AudioMode, EFFECTS, on_channel};
 
 #[derive(Resource)]
 pub(super) struct GunSounds {
@@ -24,40 +18,15 @@ pub(super) struct GunSounds {
 }
 
 pub(super) fn load_gun_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
-    let mut clip = |heavy| {
+    let mut clip = |spec| {
         bank.add(AudioSource {
-            bytes: burst(heavy),
+            bytes: gt_synth::burst(spec),
         })
     };
     commands.insert_resource(GunSounds {
-        gatling: clip(false),
-        naval: clip(true),
+        gatling: clip(Burst::LIGHT),
+        naval: clip(Burst::HEAVY),
     });
-}
-
-/// A burst of fire: quick light cracks from the gatling, slower heavy thumps from the naval gun.
-fn burst(heavy: bool) -> Arc<[u8]> {
-    let (rate, pitch, decay, gain) = if heavy {
-        (7.0, 58.0, 11.0, 0.95)
-    } else {
-        (24.0, 132.0, 36.0, 0.6)
-    };
-    let last_shot = ((FIRING * rate).ceil() - 1.0) / rate;
-    let mut rng = XorShift64::new(if heavy { 0x6A11 } else { 0x6A7C });
-    let mut low = 0.0;
-    let count = (LENGTH * SAMPLE_RATE as f32) as usize;
-    encode_wav(
-        count,
-        (0..count).map(|i| {
-            let t = i as f32 / SAMPLE_RATE as f32;
-            let white = rng.next_f32() * 2.0 - 1.0;
-            low += (white - low) * 0.22;
-            let age = t - ((t * rate).floor() / rate).min(last_shot);
-            let crack = (white * 0.55 + low * 1.4) * (-age * decay).exp();
-            let thump = (TAU * pitch * age).sin() * (-age * decay * 0.6).exp();
-            (crack + thump * 0.8) * gain * ((LENGTH - t) * 25.0).min(1.0)
-        }),
-    )
 }
 
 fn settings(distance: f32, mode: &AudioMode) -> Option<PlaybackSettings> {
@@ -119,6 +88,5 @@ mod tests {
         let far = settings(600.0, &AudioMode::Audible).expect("heard far");
         assert!(far.volume.to_linear() < 0.1);
         assert!(settings(Reach::Gun.metres(), &AudioMode::Audible).is_none());
-        assert!(!burst(false).is_empty() && !burst(true).is_empty());
     }
 }
