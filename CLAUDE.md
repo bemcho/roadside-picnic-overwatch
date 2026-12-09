@@ -371,7 +371,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Section | Code |
 |---|---|
 | Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_input,locator}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
-| Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `src/surface/bake/sets.rs`); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `surface/bake/`, `tools/bake_road_kit.py` |
+| Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `gt_surface`'s stock sets); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `src/surface/mod.rs` (the bake's entry), `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
 | Ground fog and clouds | `world/ground_fog.rs`, `ground_fog/`, `shaders/ground_fog.wesl` |
@@ -597,10 +597,9 @@ src/
 ├── assets/          # asset path constants + startup preload handles
 ├── audio/           # synthesized ambience, effects, positional creature cues
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
-├── render/          # renderer tuning (CPU light clustering; unseen rigs are gt_anim's)
-├── surface/         # procedural surfaces: the wet model's ramps (water.rs: `Ramp`, `level`) and,
-│                    #   in assets/shaders/surface/wet.wesl, its hollows; as an ignored test only, the
-│                    #   bake of the surface maps (bake/; tools/encode_surface_maps.py)
+├── render/          # renderer tuning (CPU light clustering, unseen rigs' animation)
+├── surface/         # Roadside's side of the surfaces: the water ramps (until `gt_atmos`), the bake's
+│                    #   entry, the pins of its shaders to `gt_surface`'s sets, the golden trace
 ├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
 │                    #   spots, Chapter 4's hazards and the crater seal, the saved
 │                    #   victim remains (remains.rs); the artifacts the
@@ -769,10 +768,7 @@ helpers, the footsteps by `Surface` and `Tread`, the step, door, engine, ready c
 fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; Roadside keeps its creature, anomaly,
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events. `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
-`gt_anim` owns the unseen-rig freeze (`UnseenRigPlugin`), the two-bone IK and its joint write, the stride
-curves, the bone roles and the leg binding by role names; Roadside keeps the plant system (`player/animation/feet.rs`),
-its bone names (`Rig::names`), the gait map, the death poses and `share_sight_with_leaders`;
-`player/animation/anim_trace.rs` is the golden trace of all of it.
+`gt_surface` owns the procedural surfaces' bake (noise, patterns, the seven stock sets, the `.npy` files), the WESL library (`gt_surface::plugin::{noise,filter,layers,wet}`), `SurfaceDetail` and its `SurfaceKey`, and the wetness input `SurfaceWater`; Roadside keeps its materials and shaders, the maps and their encoder, the tier policy (`render/surfaces.rs`) and the weather, and `src/surface/trace.rs` and `tests/terrain_shader.rs` hold the golden traces of the bake's files and the composed shaders.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all twenty `rev`s together, run

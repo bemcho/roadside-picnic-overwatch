@@ -1,18 +1,30 @@
 //! Compiles `assets/shaders/{terrain,cutaway}.wesl` offline, the way Bevy's shader cache
-//! does (WESL imports, among them the surface library `assets/shaders/surface/`, and
-//! conditional translation, the material's shader defs as feature flags and a virtual
-//! `constants` module), then validates the result with naga. `tests/surface_check.wesl`
-//! (kept out of `assets/`, which holds only what the game loads) calls every function of
-//! the library, so each is checked in each variant.
+//! does (WESL imports, among them the surface library, which is `gt_surface`'s and served from
+//! its sources, and conditional translation, the material's shader defs as feature flags and a
+//! virtual `constants` module), then validates the result with naga. The crate compiles its
+//! library itself.
 //!
 //! A WESL error otherwise shows only when the game runs. Imports are resolved from
 //! the Bevy sources in the cargo registry, so the test is `#[ignore]`d (run it with
 //! `cargo test --release --test terrain_shader -- --ignored`).
+//!
+//! The same composition feeds a golden trace of the eleven material variants
+//! (`tests/fixtures/surface_shader_trace.csv`), recorded on today's code before
+//! the `gt_surface` swap and compared line for line after it. The controller
+//! records it:
+//!
+//! ```text
+//! pwq test --single "golden baseline before the gt_surface swap" --nocapture --test terrain_shader --ignored record_shader_trace
+//! grep -h '^TRACE shader ' <job log> | cut -d' ' -f3- > tests/fixtures/surface_shader_trace.csv
+//! ```
+//!
+//! and compares it with `pwq test --test terrain_shader --ignored shader_trace_matches_the_fixture`.
+//! Only the [`adapter`] module is ported.
 
 use std::{borrow::Cow, collections::BTreeMap, fs, path::PathBuf};
 
 use wesl::{
-    CompileOptions, Resolver,
+    CompileOptions, Mangler, Resolver,
     error::ResolveError,
     syntax::{ModulePath, PathOrigin},
 };
@@ -54,6 +66,34 @@ const FOG: &[&str] = &["DISTANCE_FOG"];
 /// What `SurfaceKey` sets for `SurfaceDetail::Procedural` and `Unfiltered`.
 const PROCEDURAL: &[&str] = &["SURFACE_PROCEDURAL"];
 const UNFILTERED: &[&str] = &["SURFACE_PROCEDURAL", "SURFACE_UNFILTERED"];
+
+/// Everything the gt_surface swap rewrites: where the surface library comes from and its mangled module prefix.
+mod adapter {
+    use wesl::syntax::{ModulePath, PathOrigin};
+
+    /// The library is gt_surface's: its package, served from the crate's sources.
+    pub(super) fn library_source(path: &ModulePath) -> Option<&'static str> {
+        if path.origin != PathOrigin::Package("gt_surface".into()) {
+            return None;
+        }
+        let import = format!("gt_surface::{}", path.components.join("::"));
+        gt_surface::SHADER_LIBRARY
+            .iter()
+            .find(|module| module.import == import)
+            .map(|module| module.source)
+    }
+
+    /// The module path of the library's module `name`.
+    pub(super) fn library_module(name: &str) -> ModulePath {
+        ModulePath {
+            origin: PathOrigin::Package("gt_surface".into()),
+            components: vec!["plugin".into(), name.into()],
+        }
+    }
+
+    /// The library's modules' mangled prefix under wesl's default (escape) mangler.
+    pub(super) const LIBRARY_PREFIX: &str = "_1gt_surface_plugin_";
+}
 
 struct Registry {
     constants: String,
@@ -108,6 +148,9 @@ impl Resolver for Registry {
         if path.origin == PathOrigin::Package("constants".into()) && path.components.is_empty() {
             return Ok(Cow::Borrowed(&self.constants));
         }
+        if let Some(source) = adapter::library_source(path) {
+            return Ok(Cow::Borrowed(source));
+        }
         if path.origin == PathOrigin::Absolute {
             // `tests/...` is a test-only shader; the rest lies under `assets/`.
             let name = path.components.join("/");
@@ -132,9 +175,9 @@ impl Resolver for Registry {
     }
 }
 
-/// Compiles the shader at `assets/<shader>.wesl` (`tests/<name>.wesl` for `tests/<name>`)
-/// with `flags` set.
-fn check(shader: &str, variant: &str, flags: &[&str]) {
+/// Composes the shader at `assets/<shader>.wesl` (`tests/<name>.wesl` for `tests/<name>`)
+/// with `flags` set, as Bevy's shader cache does, panicking on a WESL error.
+fn compile(shader: &str, variant: &str, flags: &[&str]) -> wesl::CompileResult {
     let variant = &format!("{shader} {variant}");
     let mut options = CompileOptions {
         imports: true,
@@ -160,9 +203,15 @@ fn check(shader: &str, variant: &str, flags: &[&str]) {
         origin: PathOrigin::Absolute,
         components: shader.split('/').map(Into::into).collect(),
     };
-    let compiled = wesl::compile(&root, &options, &registry)
-        .unwrap_or_else(|e| panic!("{variant}: WESL: {}", e.diagnostic().render_plain()));
-    let source = compiled.to_string();
+    wesl::compile(&root, &options, &registry)
+        .unwrap_or_else(|e| panic!("{variant}: WESL: {}", e.diagnostic().render_plain()))
+}
+
+/// Compiles the shader at `assets/<shader>.wesl` with `flags` set, then parses and
+/// validates the result with naga.
+fn check(shader: &str, variant: &str, flags: &[&str]) {
+    let source = compile(shader, variant, flags).to_string();
+    let variant = &format!("{shader} {variant}");
     let module = naga::front::wgsl::parse_str(&source)
         .unwrap_or_else(|e| panic!("{variant}: WGSL: {}", e.emit_to_string(&source)));
     naga::valid::Validator::new(
@@ -201,7 +250,108 @@ variants! {
     cutaway_shader_compiles_procedural: "shaders/cutaway", "procedural", [PROCEDURAL];
     cutaway_shader_compiles_procedural_prepass: "shaders/cutaway", "procedural prepass", [PREPASS, PROCEDURAL];
     cutaway_shader_compiles_unfiltered: "shaders/cutaway", "unfiltered", [UNFILTERED];
-    surface_library_compiles_classic: "tests/surface_check", "classic", [NONE];
-    surface_library_compiles_procedural: "tests/surface_check", "procedural", [PROCEDURAL];
-    surface_library_compiles_unfiltered: "tests/surface_check", "unfiltered", [UNFILTERED];
+}
+
+/// The library's module prefix is the one wesl's default mangler gives, so it cannot drift.
+#[test]
+fn the_library_prefix_is_the_manglers() {
+    let mangled = wesl::mangler::EscapeMangler.mangle(&adapter::library_module("filter"), "x");
+    assert_eq!(mangled, format!("{}filter_x", adapter::LIBRARY_PREFIX));
+}
+
+/// The (shader, variant, flags) of every material variant the game draws: the terrain's six
+/// and the cutaway's five, the `variants!` table's flags put together.
+const MATERIALS: [(&str, &str, &[&[&str]]); 11] = [
+    ("shaders/terrain", "forward", &[NONE]),
+    ("shaders/terrain", "forward+fog", &[FOG]),
+    ("shaders/terrain", "prepass", &[PREPASS]),
+    ("shaders/terrain", "procedural", &[FOG, PROCEDURAL]),
+    (
+        "shaders/terrain",
+        "procedural prepass",
+        &[PREPASS, PROCEDURAL],
+    ),
+    ("shaders/terrain", "unfiltered", &[FOG, UNFILTERED]),
+    ("shaders/cutaway", "forward", &[NONE]),
+    ("shaders/cutaway", "prepass", &[PREPASS]),
+    ("shaders/cutaway", "procedural", &[PROCEDURAL]),
+    (
+        "shaders/cutaway",
+        "procedural prepass",
+        &[PREPASS, PROCEDURAL],
+    ),
+    ("shaders/cutaway", "unfiltered", &[UNFILTERED]),
+];
+
+/// The fixture's header line.
+const TRACE_HEADER: &str = "shader,variant,declarations,fnv64";
+
+/// FNV-1a over `bytes`.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The header, then a row per material variant: the number of its composed declarations
+/// (directives included) and a hash of their text, the library's mangled prefix written as
+/// `surface_` and the declarations sorted so the order of the modules does not matter.
+fn shader_rows() -> Vec<String> {
+    let mut rows = vec![TRACE_HEADER.to_string()];
+    for (shader, variant, flags) in MATERIALS {
+        let syntax = compile(shader, variant, &together(flags)).syntax;
+        let mut declarations: Vec<String> = syntax
+            .global_directives
+            .iter()
+            .map(ToString::to_string)
+            .chain(syntax.global_declarations.iter().map(ToString::to_string))
+            .map(|text| text.replace(adapter::LIBRARY_PREFIX, "surface_"))
+            .collect();
+        declarations.sort();
+        let name = shader.trim_start_matches("shaders/");
+        rows.push(format!(
+            "{name},{variant},{},{:016x}",
+            declarations.len(),
+            fnv1a(declarations.join("\n").as_bytes())
+        ));
+    }
+    rows
+}
+
+/// Prints the fixture's lines for the controller to keep.
+#[test]
+#[ignore = "records the fixture; resolves Bevy's shaders from the cargo registry"]
+fn record_shader_trace() {
+    // The harness may have left its own words on the line.
+    println!();
+    for row in shader_rows() {
+        println!("TRACE shader {row}");
+    }
+}
+
+/// Today's composed shaders against the committed recording, line for line.
+#[test]
+#[ignore = "resolves Bevy's shaders from the cargo registry"]
+fn shader_trace_matches_the_fixture() {
+    let replayed = shader_rows();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/surface_shader_trace.csv"
+    );
+    let text = fs::read_to_string(path).unwrap_or_else(|error| {
+        panic!(
+            "no shader trace at {path} ({error}). Record it with:\n\
+             pwq test --single \"golden baseline before the gt_surface swap\" --nocapture \
+             --test terrain_shader --ignored record_shader_trace"
+        )
+    });
+    let recorded: Vec<&str> = text.lines().collect();
+    for (line, (golden, new)) in recorded.iter().zip(&replayed).enumerate() {
+        assert_eq!(new, golden, "surface_shader_trace.csv, line {}", line + 1);
+    }
+    assert_eq!(
+        replayed.len(),
+        recorded.len(),
+        "the lines of surface_shader_trace.csv"
+    );
 }

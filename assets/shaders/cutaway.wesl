@@ -2,11 +2,11 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
 };
-import package::shaders::surface::filter::{
+import gt_surface::plugin::filter::{
     band, grating, groove, inside, line_cover, roughen, shows, specular_aa, stripes,
 };
-import package::shaders::surface::noise::{fbm, hash2, worley};
-import package::shaders::surface::wet::{hollow_at, puddle_cover, puddle_rim, ripples, wet_surface};
+import gt_surface::plugin::noise::{fbm, hash2, worley};
+import gt_surface::plugin::wet::{hollow_at, puddle_cover, puddle_rim, ripples, wet_surface};
 // The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
 @if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
 

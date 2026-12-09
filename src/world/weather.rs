@@ -137,13 +137,6 @@ pub(crate) struct GroundWater {
     pub raining: f32,
 }
 
-impl GroundWater {
-    /// The `surface_weather` uniform: wet, puddles, raining, a spare lane.
-    pub(crate) fn uniform(self) -> Vec4 {
-        Vec4::new(self.wet, self.puddles, self.raining, 0.0)
-    }
-}
-
 /// The weather right now, derived from the clock.
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct Weather {
@@ -591,7 +584,14 @@ mod tests {
         assert_eq!(at(0.5).puddles, 0.25);
         assert_eq!(at(1.0).puddles, 0.5);
         assert_eq!(at(2.0).puddles, 1.0);
-        assert_eq!(at(14.0).uniform(), Vec4::new(1.0, 1.0, 1.0, 0.0));
+        assert_eq!(
+            at(14.0),
+            GroundWater {
+                wet: 1.0,
+                puddles: 1.0,
+                raining: 1.0
+            }
+        );
     }
 
     #[test]
@@ -619,7 +619,14 @@ mod tests {
             .find(|&day| Day::of(day).sky == Sky::Rain && Day::of(day - 1).sky == Sky::Rain)
             .expect("two rain days in a row");
         let clock = WorldClock::at(second as f32 * 24.0);
-        assert_eq!(water(clock).uniform(), Vec4::new(1.0, 1.0, 1.0, 0.0));
+        assert_eq!(
+            water(clock),
+            GroundWater {
+                wet: 1.0,
+                puddles: 1.0,
+                raining: 1.0
+            }
+        );
     }
 
     #[test]
