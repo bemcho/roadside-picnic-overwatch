@@ -220,18 +220,41 @@ fn concrete(sample: &Sample) -> Texel {
     }
 }
 
+/// The darkest a ground texel gets, as a share of its set's colour: with the
+/// spans below, a deep cavity is near black otherwise.
+const GROUND_SHADE_FLOOR: f32 = 0.12;
+
+/// Clods, gravel patches and litter clumps: 3 to 15 cm things, one to a cell,
+/// that a pixel of 12 mm still sees (the pebbles and blades alone average out
+/// there).
+fn ground_clods(sample: &Sample, cell_m: f32, share: f32, salt: u32) -> Stone {
+    let layer = Stones {
+        cell_m,
+        share,
+        radius: [0.3, 0.9],
+    };
+    stones(sample, layer, salt)
+}
+
 fn soil(sample: &Sample) -> Texel {
     let soil = soil_micro(sample);
     let mottle = sample.fbm(0.4, 3, 0.5, 149);
-    let shade = 1.0 + 0.45 * soil.shade + 0.2 * mottle;
-    // Pebbles are greyer than the dirt round them.
+    let clods = ground_clods(sample, 0.10, 0.65, 191);
+    // Gravel patches: -1 where the dirt shows, 1 where the gravel does.
+    let patches = (saturate(0.5 + 1.6 * sample.fbm(0.12, 3, 0.55, 193)) - 0.5) * 2.0;
+    let clod_shade = clods.cover * (mix(-0.75, 1.45, clods.tone) + 0.3 * clods.rise);
+    let shade = 1.0 + 1.05 * soil.shade + 0.85 * mottle + clod_shade + 0.65 * patches;
+    // Pebbles are a little greyer than the dirt round them, and each clod
+    // leans warm or cool.
     let grey = (SOIL.albedo[0] + SOIL.albedo[1] + SOIL.albedo[2]) / 3.0;
-    let color = SOIL
-        .albedo
-        .map(|channel| mix(channel, grey, 0.5 * soil.stone));
+    let lean = 0.25 * (clods.tone - 0.5) * clods.cover;
+    let color: [f32; 3] = std::array::from_fn(|i| {
+        let channel = mix(SOIL.albedo[i], grey, 0.3 * soil.stone);
+        channel * (1.0 + lean * [1.0, 0.0, -1.0][i])
+    });
     Texel {
-        albedo: shaded(color, shade),
-        height_m: soil.height_m,
+        albedo: shaded(color, shade.max(GROUND_SHADE_FLOOR)),
+        height_m: soil.height_m + 0.0015 * clods.rise * clods.cover,
         roughness: ground_gloss(0.57 - 0.12 * soil.stone + 0.04 * mottle),
         extra: soil.stone,
     }
@@ -239,17 +262,22 @@ fn soil(sample: &Sample) -> Texel {
 
 fn grass(sample: &Sample) -> Texel {
     let grass = grass_micro(sample);
-    // Dead leaves are redder and the moss greener than the blades.
-    let tint =
-        |channel, litter, moss| channel * mix(mix(1.0, litter, grass.litter), moss, grass.moss);
+    let clumps = ground_clods(sample, 0.09, 0.6, 197);
+    let patches = sample.fbm(0.14, 3, 0.55, 199);
+    let clump_shade = clumps.cover * (mix(-0.6, 1.0, clumps.tone) + 0.25 * clumps.rise);
+    let shade = 1.0 + 1.5 * grass.shade + clump_shade + 0.8 * patches;
+    // Dead leaves are redder and the moss greener than the blades; the dark
+    // clumps are dead leaves heaped.
+    let litter = saturate(grass.litter + 0.5 * clumps.cover * (1.0 - clumps.tone));
+    let tint = |channel, dead, moss| channel * mix(mix(1.0, dead, litter), moss, grass.moss);
     let color = [
         tint(GRASS.albedo[0], 1.3, 0.85),
         tint(GRASS.albedo[1], 0.95, 1.2),
         tint(GRASS.albedo[2], 0.7, 0.8),
     ];
     Texel {
-        albedo: shaded(color, 1.0 + grass.shade),
-        height_m: grass.height_m,
+        albedo: shaded(color, shade.max(GROUND_SHADE_FLOOR)),
+        height_m: grass.height_m + 0.0012 * clumps.rise * clumps.cover,
         roughness: ground_gloss(0.6 + 0.2 * grass.litter - 0.12 * grass.blade),
         extra: grass.moss,
     }
@@ -563,6 +591,64 @@ mod tests {
             assert_eq!(recipe.tile_m, 3.0, "{}", recipe.name);
             let texel_mm = recipe.tile_m / 2048.0 * 1000.0;
             assert!((texel_mm - 1.46).abs() < 0.01, "{} {texel_mm}", recipe.name);
+        }
+    }
+
+    /// The coefficient of variation of a set's luminance (linear, Rec. 709)
+    /// after averaging squares of `block` x `block` texels: what a pixel that
+    /// wide sees.
+    fn luminance_cv(maps: &Maps, block: usize) -> f32 {
+        let squares = maps.size / block;
+        let luminance = |x: usize, y: usize| {
+            let at = (y * maps.size + x) * 3;
+            0.2126 * maps.albedo[at] + 0.7152 * maps.albedo[at + 1] + 0.0722 * maps.albedo[at + 2]
+        };
+        let means: Vec<f64> = (0..squares * squares)
+            .map(|square| {
+                let (x0, y0) = (square % squares * block, square / squares * block);
+                let sum: f32 = (0..block * block)
+                    .map(|i| luminance(x0 + i % block, y0 + i / block))
+                    .sum();
+                f64::from(sum) / (block * block) as f64
+            })
+            .collect();
+        let mean = means.iter().sum::<f64>() / means.len() as f64;
+        let variance = means.iter().map(|m| (m - mean).powi(2)).sum::<f64>() / means.len() as f64;
+        (variance.sqrt() / mean) as f32
+    }
+
+    #[test]
+    fn the_ground_sets_keep_their_contrast_at_a_pixel_of_twelve_millimeters() {
+        // The 4K walk reads the ground at its 12 mm mip, where the pebbles and
+        // blades have averaged out: the 3 to 15 cm clods, patches and clumps
+        // carry the contrast, as the classic swatches' (0.6 to 0.8) does. 512
+        // texels over 3 m are 5.9 mm each, so two are a pixel of 11.7 mm. The
+        // soil and grass had 0.12 before the layer.
+        for recipe in [SOIL, GRASS] {
+            let cv = luminance_cv(&recipe.bake(512, 9), 2);
+            assert!(cv >= 0.4, "{} {cv}", recipe.name);
+        }
+    }
+
+    #[test]
+    fn the_ground_sets_keep_the_classic_swatches_mean_colours() {
+        // The contrast is added around the mean, never by shifting it.
+        let classic = [
+            (SOIL, [0.0540, 0.0437, 0.0346]),
+            (GRASS, [0.0460, 0.0379, 0.0257]),
+        ];
+        for (recipe, means) in classic {
+            assert_eq!(recipe.albedo, means, "{}", recipe.name);
+            let maps = recipe.bake(512, 9);
+            for (channel, mean) in means.into_iter().enumerate() {
+                let baked =
+                    maps.albedo.iter().skip(channel).step_by(3).sum::<f32>() / (512 * 512) as f32;
+                assert!(
+                    (baked / mean - 1.0).abs() < 0.01,
+                    "{} channel {channel}: {baked} for {mean}",
+                    recipe.name
+                );
+            }
         }
     }
 
