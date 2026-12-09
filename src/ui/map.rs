@@ -929,9 +929,11 @@ pub(super) fn add_map_needs(app: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use bevy::input::mouse::MouseScrollPixelsPerLine;
     use gt_map::MapFogLayer;
 
     use super::*;
+    use crate::player::PlayerPlugin;
     use crate::world::{Explored, SURVEY_CELL, SURVEY_RANGE, map, new_survey, survey_from_cells};
 
     /// The fog's texels across: one per survey cell across the sheet.
@@ -1104,7 +1106,17 @@ mod tests {
                 gap: 8.0,
                 z: 10,
                 keys: FullMapKeys::Pass,
-                slide: Some(KeySlide::arrows()),
+                // Half the visible sheet a second, three times that with Shift.
+                slide: Some(KeySlide {
+                    left: KeyCode::ArrowLeft,
+                    right: KeyCode::ArrowRight,
+                    up: KeyCode::ArrowUp,
+                    down: KeyCode::ArrowDown,
+                    fast: [KeyCode::ShiftLeft, KeyCode::ShiftRight],
+                    per_second: 0.5,
+                    fast_times: 3.0,
+                    max_step: 0.1,
+                }),
             }
         );
         assert_eq!(plugin.hit, MapHit::Bounds);
@@ -1118,6 +1130,19 @@ mod tests {
         );
         assert_eq!(plugin.open_schedule, Update.intern());
         assert_eq!(plugin.validate(), Ok(()));
+    }
+
+    /// The map zooms by the wheel resource the player's camera sets; the map's
+    /// test apps set their own (`add_map_needs`).
+    #[test]
+    fn the_map_and_the_camera_take_40_pixels_to_a_wheel_notch() {
+        let pixels = |app: &App| **app.world().resource::<MouseScrollPixelsPerLine>();
+        let mut map = App::new();
+        add_map_needs(&mut map);
+        let mut game = App::new();
+        game.add_plugins(PlayerPlugin);
+        assert_eq!(pixels(&map), 40.0, "the map's tests");
+        assert_eq!(pixels(&game), 40.0, "the camera");
     }
 
     #[test]
