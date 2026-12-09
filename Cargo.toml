@@ -68,12 +68,11 @@ naga = { version = "30.0.2", features = ["wgsl-in"] }
 # features, so nothing new is compiled.
 rodio = { version = "0.22", default-features = false }
 
-# Where wgpu builds its Vulkan backend (the same cfg as `read_vram`): the
-# driver's live VRAM budget, read through that backend
-# (`src/assets/gpu_scans/vram.rs`). Both are the versions Bevy already builds,
-# with no new features, so nothing new is compiled.
+# Where wgpu builds its Vulkan backend (the same cfg as `gt_stream`'s
+# `read_vram`): the adapter's `DeviceType` for the GPU tier
+# (`src/assets/gpu_scans/vram.rs`). The version Bevy builds, with no new
+# features.
 [target.'cfg(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"))'.dependencies]
-ash = "0.38"
 wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 
 # Native local avatar collision; the web build does not link Avian.

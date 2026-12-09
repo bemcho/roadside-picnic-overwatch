@@ -42,35 +42,35 @@ mod adapter {
     use super::GpuScans;
 
     pub fn still_relocating(books: &mut GpuScans, now: f32) {
-        books.mourning(now);
+        books.still_relocating(now);
     }
 
     pub fn relocated(books: &mut GpuScans, now: f32) {
-        books.respawned(now);
+        books.relocated(now);
     }
 
     pub fn relocation_room(books: &GpuScans) -> bool {
-        books.respawn_room()
+        books.relocation_room()
     }
 
     pub fn is_relocating(books: &GpuScans) -> bool {
-        !books.is_idle_of_relocation()
+        books.is_relocating()
     }
 
     pub fn extra_room(books: &GpuScans, bytes: u64, cap_gb: Option<f32>) -> bool {
-        books.shadow_room(bytes, cap_gb)
+        books.extra_room(bytes, cap_gb)
     }
 
     pub fn reserve_extra(books: &mut GpuScans, bytes: u64, cap_gb: Option<f32>) -> bool {
-        books.reserve_shadows(bytes, cap_gb)
+        books.reserve_extra(bytes, cap_gb)
     }
 
     pub fn extra_reserved(books: &GpuScans) -> bool {
-        books.shadows_reserved()
+        books.extra_reserved()
     }
 
     pub fn release_extra(books: &mut GpuScans) {
-        books.release_shadows();
+        books.release_extra();
     }
 
     /// The load finished with `bytes` on the GPU and the render world confirmed it.

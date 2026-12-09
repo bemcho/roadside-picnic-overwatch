@@ -313,9 +313,9 @@ fn cap_shadows(
     let bytes = casters.precision_bytes();
     let room = scans.as_mut().is_some_and(|scans| {
         if quality.level == TOP {
-            scans.reserve_shadows(bytes, cap)
+            scans.reserve_extra(bytes, cap)
         } else {
-            scans.shadow_room(bytes, cap)
+            scans.extra_room(bytes, cap)
         }
     });
     let room = if room { TOP } else { EXTENDED };
@@ -346,7 +346,7 @@ fn hold_precision_room(
             continue;
         };
         if step.to == TOP {
-            if !scans.reserve_shadows(casters.precision_bytes(), cap) {
+            if !scans.reserve_extra(casters.precision_bytes(), cap) {
                 // At once: the ceiling drops here, not one frame later.
                 caps.room = EXTENDED;
                 let wanted = caps.ceiling();
@@ -355,7 +355,7 @@ fn hold_precision_room(
                 }
             }
         } else if step.from == TOP {
-            scans.release_shadows();
+            scans.release_extra();
         }
     }
 }
@@ -470,7 +470,7 @@ mod tests {
         for _ in 0..12 * 60 {
             frame(app, Some(HEADROOM_MS));
             if level(app) != EXTENDED {
-                return level(app) == TOP && app.world().resource::<GpuScans>().shadows_reserved();
+                return level(app) == TOP && app.world().resource::<GpuScans>().extra_reserved();
             }
         }
         false
@@ -658,7 +658,7 @@ mod tests {
             let mut app = game_on(tier, false, roomy_scans());
             run(&mut app, 60.0, Some(HEADROOM_MS));
             assert_eq!(level(&app), EXTENDED, "{tier:?}");
-            assert!(!app.world().resource::<GpuScans>().shadows_reserved());
+            assert!(!app.world().resource::<GpuScans>().extra_reserved());
         }
         // No driver reading yet: no room is known.
         let mut app = game_on(TierLevel::Ultra, false, GpuScans::new(4 * GIB));
@@ -672,7 +672,7 @@ mod tests {
     #[test]
     fn precision_is_reserved_with_the_step_up_and_released_with_the_step_down() {
         let mut app = game_on(TierLevel::Ultra, false, roomy_scans());
-        assert!(!scans_of(&mut app).shadows_reserved());
+        assert!(!scans_of(&mut app).extra_reserved());
         assert!(climb_to_precision(&mut app), "reserved in the step's frame");
         assert_eq!(
             app.world().resource::<DirectionalLightShadowMap>().size,
@@ -691,7 +691,7 @@ mod tests {
                 };
                 let mut scans = scans_of(&mut app);
                 assert!(scans.apply_reading(reading, None, 0.0));
-                released = !scans.shadows_reserved();
+                released = !scans.extra_reserved();
                 break;
             }
         }
@@ -709,7 +709,7 @@ mod tests {
         assert_eq!((level(&app), ceiling(&app)), (TOP, EXTENDED));
         frame(&mut app, None);
         assert_eq!(level(&app), EXTENDED);
-        assert!(!scans_of(&mut app).shadows_reserved());
+        assert!(!scans_of(&mut app).extra_reserved());
         assert_eq!(
             app.world().resource::<DirectionalLightShadowMap>().size,
             LADDER[EXTENDED].map_size
@@ -745,7 +745,7 @@ mod tests {
         scans_of(&mut app).measured("a", Some(GIB));
         frame(&mut app, None);
         assert_eq!((level(&app), ceiling(&app)), (TOP, TOP));
-        assert!(scans_of(&mut app).shadows_reserved());
+        assert!(scans_of(&mut app).extra_reserved());
         let logged = log.take();
         assert!(!logged.contains(NO_PRECISION_ROOM), "{logged}");
     }
@@ -908,6 +908,6 @@ mod tests {
         let mut app = game_on(TierLevel::Ultra, true, roomy_scans());
         assert_eq!(level(&app), EXTENDED);
         assert!(run(&mut app, 10.0, Some(HEADROOM_MS)).is_empty());
-        assert!(!scans_of(&mut app).shadows_reserved());
+        assert!(!scans_of(&mut app).extra_reserved());
     }
 }
