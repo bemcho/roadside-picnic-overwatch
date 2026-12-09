@@ -496,7 +496,8 @@ fn wall_surface(
     let seam_y = groove(to_seam.y, SEAM_HALF, SEAM_DEPTH, w);
 
     // Where the paint has failed: a chip is wherever the chance is above the baked field, so its
-    // edge is as sharp as the map. Finer than a pixel it is the share chipped.
+    // edge is as sharp as the map. Up to a 12 mm pixel (`CHIP_GRAIN`) it is the threshold; past that
+    // it is the share chipped (the mip-blurred field under-counts the fine chips of 6 to 25 mm).
     let door = (1.0 - smoothstep(0.0, 1.5, abs(abs(local.x) - DOOR_HALF_WIDTH)))
         * smoothstep(12.0, 14.0, local.z);
     let damp = dampness(q, local.y, 2, w);

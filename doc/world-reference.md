@@ -1351,7 +1351,8 @@ the stalker stands still.
   The mips are the distance versions; there is no second set (classic: the
   procedural detail reads the baked `asphalt` set, `assets/textures/surface/asphalt_{albedo,normal,surface}.ktx2`,
   in the same bindings 110-112: a 2 m tile (`ASPHALT_TILE`) at 1 mm a texel,
-  binder, three sizes of aggregate with polished tops (surface A, which the
+  binder, three sizes of aggregate (stones of 2 to 26 mm, packed close, from
+  near-black to pale, so a pixel of 8 or 16 mm still sees the coarse ones) with polished tops (surface A, which the
   rain turns to mirrors at roughness 0.1, `wet_road`), a 6.8 mm relief
   (`GRAIN_DEPTH`), roughness stored as roughness and widened by the normals'
   lost length (Toksvig, read from one plain tap of the normal map, not from the
@@ -2643,7 +2644,8 @@ the stalker stands still.
   along linked bolts; a heat patch or bolt overlapping a bald paints over the
   mud. Procedural detail (`SURFACE_PROCEDURAL`, `terrain.wesl` `mud_ground`,
   bindings 126-128): the baked `mud` set (3 m tile, 1024 squared, 2.9 mm a
-  texel: clods, crumbs, smeared ridges and broad ruts; A the troughs' water
+  texel: clods in two warped layers (14 and 7 cm cells, each shifted by a smooth
+  noise of up to 4 and 2.4 cm so no lattice shows), crumbs, smeared ridges and broad ruts; A the troughs' water
   film) sets the colour (times the broad tone noise), roughness and normal in
   place of the earth map's grain, sampled by `stochastic_turned` (each 3 m
   lattice point turns the maps by its own angle, the normal's xy turned back) with
@@ -4979,20 +4981,33 @@ the stalker stands still.
   loads them, and drops the photo asphalt maps, on a change of detail, from
   `world/surface_sync.rs`; classic loads no mud). A procedural start preloads
   every one of them (`preload_game_assets`: the ground, asphalt, mud, floor and
-  `painted_steel` sets and `shell_grime.ktx2`, with the tier's sampler, and the
-  apron's `concrete` by `preload_concrete`), so the splash waits for them; a
+  `painted_steel` sets, with the tier's sampler, and `shell_grime.ktx2`, with
+  the loader's default, and the apron's `concrete` by `preload_concrete`), so the splash waits for them; a
   switch to procedural at run time cannot, so `GroundLayers::set_detail` logs
   `Surfaces: loading the ... ground maps` and the ground draws once they are in. `soil` and `grass` keep the
   scales the terrain shader reads from the swatches they
-  replace: mean albedo of `earth_albedo.png` and `grass_albedo.png` (linear
+  replace: R (occlusion) with a mean of 0.45 (`occlusion_mean`, about the
+  classic maps' 0.41 earth and 0.46 grass: the cavities alone leave 0.93 and
+  0.80, which the shader's `mix(1, r, 0.6)` turned into +48 % ambient light; the
+  bake weights R by the texel's height, `0.35 + 0.65 h`, because lows lie in the
+  highs' shade, and scales it to the mean), mean albedo of `earth_albedo.png` and `grass_albedo.png` (linear
   0.054 0.044 0.035 and 0.046 0.038 0.026; the shader tints them by `stone` and
   `moss` as before), G in the swatches' scale (the shader maps 0 to roughness
   0.34 and 1 to 0.98; a mean near 0.29 for soil and 0.38 for grass) and B (height)
-  near 0.35, which the patch blend and the slide read. `soil` is `soil_micro`'s
-  pebbles in a dark bed, grit and grain; `grass` (`grass_micro`) is short
+  near 0.35 in the classic maps, which the patch blend and the slide read; the
+  procedural terrain's relief is 0, so B there only feeds the shader's blends. `soil` is `soil_micro`'s
+  pebbles in a dark bed, grit and grain, under 3 to 18 cm clods (`ground_clods`,
+  one to a 10 cm cell) and gravel patches (a broad noise, dirt to gravel); a
+  clod's rim melts into the dirt (`CLOD_RIM_RISE`), its tone varies in brightness
+  with a hair of warm or cool (about 3 % in R against B, so the hue stays the
+  swatch mean's) and the albedo mean stays pinned to classic's.
+  `grass` (`grass_micro`) is short
   blades lying every which way, fallen leaves and moss patches
   (`flat_things`: capsules, one to a Worley cell, turned and narrowing toward
-  their ends). Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
+  their ends), under 3 to 18 cm litter clumps (the dark ones are dead leaves
+  heaped). Neither goes darker than `GROUND_SHADE_FLOOR` (0.12) of its set's
+  colour, which the spans of the clods and patches would otherwise reach near
+  black; a pixel of 12 mm still sees their contrast (`luminance_cv` at least 0.4). Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
   cargo test --profile playtest bake_surface_maps -- --ignored --nocapture`,
   then `python3 tools/encode_surface_maps.py target/surface-bake
   assets/textures/surface --sources <png dir>`.
