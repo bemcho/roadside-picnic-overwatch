@@ -1847,8 +1847,8 @@ calls `GroundLayers::set_detail` when the detail changes, which loads every map
 that follows the detail (`DetailMaps`: grass, earth, the asphalt, and the mud in
 bindings 126-128, none in classic) and loads nothing when procedural and
 unfiltered switch. `terrain.wesl`'s `ground_scale()` (a
-whole-function pair) gives the tiles, the warp and the parallax slide for the
-variant, and `ground_gradient` has a procedural variant that flips the normal's
+whole-function pair) gives the tiles, the warp (at most 1.3 m procedural: more
+folds the maps) and the parallax slide (none procedural) for the variant, and `ground_gradient` has a procedural variant that flips the normal's
 y (the baked sets are y up the texture, the swatches' normals are read as they
 are). Mean albedo, G's scale and B's mean of a ground set are today's swatch's,
 so the ground's tone, gloss and patches do not jump.
