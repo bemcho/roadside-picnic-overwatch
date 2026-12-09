@@ -10,6 +10,8 @@ mod collision_trace;
 mod death;
 pub(crate) mod effort;
 pub(crate) mod lamps;
+#[cfg(test)]
+mod motion_trace;
 mod orders;
 mod path;
 #[cfg(not(target_arch = "wasm32"))]
