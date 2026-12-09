@@ -125,6 +125,8 @@ the technical reference for the shared rig and the impact adapters.
 
 - [ ] **[agent-1]** **A direct test for the particle anchors' checkpoint clearance.** The round 7 integration review (2026-12-06, `~/Projects/Hobby/rp-wt/reports/launch-anomaly-remains-attempt1-194046-x68a17aj/result.md`, N2) found that `src/world/dressing/tests.rs` cannot tell `near_wall_or_checkpoint(at, 0.0)` from `0.01` (`src/world/dressing/bake.rs`, round7 `035e230`): the nearest real anchor is 22.1 m from the Perimeter. Add a test with an anchor inside a checkpoint that fails with 0.0 and passes the check with 0.01.
 
+- [ ] **[agent-1]** **Map: small dark v-shaped specks (about 6x5 px) appear at random spots over the open map on main and on the swap (seen by the map walk 2026-12-09); find what draws them.**
+
 ## Very low priority
 
 - [ ] **A test that adds the whole `SavePlugin` would migrate the developer's real save.** `src/save/slots.rs`

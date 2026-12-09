@@ -160,12 +160,31 @@ suggested fix.
   inside the frame's 2 px border. At the frame's edges the world point under a
   click, a pin, a stroke or the wheel's anchor is up to 2 px off; none in the
   middle.
-- **Where:** `gt_map`'s `spawn_full_map` (the frame's `FRAME_BORDER`),
-  `src/ui/map_pins.rs` (`map_press`, `cursor.normalized`).
+- **Where:** `gt_map`'s `spawn_full_map` (the frame's `FRAME_BORDER`) and its
+  `plugin/gestures.rs` (`press_marks`, `cursor.normalized`).
 - **Found:** 2026-12-09, planning the `gt_map` swap, which keeps the offset
   (the controller's ruling).
 - **Fix:** measure the pointer over the padding box, and give
   `src/ui/map_trace.rs`'s comparison an allowance for the shift.
+
+## `gt_map::end_pen_stroke` cannot be added by a game, so Roadside carries a copy
+
+- **What and how it shows:** the crate's `pub fn end_pen_stroke` takes
+  `Res<Config>`, and `Config` is crate-private (`#[allow(private_interfaces)]`
+  says "the game adds it by name"). Naming it in `add_systems` fails in
+  Roadside with `error: type gt_map::plugin::Config is private`. Roadside's
+  `ui/map_input.rs::end_pen_stroke` writes the same body out with its own
+  `PEN_SIMPLIFY` (1.5, the crate's constant, which the crate does not export), so
+  the release tolerance is a number in two repos.
+- **Where:** `gt_map` (`plugin/gestures.rs`, `plugin.rs` `Config`) and
+  `src/ui/map_input.rs`.
+- **Found:** 2026-12-09, the pins and pen swap (`pwq check` on the first try).
+- **Fix:** in the template, take the config as a public wrapper the game need
+  not name (or make `Config` `pub` and re-exported), add a test that a game adds
+  the system by name, tag, bump the pin; then delete `map_input::end_pen_stroke`
+  and its constant here. The template fix (`MapConfig` made public, and the
+  pin drag ended too, as a pause or death leaves it in flight) is on the
+  template branch `map-endpen`; the copy goes when Roadside pins its tag.
 
 ## The map's pointer rests on `ui_focus_system`, which also drives the deprecated `Interaction`
 
@@ -175,8 +194,9 @@ suggested fix.
   `Interaction`, deprecated in 0.20 and noted for removal after it. If the
   updater goes with it, the map takes no click, wheel or stroke after the
   upgrade (not checked against a later Bevy).
-- **Where:** `src/ui/map.rs` (`map_plugin`, `hit`), `src/ui/map_pins.rs`
-  (`Pointer`), `gt_map`'s `plugin/input.rs` (`UnderMouse::within`).
+- **Where:** `src/ui/map.rs` (`map_plugin`, `hit`), `src/ui/map_input.rs`
+  (`hide_map_press`), `gt_map`'s `plugin/gestures.rs` (`FramePointer`) and
+  `plugin/input.rs` (`UnderMouse::within`).
 - **Found:** 2026-12-09, the `gt_map` swap.
 - **Fix:** at the Bevy upgrade, check `RelativeCursorPosition` is still written;
   if not, take the frame's pointer from picking or from the window's cursor and

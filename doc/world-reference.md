@@ -264,9 +264,10 @@ never print over each other. The whole map is one sheet
 inside the crate's clipping frame (`FullMapFrame`), which the crate sizes and
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
-is over the open map it owns the wheel and the clicks (`map_pins::map_follow`,
-then the crate's wheel zoom, then `map_pins::map_press`, in `PreUpdate` after
-`InputSystems` and after `UiSystems::Focus`, clearing what it takes): the camera does not
+is over the open map it owns the wheel and the clicks (`gt_map`'s `MapSystems::Input`:
+its `follow_marks`, its wheel zoom, then its `press_marks`, in `PreUpdate` after
+`InputSystems` and after `UiSystems::Focus`; the crate clears nothing, so
+`map_input::hide_map_press` hides what the map took, after the set): the camera does not
 zoom and the click gives no order; while no note is open, the map consumes
 top-row digits 1–9 in the same pass: 1–5 select the pen, and none reaches
 the stalker's rolls or the rescue menu. Captured digits stay consumed until
@@ -275,18 +276,18 @@ presses cannot start a roll or a rescue command. A release the window
 never delivered (Bevy skips its synthesized releases when focus returns in
 the same batch) is forgiven by the next non-repeat press of that digit, which
 starts a new hold and belongs to the game once the map is closed. With a note open,
-`map_pins::capture_note_keys`
+`map_input::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
 `reset_all`, so the game sees none of them, and the pointer is the note's too:
 a drag or a stroke already in flight stops when a note opens over it (it is
 dropped where the click opens it, not paused, so keeping the note with the
 button still down - or keeping or cancelling it in that same frame - hands back
 neither a drag nor a half-drawn stroke), and a press starts none until the note
-is kept or dropped. The player's own pins (`ui/map_pins.rs`,
-`world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
+is kept or dropped. The player's own pins (`gt_map`'s `marks`: `MapPins`,
+at most `PIN_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
-pin (`pin_mark`: a sky-blue cross on a near-black diamond plate, the diamond so
-shape as well as hue says pin) and opens a one-line note (up to `NOTE_CHARS` =
+pin (gt_map's `look.rs` `pin_image`: a sky-blue cross on a near-black diamond plate, the diamond so
+shape as well as hue says pin) and opens a one-line note (up to `gt_map::NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
 note's while it is open, so every key types or does nothing (I, U, J, G, M, WASD,
 Q, N: none opens the list, drops, throws, boards or closes the map), and Esc cancels
@@ -301,7 +302,7 @@ are shifted onto their offsets by `UiTransform`, which does not affect wrapping,
 so a long note wraps on the same word in its outline as in its fill). Notes
 are measured against the visible inner frame (maximum width = frame width
 minus two 4 px `NOTE_EDGE` margins, with a one-em minimum for tiny frames),
-wrapping on words or characters. Before UI layout in PostUpdate, `place_notes`
+wrapping on words or characters. Before UI layout in PostUpdate, the crate's `place_notes`
 uses the preceding layout's frame and label sizes and `note_origin` to position
 all nine copies to the right of their pin if they fit, otherwise to its left
 or clamped in both axes. A note at the bottom lifts above the pin; if its
@@ -312,12 +313,12 @@ the global transform from it. Panning and resizing reposition existing labels
 without rewriting idle transforms; a resize lags by one layout frame, and a
 changed wrap settles on the frame following its measurement. Off-frame pins
 hide their notes. A note lies one layer
-above the whole map overlay (`map_pins::NOTE_LAYER`, the overlay's own 10 plus
+above the whole map overlay (the overlay's own 10 plus
 one), so the palette's swatches in the frame's bottom-left corner - chrome at
 the overlay's layer - can never hide it; a left press on a swatch is still the
 swatch's (`swatch_at` runs before a pin or the pen), and a note is glyphs with a
 keyline, not an opaque plate, so a swatch under one is still seen and clicked.
-`draw_pins` redraws only
+The crate's `draw_pins` redraws only
 when the map opens or the pins or the open note box change, and nothing else
 marks them on an idle frame: `capture_note_keys` takes the draft mutably only
 when a key press arrives (its `reset_all` stays unconditional while a note is open, and it drains the
@@ -345,26 +346,26 @@ pin (a review's measurement over the whole painted map), against 17.7-17.9 (a
 note) and 8.0-9.5 (a pin) for the pair itself. Pins may stand on unsurveyed
 ground (they lie over the fog) and reveal nothing. They are saved (see Saves,
 `mark` lines) and a load in place restores them; a full map says so in the hint
-line. The player's own pen (`ui/map_pen.rs`, `world::MapStrokes`): a left
+line. The player's own pen (`gt_map`'s `marks`: `MapPen`, `MapStrokes`): a left
 press on the sheet (not on a pin, a swatch or the black bars: any of those takes
 the click) starts a stroke in the pen's colour - only a press whose button is
 still down in that frame, so a press and release delivered together start
 nothing - a drag draws it, and the release
 keeps it. Five swatches at the frame's bottom-left (`SWATCH` 24 px, 6 px apart)
-or the keys 1–5 in the same order choose the colour, one of Okabe and Ito's bright set (`world::STROKE_COLOURS`:
+or the keys 1–5 in the same order choose the colour, one of Okabe and Ito's bright set (`MarkSettings::inks`:
 orange #E69F00, sky blue #56B4E9, bluish green #009E73, yellow #F0E442, reddish
 purple #CC79A7); the chosen one wears a 2 px near-white border and a 2 px
-keyline ring, and the choice is a resource (`map_pen::MapPen`) kept across the
+keyline ring, and the choice is a resource (`gt_map::MapPen`) kept across the
 map's open and close and not saved. The pen adds a point only when the pointer
 has moved `PEN_SPACING` = 4 logical px on screen (converted to metres through the
 view at the current zoom), simplifies the stroke on release to `PEN_SIMPLIFY` =
 1.5 px at the release zoom (Ramer-Douglas-Peucker over the world metres), drops
 a stroke of fewer than two points, and stops at the caps: 64 strokes
-(`world::strokes::STROKE_CAP`), 256 points a stroke and 4096 in all, a stroke
+(`gt_map::STROKE_CAP`), 256 points a stroke and 4096 in all, a stroke
 that reaches a cap ending there (the button must be released and pressed
 again). Strokes are polylines in the world's metres, so zoom, slide and the
 sheet's own extension keep them aligned: they are drawn as children of the
-sheet's ink layer (`MapInk`, between the fog and the birds), one rounded bar a
+sheet's ink layer (`gt_map::MapInkLayer`, between the fog and the birds), one rounded bar a
 segment, `stroke_px(zoom)` 3.2 logical px thick at the painted map and 4 at
 `ZOOM_MAX` - about half the marker the pen first drew; the display scale
 multiplies it, so the bar is about 5 to 6 physical px at the walk's 1.5x - each
@@ -388,17 +389,17 @@ within `STROKE_REACH` = 8 px of a stroke rubs it out (`stroke_near`, a
 point-to-segment distance in screen pixels; a pin within its 11 px wins), and
 Backspace undoes the last stroke while the map is open and no note is open (a
 note owns Backspace, and no other system reads it). The gesture is one small
-state machine (`map_pen::MapPen`): every end - the release, the map closing, a
+state machine (`gt_map::Pen`): every end - the release, the map closing, a
 note opening, the pointer leaving the sheet, the pointer leaving the window or
 the window losing focus (`CursorLeft` and `WindowFocused`, since Bevy
 synthesizes no release for a button let go outside it), a pin or stroke rubbed
 out, the caps, the pause menu, the death splash and a cut scene (`end_pen` in
-`Update` right after the M toggle, `end_stroke_any` on the `OnEnter`s) - commits
+`Update` right after the M toggle, `map_input::end_pen_stroke` on the `OnEnter`s) - commits
 the stroke if two points survive and drops it otherwise, and a held button never
 resumes it. Strokes reveal nothing and give no order; they are saved (see
-Saves, `stroke` lines) and a load in place restores them. Tests in
-`ui/map.rs`, `ui/map_pen.rs`, `world/strokes.rs`, `ui/map_pins.rs` and
-`world/marks.rs`.
+Saves, `stroke` lines) and a load in place restores them. The pins' and the pen's logic and gesture tests are
+`gt_map`'s; Roadside's tests are in `ui/map.rs`, `ui/map_input.rs` (the keys and
+the hidden presses) and `ui/map_trace.rs` (the golden trace of all of it).
 K (`zone/highlight.rs`, state `Highlight`, like V's `Shroud`) highlights every
 anomaly, found or not, for testing: its true footprint (a linked bolt's whole
 gap included, `footprint_outline`) as a glowing gizmo line 0.15 m over the
@@ -2278,7 +2279,7 @@ the stalker stands still.
   A press counts only on a frame that allows it both before and after the
   state transition, in two phases. `capture_head_lamp_press` in `PreUpdate`
   (after `InputSystems` and after the `InputCapture` set: the two systems that
-  take the keyboard first, `ui::map_pins::capture_note_keys` for a map note and
+  take the keyboard first, `ui::map_input::capture_note_keys` for a map note and
   `cutscene::swallow_input` for a scene) records a press the frame allows
   before `StateTransition` in a `HeadLampPress` flag, and
   `toggle_head_lamp` in `Update` (before `interact_vehicle`, with no run
@@ -2322,7 +2323,7 @@ the stalker stands still.
   `two_genuine_presses_in_one_frame_toggle_once`,
   `a_repeat_alone_does_not_toggle_the_lamp` and
   `a_refused_frame_leaves_no_press_for_a_later_one`, plus, through the real
-  note and keyboard path in `ui/map_pins.rs`,
+  note and keyboard path in `ui/map_input.rs`,
   `a_genuine_key_down_switches_the_head_lamp`,
   `typing_o_into_a_note_leaves_the_head_lamp_alone`,
   `a_held_o_repeating_after_the_note_closes_does_not_switch_the_lamp` and
@@ -5321,20 +5322,20 @@ the stalker stands still.
   (anywhere, a bad one dropped alone with a warning); none are written for no
   wrecks and an intact fleet, so older saves write back byte for byte. A
   replay keeps the wrecks but not the damage. After the damage come the
-  player's map pins, `mark <x> <z> <note>` (`world::MapMarks`, one per pin,
+  player's map pins, `mark <x> <z> <note>` (`gt_map::Pins`, one per pin,
   at most 64, the note up to 40 characters and the rest of the line, where a
   backslash, a newline and a carriage return are written `\\`, `\n` and `\r`): read wherever
   they stand, a damaged one dropped alone, extra ones past the cap ignored; a
   save without any (every one from before) reads with none and writes back
   byte for byte. After the marks come the player's pen strokes, `stroke
-  <colour> <x> <z> <x> <z>...` (`world::MapStrokes`, one line a stroke, at most
+  <colour> <x> <z> <x> <z>...` (`gt_map::Strokes`, one line a stroke, at most
   64 strokes, 256 points a stroke and 4096 points in all; the colour is an
-  index into `world::STROKE_COLOURS`, 0 to 4): read wherever they stand, the
+  index into the pen's five inks, 0 to 4): read wherever they stand, the
   caps and the finite check re-applied, a damaged one (an unknown colour, an
   odd count of coordinates, a coordinate that is not a number, fewer than two
   points) dropped alone with a warning, extra ones past a cap cut; a save
   without any (every one from before) reads with none and writes back byte for
-  byte. A load sets them, a replay keeps the newest save's, and a new game has
+  byte (`a_saved_map_reads_and_writes_back_byte_for_byte`). A load sets them, a replay keeps the newest save's, and a new game has
   none. A file the game can't read (damaged, not UTF-8, no
   permission) is listed as "Unreadable save" and can't be loaded; saving
   over it still asks first.

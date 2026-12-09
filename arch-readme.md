@@ -141,8 +141,8 @@ and writes nothing.
 `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "0b89c5a330a44b92f45e91db0c0005e03bee3f67"` (tagged
-`roadside-pin-2026-12-09-7` there, so it stays reachable). `gt_settings` owns
+`rev = "35401739e3972d33fddf372ada1e7d0c074f9be2"` (tagged
+`roadside-pin-2026-12-09-8` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -1368,17 +1368,23 @@ Useful query relationships:
   second, three times that with Shift, clamped to the sheet's edges;
   `MapArrows` stands down for a whole cut scene, its first frame included).
   `dress_map` hangs the game's own layers on the crate's nodes.
-  `ui/map_pins.rs` takes the open map's clicks and keys for the player's pins
-  (`world::MapMarks`, saved as `mark` lines). Nine-copy notes wrap to the inner
-  frame width minus two 4 px margins (minimum one em) and clamp in both axes,
-  top-aligned if too tall. `place_notes` persists the placement plus each
-  keyline offset in `UiTransform` before layout, writing only changed
-  transforms; preceding measurements introduce one layout frame of resize lag.
-  Captured digits remain suppressed until physical release even after closing
-  the map. `ui/map_pen.rs` draws the
-  player's own strokes with the left button (five swatches or keys 1–5, world-space
-  polylines over the sheet's ink layer, `world::MapStrokes`, saved as `stroke`
-  lines, rebuilt only on zoom or a change),
+  the player's own pins, notes and pen are `gt_map`'s too (`MapPlugin::marks`,
+  `MarkSettings` with Roadside's palette and caret): the crate reads the pointer
+  (a pin dropped, moved or rubbed out, a stroke drawn with the left button in one
+  of five swatches or rubbed out, the undo key) in `MapSystems::Input` and
+  `Marks`, keeps them in `MapPins`/`MapStrokes`/`MapPen`/`MapDraft` (saved as
+  `mark` and `stroke` lines by `save/progress.rs` through `to_lines(key)` and
+  `from_lines(key, lines)`) and draws them (ink on its `MapInkLayer`, pins on its
+  `MapPinLayer`, nine-copy notes in the frame wrapped to the inner width minus
+  two 4 px margins and clamped in both axes, rebuilt only on a change or a zoom;
+  one layout frame of resize lag after a new measurement). The crate clears no
+  input, so `ui/map_input.rs` is the game's part: `hide_map_press` (after
+  `MapSystems::Input`: the wheel and the clicks the map took are hidden from the
+  camera and the orders), `capture_note_keys` (the digits held from the game
+  until their release, 1-5 choosing the ink through `MapPen::choose`, every key
+  a letter while a note is typed, fed to `MapDraft::edit` as `NoteKey`s),
+  `show_map_hint` and `end_pen_stroke` (where the pause, the death and a cut
+  scene take the screen; `gt_map::end_pen_stroke` cannot be named by a game),
 - the locator ring (`ui/locator.rs`) is a world-space mesh, not a UI node: each
   frame `update_locator` lays its vertices on the rendered ground, read from a
   `MeshPatch` of the 2 m vertices under it (`Terrain::small_mesh_patch`), plus

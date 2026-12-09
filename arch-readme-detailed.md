@@ -3164,61 +3164,64 @@ that with Shift, clamped to the sheet's edges, the frame's delta capped at
 0.1 s), writing the view only when it moves. It takes no key -- nothing else reads an
 arrow's `just_pressed` while the map is open in `Running` -- so the map never
 touches `ButtonInput`. A left drag on the sheet no longer slides it; it draws
-with the pen (`ui/map_pen.rs`, below). The camera's roam stands down behind the open map
+with the pen (`gt_map`'s `marks`, below). The camera's roam stands down behind the open map
 (`gt_map::map_closed`, `OrbitCameraPan`'s run condition) and is ordered after the
 same `MapArrows`, so the same held arrow never does both, and the toggle, the
-slide and the roam agree on the open state in every frame. `map_pins::map_follow`
-(drags and the stroke in flight, on the view as the pointer last saw it), the
-crate's wheel zoom and `map_pins::map_press` run in that order in `PreUpdate`
-after `InputSystems` and after `UiSystems::Focus` (where `bevy_ui` writes this
-frame's `RelativeCursorPosition`, which the map reads the pointer through; the
-focus system itself only depends on `InputSystems`, so the order is acyclic):
-with the pointer over the open map the map takes the wheel and
-the clicks (clearing them from the game's inputs); `capture_note_keys`, chained
-right after it, takes every key while a pin's note is open, including the keys of
-the frame the click opened it, and takes the draft mutably only when a press
-arrives, so an idle open note marks nothing changed and the pins are not rebuilt
-every frame. A note being typed holds the pointer as it holds the keys: a left
-press neither starts a stroke nor takes a pin until the note is kept or
-dropped, and a drag or stroke already in flight is dropped where the click
-opens the note. A drag or pen held still writes nothing. The
-player's pins are `world::MapMarks` (saved as `mark`
-lines). The player's pen is `ui/map_pen.rs` with `world::MapStrokes` (saved as
-`stroke` lines): a left press on the sheet (not on a pin or a swatch) starts a
-stroke - only while the button is still down in that frame, so a press and
-release delivered together start nothing - in the colour of one of five
-Okabe-Ito swatches at the frame's
-bottom-left or keys 1–5 (`MapPen`, default orange, kept across the map's open and close and
-not saved); `capture_note_keys` consumes digits 1–9 while the map is open,
-selecting colours only for 1–5 and only outside a draft (otherwise all digits
-type into the note), and tracks the physical digit releases in
-`KeyboardInput` so repeats remain consumed after map closure until release.
-Rolls and rescue commands never see a captured hold. The pen adds a point only after 4 screen pixels of movement,
-simplifies the release to 1.5 screen pixels (Ramer-Douglas-Peucker in world
-metres), caps at 64 strokes, 256 points a stroke and 4096 in all, and draws the
-strokes as rounded bars in a `MapInk` layer of the sheet, positioned by sheet
+slide and the roam agree on the open state in every frame. The player's pins,
+notes and pen are `gt_map`'s (`MapPlugin::marks`, `MarkSettings` from
+`map_plugin`); the crate's `follow_marks` (drags and the stroke in flight, on the
+view as the pointer last saw it), its wheel zoom and its `press_marks` run in that
+order in `MapSystems::Input` in `PreUpdate`, after `InputSystems` and after
+`UiSystems::Focus` (where `bevy_ui` writes this frame's `RelativeCursorPosition`,
+which the map reads the pointer through; the focus system itself only depends on
+`InputSystems`, so the order is acyclic). The crate reads the presses and the
+wheel and clears none. With the pointer over the open map the map takes them, and
+`map_input::hide_map_press`, after `MapSystems::Input`, hides them from the game's
+inputs; `capture_note_keys`, chained right after it, takes every key while a pin's
+note is open, including the keys of the frame the click opened it, and calls
+`MapDraft::edit` (with `NoteKey`s) only when a press arrives, so an idle open
+note marks nothing changed and the pins are not rebuilt every frame. A note being
+typed holds the pointer as it holds the keys: a left press neither starts a stroke
+nor takes a pin until the note is kept or dropped, and a drag or stroke already in
+flight is dropped where the click opens the note. A drag or pen held still writes
+nothing. The player's pins are `MapPins` (`gt_map::Pins`, saved as `mark` lines
+by `save/progress.rs` through `to_lines("mark")`). The player's pen is `MapPen`
+with `MapStrokes` (`gt_map::Strokes`, saved as `stroke` lines): a left press on
+the sheet (not on a pin or a swatch) starts a stroke - only while the button is
+still down in that frame, so a press and release delivered together start
+nothing - in the colour of one of five Okabe-Ito swatches at the frame's
+bottom-left or keys 1–5 (`MapPen`, default orange, kept across the map's open and
+close and not saved); `capture_note_keys` consumes digits 1–9 while the map is
+open, selecting colours (`MapPen::choose`) only for 1–5 and only outside a draft
+(otherwise all digits type into the note), and tracks the physical digit releases
+in `KeyboardInput` so repeats remain consumed after map closure until release.
+Rolls and rescue commands never see a captured hold. The pen adds a point only
+after 4 screen pixels of movement, simplifies the release to 1.5 screen pixels
+(Ramer-Douglas-Peucker in world metres), caps at 64 strokes, 256 points a stroke
+and 4096 in all, and draws the strokes as rounded bars in the crate's
+`MapInkLayer` of the sheet (between the fog and the birds), positioned by sheet
 share so the slide and the zoom move them with it, rebuilt only when a stroke,
 the zoom or the frame's size changes (`draw_strokes`). Every end of a stroke --
 the release, the map closing, a note opening, the pointer leaving the sheet or
 the window, the window losing focus (`CursorLeft`/`WindowFocused`: Bevy sends no
-release for a button let go outside), a
-rub-out, a cap, the pause menu, the death splash and a cut scene -- goes
-through `map_pen::end_stroke`, and a held button never resumes one. The player's
-notes wrap within the inner frame width minus two 4 px margins (minimum
-one em). They are placed right of the pin, left if needed, or clamped in both
-axes; an over-tall note is top-aligned and clipped. Before UI layout in
-PostUpdate, `place_notes` uses the previous measurements to update each
-existing copy's persistent `UiTransform` (placement plus immutable keyline
-offset) only when different. Layout itself uses that transform, so idle
-placement marks nothing changed. Panning repositions the labels; a resize
-lags by one layout frame, with rewrap placement settling after measurement.
-Off-frame notes are hidden. They are
-lifted one global UI layer above the map overlay
-(`map_pins::NOTE_LAYER`), so the palette's swatches at the frame's bottom-left
-can never hide them; the swatches stay clickable (`swatch_at` takes a left press
-before a pin or the pen) and are only crossed by the note's glyphs and keyline. A right
-click within 8 screen pixels of a stroke rubs it out (a pin under the pointer
-wins), and Backspace undoes the last stroke while the map is open and no note is
+release for a button let go outside), a rub-out, a cap, the pause menu, the death
+splash and a cut scene -- ends it in the crate (the last three through
+`map_input::end_pen_stroke`, which writes `gt_map::end_pen_stroke` out because a
+game cannot name that system), and a held button never resumes one. The player's
+notes wrap within the inner frame width minus two 4 px margins (minimum one em).
+They are placed right of the pin, left if needed, or clamped in both axes; an
+over-tall note is top-aligned and clipped. Before UI layout in PostUpdate, the
+crate's `place_notes` uses the previous measurements to update each existing
+copy's persistent `UiTransform` (placement plus immutable keyline offset) only
+when different. Layout itself uses that transform, so idle placement marks nothing
+changed. Panning repositions the labels; a resize lags by one layout frame, with
+rewrap placement settling after measurement. Off-frame notes are hidden. They are
+lifted one global UI layer above the map overlay, so the palette's swatches at the
+frame's bottom-left can never hide them; the swatches stay clickable (a left press
+on one is taken before a pin or the pen) and are only crossed by the note's glyphs
+and keyline. A right click within 8 screen pixels of a stroke rubs it out (a pin
+under the pointer wins), and Backspace (`MarkSettings::undo`) undoes the last
+stroke while the map is open and no note is
 open. Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
 node, sized from the baked `SITE_COVERS` rectangles
 (`tools/bake_site_covers.py` -> `world/site_covers.rs`; two rows where one box

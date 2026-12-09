@@ -28,12 +28,14 @@ pub(crate) const fn map(px: f32, py: f32) -> Vec2 {
 }
 
 /// The map pixel over a world position: the inverse of [`map`].
+#[cfg(test)]
 pub(crate) fn map_pixel(at: Vec2) -> Vec2 {
     CENTER - at / METERS_PER_PIXEL
 }
 
 /// The sheet pixel over a world position: [`map_pixel`] on the painted image,
 /// carried to where that image lies on the sheet.
+#[cfg(test)]
 pub(crate) fn sheet_pixel(at: Vec2) -> Vec2 {
     map_pixel(at) + PAINTED_AT
 }

@@ -22,7 +22,6 @@ mod indoors;
 mod institute;
 mod landscape;
 mod map;
-mod marks;
 mod marsh;
 mod places;
 mod plants;
@@ -38,7 +37,6 @@ mod scenery;
 mod shroud;
 mod site_covers;
 mod sites;
-mod strokes;
 mod surface_sync;
 mod terrain;
 mod terrain_material;
@@ -90,12 +88,9 @@ pub(crate) use hydrology::SWAMP;
 pub(crate) use indoors::Indoors;
 #[cfg(test)]
 pub(crate) use map::RAILWAY;
-pub(crate) use map::{
-    MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, map, sheet_pixel, sheet_world,
-};
 #[cfg(test)]
-pub use marks::MARK_CAP;
-pub use marks::{MapMarks, NOTE_CHARS};
+pub(crate) use map::sheet_pixel;
+pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, map, sheet_world};
 #[cfg(test)]
 pub(crate) use places::SURVEY_CELL;
 pub use places::{Describe, Explored, Place, SURVEY_RANGE, SitesFound, place_at, structure_on_ray};
@@ -115,12 +110,6 @@ pub(crate) use site_covers::SITE_LETTERING;
 pub(crate) use sites::{borscht, garage_pose, golden_sphere_spot};
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
-#[cfg(test)]
-pub use strokes::STROKE_CAP;
-pub use strokes::{
-    MapStrokes, STROKE_COLOURS, STROKE_POINTS, STROKE_TOTAL_POINTS, Stroke, point_to_segment,
-    simplify, spaced,
-};
 pub(crate) use terrain::BASE;
 pub(crate) use terrain::lattice_hash;
 pub use terrain::{HALF_SIZE as TERRAIN_HALF_SIZE, SPAWN, Terrain};

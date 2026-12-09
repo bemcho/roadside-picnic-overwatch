@@ -15,6 +15,7 @@ use std::time::Duration;
 use bevy::app::OnAppExitSystems;
 use bevy::prelude::*;
 use bevy::state::state::StateTransitionSystems;
+use gt_map::{MapPins, MapStrokes, Pins, Strokes};
 use gt_save::{AutosaveHold, SaveFailed};
 
 use crate::launch::LaunchOptions;
@@ -24,8 +25,8 @@ use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Epilogue, Finished};
 use crate::world::{
-    Collider, Explored, Helicopter, MapMarks, MapStrokes, SitesFound, Slung, Terrain, Unclimbable,
-    Weight, WorldClock, drop_spot, landing_spot, new_survey, parked_car, survey_from_cells,
+    Collider, Explored, Helicopter, SitesFound, Slung, Terrain, Unclimbable, Weight, WorldClock,
+    drop_spot, landing_spot, new_survey, parked_car, survey_from_cells,
 };
 use crate::zone::carry::PlacedProps;
 use crate::zone::collect::Claimed;
@@ -318,7 +319,7 @@ type RestoredResources<'w> = (
         Option<ResMut<'w, BaldImpacts>>,
         Option<ResMut<'w, NutPouch>>,
         Option<ResMut<'w, PlacedProps>>,
-        Option<ResMut<'w, MapMarks>>,
+        Option<ResMut<'w, MapPins>>,
         Option<ResMut<'w, MapStrokes>>,
         Option<ResMut<'w, Dropped>>,
         Option<ResMut<'w, Stored>>,
@@ -439,10 +440,10 @@ fn restore_progress(
         *sites = progress.sites.clone();
     }
     if let Some(mut map_marks) = map_marks {
-        *map_marks = progress.marks.clone();
+        **map_marks = progress.marks.clone();
     }
     if let Some(mut map_strokes) = map_strokes {
-        *map_strokes = progress.strokes.clone();
+        **map_strokes = progress.strokes.clone();
     }
     restored.write(SaveRestored);
     commands.remove_resource::<SavedProgress>();
@@ -555,8 +556,8 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         dropped: Dropped::default(),
         wrecks: Default::default(),
         fleet: Default::default(),
-        marks: MapMarks::default(),
-        strokes: MapStrokes::default(),
+        marks: Pins::default(),
+        strokes: Strokes::default(),
         sites: SitesFound::default(),
     }
 }
@@ -643,7 +644,7 @@ type SavedResources<'w> = (
         Option<Res<'w, BaldImpacts>>,
         Option<Res<'w, NutPouch>>,
         Option<Res<'w, PlacedProps>>,
-        Option<Res<'w, MapMarks>>,
+        Option<Res<'w, MapPins>>,
         Option<Res<'w, MapStrokes>>,
         Option<Res<'w, Dropped>>,
         Option<Res<'w, Stored>>,
@@ -806,9 +807,9 @@ fn take_snapshot(
         dropped: dropped.map(|dropped| dropped.clone()).unwrap_or_default(),
         wrecks: wrecks.map(|log| log.clone()).unwrap_or_default(),
         fleet: fleet.map(|fleet| *fleet).unwrap_or_default(),
-        marks: map_marks.map(|marks| marks.clone()).unwrap_or_default(),
+        marks: map_marks.map(|marks| marks.0.clone()).unwrap_or_default(),
         strokes: map_strokes
-            .map(|strokes| strokes.clone())
+            .map(|strokes| strokes.0.clone())
             .unwrap_or_default(),
         sites: sites.map(|sites| sites.clone()).unwrap_or_default(),
     };

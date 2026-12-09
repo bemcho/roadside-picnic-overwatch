@@ -8,14 +8,12 @@ mod death;
 mod inventory;
 mod locator;
 mod map;
-mod map_pen;
-mod map_pins;
+mod map_input;
 #[cfg(test)]
 mod map_trace;
 mod menu_keys;
 pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::map_is_open;
-pub(crate) use map_pins::MapDraft;
 mod pause;
 mod saves;
 mod settings;
@@ -1320,7 +1318,7 @@ pub(crate) mod tests {
     fn pin_notes_shown(app: &mut App) -> bool {
         let world = app.world_mut();
         let notes: Vec<Entity> = world
-            .query_filtered::<Entity, (With<Text>, With<map_pins::PinStroke>)>()
+            .query_filtered::<Entity, (With<Text>, With<gt_map::MapPinNote>)>()
             .iter(world)
             .collect();
         !notes.is_empty()
@@ -2011,9 +2009,9 @@ pub(crate) mod tests {
             .set(InGamePhase::Running);
         app.update();
         // A pin and its note, so the map's own writing is there to keep.
-        let mut marks = crate::world::MapMarks::default();
-        marks.place(Vec2::ZERO, "camp");
-        app.insert_resource(marks);
+        let mut pins = gt_map::Pins::default();
+        pins.place([0.0, 0.0], "camp");
+        app.insert_resource(gt_map::MapPins(pins));
         press_key(&mut app, KeyCode::KeyM);
         app.update();
         assert!(map_open(&mut app), "M opened the map");
