@@ -141,8 +141,8 @@ and writes nothing.
 `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "dacdda78d6a3f8a92114567263d4670ad4ab3a9c"` (tagged
-`roadside-pin-2026-12-09-9` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
+`rev = "6a89f18497f308df0e2340b99109d816c97162ba"` (tagged
+`roadside-pin-2026-12-10` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
 the stride curves, the bone roles, the leg binding and the unseen-rig freeze; `gt_atmos` owns the clock, the
 sun and moon, the climate, the wind, the water on the ground and the sky's light (`world/sky.rs` keeps
 the numbers, the sky's spawn and the T key); `gt_surface` the surfaces' bake, WESL library, `SurfaceDetail` and

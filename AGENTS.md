@@ -617,7 +617,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and `gt_ragdoll` (native only) come from the rust-game-template repo, each
 in `Cargo.toml` as `git = "https://github.com/bemcho/rust-game-template"` at one shared
 `rev` (`Cargo.toml` is the one place the value lives; the template tags each pin
-`roadside-pin-<date>[-n]`, so it stays reachable). `CLAUDE.md` says what each crate owns.
+`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-10`). `CLAUDE.md` says what each crate owns.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change every `gt_*` `rev` together, run
