@@ -1787,16 +1787,23 @@ whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 @else fn ...` (a statement-level `@if` block is flattened and its `let`s
 collide), take derivatives at the top of the fragment, and add each new
 library function to `tests/surface_check.wesl` so the offline test type-checks it.
-The weather's water reaches the terrain as the `surface_weather` uniform
-(`world/surface_sync.rs`; the hangar shell's own is written once its surfaces read it).
+The weather's water reaches the terrain and the hangar shell as the
+`surface_weather` uniform (`world/surface_sync.rs`). The shell reads it for the
+apron: `cutaway.wesl`'s `apron_over(deck, ...)` takes the floor's layers
+(`FloorSurface`) and, from `SURFACE_PROCEDURAL` on, lays the baked `concrete`
+set over them past the door (`apron_concrete`); in classic it returns `deck`
+untouched. The shell holds the set's three maps (bindings 130-133) only in a
+procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic shell
+binds the fallback image.
 
 The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
 test, `bake_surface_maps`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
-chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far, none
-read by a material yet:
+chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far; the
+hangar shell reads `concrete` (the apron), and the helipad's maps are baked
+from it (`tools/bake_helipad.py`):
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|

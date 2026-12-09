@@ -5,6 +5,9 @@
 //! The same shader repaints the shell as an industrial hall: steel floor
 //! plates with yellow walkway lines, the parked car's bay, a trench grate and
 //! a hazard band at the door, and painted-steel walls with a hazard kick band.
+//! From the procedural detail on, the flat faces past the door are the apron:
+//! slabs of the baked `concrete` set, with joints, cracks, tyre stains, oil and
+//! the weather's water (`apron_over` in `cutaway.wesl`).
 
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
@@ -16,7 +19,7 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
-use crate::assets;
+use crate::assets::{self, PreloadedAssets};
 use crate::player::PlayerCamera;
 use crate::player::vehicle::parked_vehicle;
 use crate::render::{SurfaceDetail, SurfaceKey};
@@ -60,6 +63,16 @@ pub(in crate::world) struct Cutaway {
     /// The weather's water: wet, puddles, raining (`surface_sync`).
     #[uniform(109)]
     pub(in crate::world) surface_weather: Vec4,
+    /// The baked `concrete` set the apron is poured from: albedo, normal, and
+    /// AO, roughness, height and the crack field. Held from the procedural
+    /// detail on; a classic shell binds the fallback image and never reads them.
+    #[texture(130)]
+    #[sampler(131)]
+    pub(in crate::world) concrete_albedo: Handle<Image>,
+    #[texture(132)]
+    pub(super) concrete_normal: Handle<Image>,
+    #[texture(133)]
+    pub(super) concrete_surface: Handle<Image>,
 }
 
 impl Cutaway {
@@ -67,16 +80,41 @@ impl Cutaway {
     pub(super) fn new(server: &AssetServer, floor: Vec3, detail: SurfaceDetail) -> Self {
         let parked = parked_vehicle(Vec3::ZERO);
         let (yaw, _, _) = parked.rotation.to_euler(EulerRot::YXZ);
-        Self {
-            detail,
+        let mut cutaway = Self {
             floor: floor.extend(0.0),
             bay: Vec4::new(parked.translation.x, parked.translation.z, yaw, 0.0),
             plate_albedo: assets::load_repeating(server, assets::HANGAR_FLOOR_ALBEDO, true),
             plate_normal: assets::load_repeating(server, assets::HANGAR_FLOOR_NORMAL, false),
             plate_surface: assets::load_repeating(server, assets::HANGAR_FLOOR_SURFACE, false),
             ..default()
-        }
+        };
+        cutaway.set_detail(server, detail);
+        cutaway
     }
+
+    /// Draws at `detail`: the concrete set is loaded for the procedural ones
+    /// and let go of again in classic, which never reads it.
+    pub(in crate::world) fn set_detail(&mut self, server: &AssetServer, detail: SurfaceDetail) {
+        self.detail = detail;
+        (
+            self.concrete_albedo,
+            self.concrete_normal,
+            self.concrete_surface,
+        ) = if detail == SurfaceDetail::Classic {
+            default()
+        } else {
+            concrete_maps(server)
+        };
+    }
+}
+
+/// The `concrete` set's three maps (`tools/encode_surface_maps.py`).
+fn concrete_maps(server: &AssetServer) -> (Handle<Image>, Handle<Image>, Handle<Image>) {
+    (
+        assets::load_repeating(server, assets::SURFACE_CONCRETE_ALBEDO, true),
+        assets::load_repeating(server, assets::SURFACE_CONCRETE_NORMAL, false),
+        assets::load_repeating(server, assets::SURFACE_CONCRETE_SURFACE, false),
+    )
 }
 
 impl Default for Cutaway {
@@ -90,6 +128,9 @@ impl Default for Cutaway {
             plate_surface: Handle::default(),
             bay: Vec4::ZERO,
             surface_weather: Vec4::ZERO,
+            concrete_albedo: Handle::default(),
+            concrete_normal: Handle::default(),
+            concrete_surface: Handle::default(),
         }
     }
 }
@@ -118,6 +159,22 @@ impl MaterialExtension for Cutaway {
         key.bind_group_data.define(descriptor);
         Ok(())
     }
+}
+
+/// Holds the concrete set from start-up in the procedural detail, so the splash
+/// waits for it and the shell is never kept from drawing by a map still loading.
+pub(in crate::world) fn preload_concrete(
+    server: Res<AssetServer>,
+    detail: Res<SurfaceDetail>,
+    mut preloaded: ResMut<PreloadedAssets>,
+) {
+    if *detail == SurfaceDetail::Classic {
+        return;
+    }
+    let (albedo, normal, surface) = concrete_maps(&server);
+    preloaded
+        .0
+        .extend([albedo.untyped(), normal.untyped(), surface.untyped()]);
 }
 
 /// Lamps and cords hanging from the roof; they go with it.
@@ -184,9 +241,48 @@ pub(in crate::world) fn update_cutaway(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use bevy::asset::AssetPlugin;
 
     use super::*;
+
+    /// The concrete maps' asset paths, `None` for one not held.
+    fn concrete_paths(cutaway: &Cutaway) -> [Option<&Path>; 3] {
+        [
+            &cutaway.concrete_albedo,
+            &cutaway.concrete_normal,
+            &cutaway.concrete_surface,
+        ]
+        .map(|handle| handle.path().map(|path| path.path()))
+    }
+
+    #[test]
+    fn the_concrete_set_is_bound_only_from_the_procedural_detail_on() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        let server = app.world().resource::<AssetServer>().clone();
+        let concrete = [
+            assets::SURFACE_CONCRETE_ALBEDO,
+            assets::SURFACE_CONCRETE_NORMAL,
+            assets::SURFACE_CONCRETE_SURFACE,
+        ]
+        .map(|path| Some(Path::new(path)));
+
+        let mut cutaway = Cutaway::new(&server, Vec3::ZERO, SurfaceDetail::Classic);
+        assert_eq!(concrete_paths(&cutaway), [None; 3], "classic holds none");
+        for detail in [SurfaceDetail::Procedural, SurfaceDetail::Unfiltered] {
+            cutaway.set_detail(&server, detail);
+            assert_eq!(cutaway.detail, detail);
+            assert_eq!(concrete_paths(&cutaway), concrete, "{detail:?}");
+        }
+        cutaway.set_detail(&server, SurfaceDetail::Classic);
+        assert_eq!(concrete_paths(&cutaway), [None; 3], "and lets go again");
+
+        let built = Cutaway::new(&server, Vec3::ZERO, SurfaceDetail::Procedural);
+        assert_eq!(concrete_paths(&built), concrete, "built procedural");
+    }
 
     #[test]
     fn the_roof_is_cut_only_while_the_view_is_inside_the_hall() {

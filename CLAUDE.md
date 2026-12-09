@@ -220,7 +220,12 @@ line of its own under it).
   the ground and the hangar's surfaces are drawn (normally `classic` on Modest
   cards and the graphics preset Low, else `procedural`; `unfiltered` is the
   shimmer measurement's control). `playtest/settings-4k.txt` is the 4K window
-  for surface walks (`--settings`). See **RAM and GPU**.
+  for surface walks (`--settings`). In the procedural detail the hangar's apron
+  (the shell's flat faces past the door) is poured from the baked `concrete`
+  set (`apron_over` in `cutaway.wesl`); the helipad's maps are rebaked from the
+  same set's PNG sources: `python3 tools/bake_helipad.py
+  ~/Projects/agentic/archive/RoadSide-Picnic/textures/surface assets/textures/helipad`
+  (tests: `python3 -m unittest tools/test_bake_helipad.py`). See **RAM and GPU**.
 - `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
   (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
   it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.

@@ -1531,6 +1531,28 @@ model space, or the swap jumps.
   walls, and computes every branch so `fwidth` stays in uniform control flow
   (`cutaway.wesl:92-153`). Only the main and deferred passes cut: "shadows still
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
+- **Apron** (`cutaway.wesl`, procedural detail only). The floor's layers are a
+  `FloorSurface` (colour, roughness, metallic, normal, AO); one call,
+  `apron_over(plates, ...)`, returns them unchanged in classic and, in a
+  procedural detail, mixes in `apron_concrete` for the fragments past
+  `APRON_Z` (14.25 m, the door) by a pixel-wide edge. `apron_concrete` reads
+  the baked `concrete` set (albedo, normal, surface R AO, G roughness, B height,
+  A cracks; bindings 130-133, `textureSampleGrad` with the fragment's own
+  derivatives, so it may sit in a branch) laid as 4 m slabs: each slab starts
+  at its own hashed offset into the (torus) tile, so the repeat never lines up
+  and the join falls under a joint, a groove 18 mm wide every 4 m (`groove`,
+  `line_cover`; x at -2 + 4n, z from the door). Cracks are the baked field
+  where a macro `fbm` lets them show (`CRACK_GATE`), leaning the normal by the
+  field's slope; the car's wheel tracks (`apron_tracks`, from `bay_pose`) rub
+  the slabs dark and smooth; `apron_oil` leaves a few clustered drips by the
+  door (one per 1.1 m cell at most); dirt tints the front wall's foot off the
+  door. Rain: the concrete is porous (`wet_surface`, porosity 1), puddles stand
+  in the hollows (`hollow_at`, world position, so they carry on from the
+  terrain's) and fill the joints first, and ripple while it rains
+  (`apron_time` is 0 in the deferred prepass, like the terrain's `wet_time`).
+  `Cutaway::set_detail` loads the three maps for `Procedural`/`Unfiltered` and
+  drops them in classic (`sync_surface_detail` calls it); `preload_concrete`
+  (Startup) holds them for the splash in a procedural detail.
 - **Props** (`base/props.rs:14`): hangar-local position, yaw, scale and
   hand-measured pillars. The anomaly field-notes poster is a static, lit
   wall-backed mesh: its copy comes from `ui/text.rs`, baked with original

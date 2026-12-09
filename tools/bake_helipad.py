@@ -1,13 +1,16 @@
-"""Bake the yard helipad's textures: the hangar's steel floor plates, tiled, with worn painted markings.
+"""Bake the yard helipad's textures: poured concrete from the baked `concrete` set, with worn painted markings.
 
-python3 tools/bake_helipad.py assets/textures/hangar assets/textures/helipad
+python3 tools/bake_helipad.py ~/Projects/agentic/archive/RoadSide-Picnic/textures/surface assets/textures/helipad
 
-Reads the hangar floor's tiling maps (`floor_{albedo,normal,surface}.png`, from
-`tools/prepare_hangar_floor.py`), tiles them TILES x TILES across one square image and paints the
-pad's markings on it: a white border, a yellow touchdown ring and a white H, chipped by seeded wear.
-Writes `pad_{albedo,normal,surface}.png` (the surface map packs AO, roughness and metallic like the
-floor's): paint is matte and not metallic, and the normals stay the plates'. `world/rescue.rs` lays
-the pad from them, one texture across its whole square. Requires Pillow and NumPy.
+Reads the `concrete` set's source PNGs (`concrete_{albedo,normal,surface}.png`, 4 m to a tile at
+2 mm a texel, from `tools/encode_surface_maps.py`), filters one tile down to the pad's texel
+(PAD_SIDE over SIZE: about 13 mm) in linear light, tiles it across one SIZE x SIZE image and
+paints the pad's markings on it: a white border, a yellow touchdown ring and a white H, chipped
+by seeded wear. Writes `pad_{albedo,normal,surface}.png` (the surface map packs AO, roughness and
+metallic): the concrete's AO and roughness, no metal, paint matte and not metallic, and the
+normals the concrete's. `world/rescue.rs` lays the pad from them, one texture across its whole
+square. The concrete's crack field is left out: at this texel a tile's cracks would only show
+as a 4 m grid. Requires Pillow and NumPy.
 """
 
 import argparse
@@ -16,8 +19,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-TILES = 8
-SIZE = 1024
+PAD_SIDE = 26.0  # meters: `PAD_SIDE` in src/world/rescue.rs
+SIZE = 2048
+TILE_M = 4.0  # the concrete set's tile (`CONCRETE.tile_m`, src/surface/bake/sets.rs)
 SEED = 0x4E11
 # Markings in fractions of the pad's side, from its centre.
 BORDER = (0.47, 0.49)  # inner and outer edge of the border stripe
@@ -26,21 +30,74 @@ H_HEIGHT, H_WIDTH, H_STROKE = 0.30, 0.20, 0.055
 WHITE = np.array([0.86, 0.86, 0.82])
 YELLOW = np.array([0.88, 0.70, 0.12])
 PAINT_ROUGHNESS, PAINT_METALLIC = 0.62, 0.0
-# Share of the paint worn through to the steel, and the wear's grain in pixels.
-WEAR, GRAIN = 0.18, 6
+# Share of the paint worn through to the concrete, and the wear's grain in pixels (about 0.15 m).
+WEAR, GRAIN = 0.18, 12
 
 
-def tiled(path, mode):
+def tile_px(size):
+    """Pixels one concrete tile covers on a pad image `size` wide."""
+    return round(size * TILE_M / PAD_SIDE)
+
+
+def srgb_to_linear(values):
+    return np.where(values <= 0.04045, values / 12.92, ((values + 0.055) / 1.055) ** 2.4)
+
+
+def linear_to_srgb(values):
+    return np.where(values <= 0.0031308, values * 12.92, 1.055 * np.maximum(values, 0.0) ** (1 / 2.4) - 0.055)
+
+
+def reduced(channels, side):
+    """`channels` (rows, columns, n) filtered down to side x side with a box, channel by channel."""
+    return np.dstack([
+        np.asarray(
+            Image.fromarray(channels[..., i].astype(np.float32)).resize(
+                (side, side), Image.Resampling.BOX
+            ),
+            dtype=np.float32,
+        )
+        for i in range(channels.shape[2])
+    ])
+
+
+def read(path, mode="RGB"):
     with Image.open(path) as image:
-        tile = np.asarray(image.convert(mode), dtype=np.float32) / 255.0
-    return np.tile(tile, (TILES, TILES, 1))
+        return np.asarray(image.convert(mode), dtype=np.float32) / 255.0
 
 
-def markings():
+def tiled(tile, size):
+    """One tile repeated over a size x size image, from the corner."""
+    reps = -(-size // tile.shape[0])
+    return np.tile(tile, (reps, reps, 1))[:size, :size]
+
+
+def concrete_albedo(source, size):
+    """The concrete's colour at the pad's texel, averaged in linear light, sRGB again."""
+    linear = srgb_to_linear(read(source / "concrete_albedo.png"))
+    return linear_to_srgb(tiled(reduced(linear, tile_px(size)), size))
+
+
+def concrete_normal(source, size):
+    """The tangent normals averaged over each pad texel, renormalized (0 to 1 encoded)."""
+    vectors = read(source / "concrete_normal.png") * 2.0 - 1.0
+    mean = tiled(reduced(vectors, tile_px(size)), size)
+    mean /= np.maximum(np.linalg.norm(mean, axis=2, keepdims=True), 1.0e-6)
+    return mean * 0.5 + 0.5
+
+
+def concrete_surface(source, size):
+    """AO and roughness of the concrete, and no metal: the pad's material reads R, G and B."""
+    maps = read(source / "concrete_surface.png", "RGBA")
+    tile = reduced(maps[..., :2], tile_px(size))
+    surface = tiled(tile, size)
+    return np.dstack([surface, np.zeros(surface.shape[:2], dtype=np.float32)])
+
+
+def markings(size=SIZE):
     """Coverage of each marking (0 to 1, antialiased): white and yellow."""
-    centers = (np.arange(SIZE) + 0.5) / SIZE - 0.5
+    centers = (np.arange(size) + 0.5) / size - 0.5
     x, y = np.meshgrid(centers, centers)
-    px = 1.0 / SIZE
+    px = 1.0 / size
 
     def band(distance, inner, outer):
         return np.clip(np.minimum(distance - inner, outer - distance) / px + 0.5, 0.0, 1.0)
@@ -57,23 +114,24 @@ def markings():
     return white, ring
 
 
-def wear():
+def wear(size=SIZE):
     """Where the paint holds (1) or is chipped through (0): blotchy, seeded noise."""
+    grain = max(1, GRAIN * size // SIZE)
     rng = np.random.default_rng(SEED)
-    coarse = rng.random((SIZE // GRAIN + 2, SIZE // GRAIN + 2))
+    coarse = rng.random((size // grain + 2, size // grain + 2))
     noise = np.asarray(Image.fromarray((coarse * 255).astype(np.uint8)).resize(
-        (SIZE + 2 * GRAIN, SIZE + 2 * GRAIN), Image.Resampling.BICUBIC), dtype=np.float32)[GRAIN:-GRAIN, GRAIN:-GRAIN]
-    noise = noise / 255.0 * 0.7 + rng.random((SIZE, SIZE)) * 0.3
+        (size + 2 * grain, size + 2 * grain), Image.Resampling.BICUBIC), dtype=np.float32)[grain:-grain, grain:-grain]
+    noise = noise / 255.0 * 0.7 + rng.random((size, size)) * 0.3
     return np.clip((noise - WEAR) / 0.08, 0.0, 1.0)
 
 
-def bake(floor, output):
-    albedo = tiled(floor / "floor_albedo.png", "RGB")
-    normal = tiled(floor / "floor_normal.png", "RGB")
-    surface = tiled(floor / "floor_surface.png", "RGB")
-    white, yellow = markings()
-    held = wear()
-    # The paint takes on the plates' grime: darker where the steel is dark.
+def bake(source, output, size=SIZE):
+    albedo = concrete_albedo(source, size)
+    normal = concrete_normal(source, size)
+    surface = concrete_surface(source, size)
+    white, yellow = markings(size)
+    held = wear(size)
+    # The paint takes on the concrete's grime: darker where the concrete is dark.
     grime = (albedo.mean(axis=2, keepdims=True) / albedo.mean()) ** 0.5
     for coverage, color in ((white, WHITE), (yellow, YELLOW)):
         paint = (coverage * held)[..., None]
@@ -88,7 +146,7 @@ def bake(floor, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("floor", type=Path, help="the folder holding the hangar floor maps")
+    parser.add_argument("source", type=Path, help="the folder holding the concrete set's source PNGs")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    bake(args.floor, args.output)
+    bake(args.source, args.output)
