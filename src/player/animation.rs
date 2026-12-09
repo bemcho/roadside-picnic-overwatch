@@ -918,7 +918,7 @@ mod tests {
         ] {
             let motion = super::super::Locomotion {
                 motion: gt_collision::Walker {
-                    roll: Some(super::super::actions::RollState::new(
+                    roll: Some(gt_collision::Roll::new(
                         direction,
                         Vec2::Y,
                         super::super::STALKER_WALK.roll,

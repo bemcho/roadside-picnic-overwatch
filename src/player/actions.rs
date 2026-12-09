@@ -24,9 +24,7 @@ pub(crate) const PICKUP_SECONDS: f32 = 0.8;
 pub(crate) const PICKUP_CONTACT: f32 = 0.4;
 
 use gt_collision::KeyState;
-pub(crate) use gt_collision::{
-    JumpPose, Posture, Roll as RollState, RollDirection, WalkAction as AvatarAction,
-};
+pub(crate) use gt_collision::{JumpPose, Posture, RollDirection, WalkAction as AvatarAction};
 
 /// The key that rolls the stalker each way.
 fn roll_key(direction: RollDirection) -> KeyCode {

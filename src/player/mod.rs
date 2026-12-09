@@ -47,7 +47,7 @@ use crate::world::{
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, Weight, camera_distance_fog, camera_fog,
 };
 
-use actions::{AvatarAction, JumpPose, PickupState, Posture};
+use actions::{AvatarAction, PickupState, Posture};
 pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
 pub(crate) use animation::{ExclusiveAvatarPose, Gait, gait_from_mark};
 use animation::{
@@ -825,6 +825,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::player::actions::JumpPose;
 
     #[test]
     fn stalker_cannot_leave_the_terrain() {

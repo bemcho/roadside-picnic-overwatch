@@ -1378,8 +1378,9 @@ flowchart TD
 | `Unclimbable` | `world/collision.rs` | `fence_out` blocks it at any height unless the body fits under its bottom |
 
 The queries are `gt_collision`'s. They take posed pillars and meet them in the
-order given, so the game's selectors (`solids`, `posed_solids`,
-`supporting_solids`, `other_colliders`) decide which colliders a query sees.
+order given, so the game's selectors (`walk_pillars`, the walker's one slice of
+blocking and fence-marked pillars; `supporting_solids`, `other_colliders`)
+decide which colliders a query sees.
 
 - `push_out` ignores a pillar whose top is within a step of the feet or whose
   bottom is above the head, otherwise pushes the point out to
@@ -1905,8 +1906,8 @@ Outside the chain:
 
 | Type | Where | Holds |
 |---|---|---|
-| `Player` | `player/mod.rs` | Requires `Locomotion`, `MoveOrder`, `StreamAnchor`; walk 1.8, run 4.5, crawl 0.7 m/s, jump 3.65 m/s up; crouch 1.0 m/s (`actions.rs`) |
-| `Locomotion` | | Velocity, derived `Gait`, `Posture`, exclusive `AvatarAction` owner, actual grounded/vertical state and cosmetic `JumpPose` |
+| `Player` | `player/mod.rs` | Requires `Locomotion`, `MoveOrder`, `StreamAnchor`; walk 1.8, run 4.5, crawl 0.7 m/s, jump 3.65 m/s up; crouch 1.0 m/s (`actions.rs`); `walk_rules` puts those four speeds on `STALKER_WALK` |
+| `Locomotion` | | `gt_collision`'s `Walker`, read and written through `Deref`: velocity, derived `Gait`, `Posture`, exclusive `WalkAction` owner, actual grounded/vertical state and cosmetic `JumpPose`; plus the pickup (`PickupState`, action `Busy`) and the eased effort |
 | `MoveOrder` | `gt_path::WaypointOrder`, re-exported by `player/orders.rs` | Waypoints, stops, pass flags, stall tracker, on the default `WaypointRules`; `give`, `append`, `hold`/`release` (Shift), `wants_replan`, `replace_leg`, `steer`, `track_progress`, `Turning{InPlace, Reversing}` |
 | `Mobility` | `player/path.rs:29` | Per-mover radius, deepest water and steepest grade |
 | `Driving(Entity)` | | On the stalker while seated; the vehicle entity |
@@ -2006,26 +2007,33 @@ ground for the carrier's 4.6 m)" (`path.rs:160-162`).
 
 `move_player` (`player/mod.rs`) each frame:
 
-1. Cut scenes and dying bodies suppress controller ownership. Resolve requested
-   posture (Ctrl, Left Alt, standing) against posed-solid headroom. WASD
-   (camera-relative) cancels a click order; Shift runs when standing.
+1. Cut scenes and dying bodies suppress controller ownership (`Walker::hold`:
+   no velocity, no roll, `Overridden`). WASD (camera-relative) cancels a click
+   order; Shift runs when standing. It then builds the frame's `WalkIntent`
+   (direction, requested posture, run, jump, the roll key and the four roll
+   keys' held state, the next waypoint of an order), the `WalkLimits` (below)
+   and the posed pillars (`walk_pillars`: one slice, in the query's order, each
+   marked a fence or not, solids the 90 kg stalker knocks down left out) with
+   the terrain height and water depth closures, and calls `Walker::step`.
 2. Query `player/effort.rs` capabilities from actual `contact_under`
    supporting surface, water, bog and current carried capacity; prefer the
    strongest surface penalty (not stacked). Load comes from the shared
    `Inventory` resource (small slots divided by four, or full if any big item
-   is carried); only the native `CarryLoad` fixture overrides it. Pick the gait
-   and cap run/jump accordingly, preserving injury and prone restrictions.
+   is carried); only the native `CarryLoad` fixture overrides it. The walker
+   caps run/jump/roll by those scales and the rules pick the pace, preserving
+   injury and prone restrictions.
    Full load scales run continuously on firm ground; the bog remains no-run. Capabilities
    apply immediately, unlike the smoothed stride/pitch and pose feedback.
-3. Steer planar velocity every Update: accelerate at up to 150 m/s² and
-   brake or reverse at up to 600 m/s², capped to the selected pace and, for an
-   order, the distance to its next waypoint.
-4. Sweep in steps at most half the body's radius, using `push_out` then
+3. The walker resolves the requested posture (Ctrl, Left Alt, standing)
+   against posed-solid headroom, then steers planar velocity every Update:
+   accelerate at up to 150 m/s² and brake or reverse at up to 600 m/s², capped
+   to the selected pace and, for an order, the distance to its next waypoint.
+4. It sweeps in steps at most half the body's radius, using `push_out` then
    `fence_out` at each step (section 6.5), so a long frame cannot cross a pillar.
 5. `can_wade` refuses steps into water deeper than 1.05 m (0.28 m crawling),
    unless they move out of deeper water.
 6. Ground at `mesh_height_at`, raised by `support_height` onto a pillar top.
-7. Before raising the body, reject uphill displacement into a roof and cap
+7. Before raising the body, it rejects uphill displacement into a roof and caps
    vertical motion at the first overhead surface. Takeoff owns its Update
    ahead of standing climb; `climb_top` otherwise lifts the stalker at up to
    1.2 m/s (scaled by effort) onto a climbable solid ahead.
@@ -2035,8 +2043,15 @@ ground for the carrier's 4.6 m)" (`path.rs:160-162`).
    and cancel the route, preserving facing throughout the
    roll. Its clock and collision sweep remain authoritative; subsequent
    steering bends travel but does not change the selected clip.
-10. Set the derived gait for the animation (`animate_stalker`, `pose_stalker_body`,
-   `swing_coat`). A stationary crouch is still, but neither crouch gait is prone.
+10. The step's result comes back as `Walked`: a roll started this frame
+   cancels the order, and a step tracks the order's progress and eases the
+   effort from the pre-step grounded state. A collection update can own a
+   stationary reach (`PickupState`); the walker ends it when the body was
+   airborne before the step, is not standing, is asked to move, or has jump or
+   roll pressed, and `move_player` labels a grounded body with a pickup `Busy`.
+11. The walker sets the derived gait for the animation (`animate_stalker`,
+   `pose_stalker_body`, `swing_coat`). A stationary crouch is still, but neither
+   crouch gait is prone.
 
 The player's `Gltf` is preloaded as a whole; after its scene is ready,
 `prepare_stalker_animations` resolves fourteen required player clips by name and
