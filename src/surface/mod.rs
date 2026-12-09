@@ -6,6 +6,8 @@
 // dumps do; the game loads the encoded maps.
 #[cfg(test)]
 mod bake;
+#[cfg(test)]
+mod trace;
 pub(crate) mod water;
 
 /// The numbers of `const NAME: type = value;` in a shader's source: one for a

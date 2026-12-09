@@ -22,7 +22,10 @@ use std::path::Path;
 
 use sets::{Maps, Recipe};
 
-fn write_set(dir: &Path, recipe: &Recipe, maps: &Maps) -> io::Result<()> {
+// The golden trace (`surface/trace.rs`) reads the stock sets and the writer from here.
+pub(super) use sets::RECIPES;
+
+pub(super) fn write_set(dir: &Path, recipe: &Recipe, maps: &Maps) -> io::Result<()> {
     let square = [maps.size, maps.size];
     let path = |map: &str| dir.join(format!("{}_{map}.npy", recipe.name));
     npy::write(&path("albedo"), &[maps.size, maps.size, 3], &maps.albedo)?;
