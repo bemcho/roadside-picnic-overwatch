@@ -376,8 +376,14 @@ mod tests {
     #[test]
     fn a_new_pause_starts_on_resume() {
         let mut app = paused();
+        // Quit picked, so the list remembers row 4 ...
         key(&mut app, KeyCode::ArrowUp);
-        assert_eq!(lit(&mut app), 4);
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(page(&app), PausePage::ConfirmQuit);
+        key(&mut app, KeyCode::Escape);
+        assert_eq!(page(&app), PausePage::Menu);
+        assert_eq!(lit(&mut app), 4, "Quit is lit again");
+        // ... and only leaving the pause forgets it.
         key(&mut app, KeyCode::Escape);
         assert_eq!(phase(&app), InGamePhase::Running);
         key(&mut app, KeyCode::Escape);
