@@ -2583,7 +2583,7 @@ mod tests {
     fn zoomed_out_the_black_bars_beside_the_sheet_take_no_pin() {
         let mut app = app();
         let out = map_plugin().home_view().zoomed(-50.0, [0.5; 2], ZOOM_MAX);
-        app.insert_resource(out);
+        app.insert_resource(FullMapView(out));
         // Left of the sheet (it spans about 0.23..0.77 of the frame's width).
         point_at(&mut app, Vec2::new(-0.45, 0.0));
         assert!(!on_sheet(to_map(out, Vec2::new(0.05, 0.5))));
@@ -2605,7 +2605,7 @@ mod tests {
     fn a_pin_dragged_into_the_bars_stays_on_the_world() {
         let mut app = app();
         let out = map_plugin().home_view().zoomed(-50.0, [0.5; 2], ZOOM_MAX);
-        app.insert_resource(out);
+        app.insert_resource(FullMapView(out));
         let mut marks = MapMarks::default();
         marks.place(world_at(to_map(out, Vec2::splat(0.5))), "p");
         app.insert_resource(marks);
