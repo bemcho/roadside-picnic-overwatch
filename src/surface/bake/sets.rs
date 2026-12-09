@@ -33,6 +33,12 @@ pub struct Recipe {
     pub albedo: [f32; 3],
     /// How far a point lies below its surroundings to be fully occluded.
     cavity_m: f32,
+    /// The mean the surface map's R (occlusion) is scaled to, where the set
+    /// must match a classic map's, whose lit ground is mostly occluded: the
+    /// terrain shader's `mix(1, r, 0.6)` was tuned for those means (about
+    /// 0.45), and the cavities alone leave 0.8 to 0.93, which lifts the
+    /// ambient sky by half and turns the shade blue. `None` keeps the cavities.
+    occlusion_mean: Option<f32>,
     /// Spread `extra` evenly over 0 to 1, so the share of it under a
     /// threshold is the threshold.
     even_extra: bool,
@@ -59,6 +65,7 @@ const STEEL_PLATE: Recipe = Recipe {
     relief_m: [-0.0045, 0.0065],
     albedo: [0.123, 0.102, 0.085],
     cavity_m: 0.002,
+    occlusion_mean: None,
     even_extra: false,
     texel: steel_plate,
 };
@@ -72,6 +79,7 @@ const PAINTED_STEEL: Recipe = Recipe {
     relief_m: [-0.0005, 0.0002],
     albedo: [0.20, 0.23, 0.25],
     cavity_m: 0.0002,
+    occlusion_mean: None,
     even_extra: true,
     texel: painted_steel,
 };
@@ -85,13 +93,15 @@ const CONCRETE: Recipe = Recipe {
     relief_m: [-0.002, 0.001],
     albedo: [0.165, 0.155, 0.14],
     cavity_m: 0.0008,
+    occlusion_mean: None,
     even_extra: false,
     texel: concrete,
 };
 
 /// The open ground's bare soil, in place of `earth_*` under the procedural
 /// detail. Extra: the share that is stone. The mean is today's
-/// `textures/terrain/earth_albedo.png`, and the surface map's G keeps that map's
+/// `textures/terrain/earth_albedo.png`; the surface map's R (occlusion) has about
+/// the classic maps' mean (`occlusion_mean`: 0.41 earth, 0.46 grass); and its G keeps that map's
 /// scale (the terrain shader's `mix(0.34, 0.98, g)`), so the ground's gloss is
 /// today's. B (height) is today's mean too, which the shader's patches read.
 const SOIL: Recipe = Recipe {
@@ -101,13 +111,14 @@ const SOIL: Recipe = Recipe {
     relief_m: [-0.0025, 0.0095],
     albedo: [0.0540, 0.0437, 0.0346],
     cavity_m: 0.002,
+    occlusion_mean: Some(0.45),
     even_extra: false,
     texel: soil,
 };
 
 /// The open ground's short grass, in place of `grass_*`. Extra: the share that
-/// is moss. The mean is today's `textures/terrain/grass_albedo.png`; G and B as
-/// for the soil.
+/// is moss. The mean is today's `textures/terrain/grass_albedo.png`; R, G and B
+/// as for the soil.
 const GRASS: Recipe = Recipe {
     name: "grass",
     tile_m: 3.0,
@@ -115,6 +126,7 @@ const GRASS: Recipe = Recipe {
     relief_m: [-0.0015, 0.0075],
     albedo: [0.0460, 0.0379, 0.0257],
     cavity_m: 0.0012,
+    occlusion_mean: Some(0.45),
     even_extra: false,
     texel: grass,
 };
@@ -136,6 +148,7 @@ const MUD: Recipe = Recipe {
     relief_m: [-0.02, 0.04],
     albedo: [0.047, 0.047, 0.030],
     cavity_m: 0.01,
+    occlusion_mean: None,
     even_extra: false,
     texel: mud,
 };
@@ -149,8 +162,9 @@ const ASPHALT: Recipe = Recipe {
     tile_m: 2.0,
     size: 2048,
     relief_m: [-0.0008, 0.006],
-    albedo: [0.085, 0.085, 0.087],
+    albedo: [0.085; 3],
     cavity_m: 0.0015,
+    occlusion_mean: None,
     even_extra: false,
     texel: asphalt,
 };
@@ -220,18 +234,41 @@ fn concrete(sample: &Sample) -> Texel {
     }
 }
 
+/// The darkest a ground texel gets, as a share of its set's colour: with the
+/// spans below, a deep cavity is near black otherwise.
+const GROUND_SHADE_FLOOR: f32 = 0.12;
+
+/// Clods, gravel patches and litter clumps: 3 to 15 cm things, one to a cell,
+/// that a pixel of 12 mm still sees (the pebbles and blades alone average out
+/// there).
+fn ground_clods(sample: &Sample, cell_m: f32, share: f32, salt: u32) -> Stone {
+    let layer = Stones {
+        cell_m,
+        share,
+        radius: [0.3, 0.9],
+    };
+    stones(sample, layer, salt)
+}
+
 fn soil(sample: &Sample) -> Texel {
     let soil = soil_micro(sample);
     let mottle = sample.fbm(0.4, 3, 0.5, 149);
-    let shade = 1.0 + 0.45 * soil.shade + 0.2 * mottle;
-    // Pebbles are greyer than the dirt round them.
+    let clods = ground_clods(sample, 0.10, 0.65, 191);
+    // Gravel patches: -1 where the dirt shows, 1 where the gravel does.
+    let patches = (saturate(0.5 + 1.6 * sample.fbm(0.12, 3, 0.55, 193)) - 0.5) * 2.0;
+    let clod_shade = clods.cover * (mix(-0.75, 1.45, clods.tone) + 0.3 * clods.rise);
+    let shade = 1.0 + 1.05 * soil.shade + 0.85 * mottle + clod_shade + 0.65 * patches;
+    // Pebbles are a little greyer than the dirt round them, and each clod
+    // leans warm or cool.
     let grey = (SOIL.albedo[0] + SOIL.albedo[1] + SOIL.albedo[2]) / 3.0;
-    let color = SOIL
-        .albedo
-        .map(|channel| mix(channel, grey, 0.5 * soil.stone));
+    let lean = 0.25 * (clods.tone - 0.5) * clods.cover;
+    let color: [f32; 3] = std::array::from_fn(|i| {
+        let channel = mix(SOIL.albedo[i], grey, 0.3 * soil.stone);
+        channel * (1.0 + lean * [1.0, 0.0, -1.0][i])
+    });
     Texel {
-        albedo: shaded(color, shade),
-        height_m: soil.height_m,
+        albedo: shaded(color, shade.max(GROUND_SHADE_FLOOR)),
+        height_m: soil.height_m + 0.0015 * clods.rise * clods.cover,
         roughness: ground_gloss(0.57 - 0.12 * soil.stone + 0.04 * mottle),
         extra: soil.stone,
     }
@@ -239,19 +276,59 @@ fn soil(sample: &Sample) -> Texel {
 
 fn grass(sample: &Sample) -> Texel {
     let grass = grass_micro(sample);
-    // Dead leaves are redder and the moss greener than the blades.
-    let tint =
-        |channel, litter, moss| channel * mix(mix(1.0, litter, grass.litter), moss, grass.moss);
+    let clumps = ground_clods(sample, 0.09, 0.6, 197);
+    let patches = sample.fbm(0.14, 3, 0.55, 199);
+    let clump_shade = clumps.cover * (mix(-0.6, 1.0, clumps.tone) + 0.25 * clumps.rise);
+    let shade = 1.0 + 1.5 * grass.shade + clump_shade + 0.8 * patches;
+    // Dead leaves are redder and the moss greener than the blades; the dark
+    // clumps are dead leaves heaped.
+    let litter = saturate(grass.litter + 0.5 * clumps.cover * (1.0 - clumps.tone));
+    let tint = |channel, dead, moss| channel * mix(mix(1.0, dead, litter), moss, grass.moss);
     let color = [
         tint(GRASS.albedo[0], 1.3, 0.85),
         tint(GRASS.albedo[1], 0.95, 1.2),
         tint(GRASS.albedo[2], 0.7, 0.8),
     ];
     Texel {
-        albedo: shaded(color, 1.0 + grass.shade),
-        height_m: grass.height_m,
+        albedo: shaded(color, shade.max(GROUND_SHADE_FLOOR)),
+        height_m: grass.height_m + 0.0012 * clumps.rise * clumps.cover,
         roughness: ground_gloss(0.6 + 0.2 * grass.litter - 0.12 * grass.blade),
         extra: grass.moss,
+    }
+}
+
+/// `sample` moved by a smooth noise, up to about `amplitude_m` each way (x takes
+/// two octaves from `salt`, y two from `salt + 2`). The noise tiles, so the
+/// shifted pattern does.
+fn warped(sample: &Sample, amplitude_m: f32, feature_m: f32, salt: u32) -> Sample {
+    let shift = |salt| 1.6 * amplitude_m * sample.fbm(feature_m, 2, 0.5, salt);
+    Sample {
+        at: [sample.at[0] + shift(salt), sample.at[1] + shift(salt + 2)],
+        ..*sample
+    }
+}
+
+/// The churned ground's clods: two layers of cells (14 and 7 cm) whose points
+/// are shifted by a warp, and each clod 0.2 to 0.8 of its cell in radius, so
+/// the clods come in every size from 3 to 22 cm, in no lattice. (One layer of
+/// 12 cm cells and radii 0.3 to 0.7 was a field of 7 to 17 cm discs.) The
+/// higher clod of the two shows its tone and height; the cover is both's.
+fn mud_clods(sample: &Sample) -> Stone {
+    let layer = |cell_m| Stones {
+        cell_m,
+        share: 0.5,
+        radius: [0.2, 0.8],
+    };
+    let big = stones(&warped(sample, 0.04, 0.2, 181), layer(0.14), 131);
+    let small = stones(&warped(sample, 0.024, 0.12, 185), layer(0.07), 171);
+    let top = if big.cover * big.rise >= small.cover * small.rise {
+        big
+    } else {
+        small
+    };
+    Stone {
+        cover: big.cover.max(small.cover),
+        ..top
     }
 }
 
@@ -261,7 +338,7 @@ fn mud(sample: &Sample) -> Texel {
         share,
         radius,
     };
-    let clods = stones(sample, layer(0.12, 0.5, [0.3, 0.7]), 131);
+    let clods = mud_clods(sample);
     let crumbs = stones(sample, layer(0.03, 0.6, [0.25, 0.6]), 133);
     let clod_h = clods.cover * clods.rise * 0.02;
     let crumb_h = crumbs.cover * crumbs.rise * 0.004;
@@ -274,7 +351,9 @@ fn mud(sample: &Sample) -> Texel {
     let trough = (1.0 - clods.cover) * (0.2 + 0.8 * smoothstep(0.1, 0.9, 0.5 - ruts));
 
     let mut shade = 1.0 + 0.3 * tone + 0.25 * grain - 0.2 * ridges.abs();
-    shade *= mix(1.0, mix(0.6, 1.5, clods.tone), clods.cover * 0.7);
+    // A clod is lighter on its top than at its foot, not a flat disc.
+    let clod_tone = mix(0.6, 1.5, clods.tone) * (0.8 + 0.4 * clods.rise);
+    shade *= mix(1.0, clod_tone, clods.cover * 0.7);
     shade *= mix(1.0, mix(0.7, 1.3, crumbs.tone), crumbs.cover * 0.5);
     shade *= 1.0 - 0.3 * trough;
     Texel {
@@ -286,14 +365,16 @@ fn mud(sample: &Sample) -> Texel {
 }
 
 fn asphalt(sample: &Sample) -> Texel {
-    let layer = |cell_m, share| Stones {
+    let layer = |cell_m, share, radius| Stones {
         cell_m,
         share,
-        radius: [0.2, 0.5],
+        radius,
     };
-    let coarse = stones(sample, layer(0.026, 0.4), 151);
-    let mid = stones(sample, layer(0.011, 0.6), 153);
-    let fines = stones(sample, layer(0.0035, 0.65), 157);
+    // Stones of 2 to 26 mm, packed close, from near-black to pale: a pixel of
+    // 8 or 16 mm still sees the coarse ones as distinct stones.
+    let coarse = stones(sample, layer(0.026, 0.8, [0.25, 0.5]), 151);
+    let mid = stones(sample, layer(0.011, 0.85, [0.2, 0.5]), 153);
+    let fines = stones(sample, layer(0.0035, 0.65, [0.2, 0.5]), 157);
     let binder = sample.fbm(0.02, 3, 0.55, 159);
     let mottle = sample.fbm(0.25, 4, 0.5, 161);
     // The aggregate's rounded tops, worn flat by tyres.
@@ -301,9 +382,9 @@ fn asphalt(sample: &Sample) -> Texel {
     let tops = top(coarse).max(top(mid));
     let stone_h = |stone: Stone, height_m: f32| stone.cover * stone.rise * height_m;
 
-    let mut shade = 1.0 + 0.25 * binder + 0.25 * mottle;
-    shade *= mix(1.0, mix(0.7, 1.5, coarse.tone), coarse.cover * 0.8);
-    shade *= mix(1.0, mix(0.75, 1.35, mid.tone), mid.cover * 0.7);
+    let mut shade = 1.0 + 0.55 * binder + 0.8 * mottle;
+    shade *= mix(1.0, mix(0.25, 2.8, coarse.tone), coarse.cover);
+    shade *= mix(1.0, mix(0.35, 2.4, mid.tone), mid.cover);
     shade *= mix(1.0, mix(0.8, 1.2, fines.tone), fines.cover * 0.5);
     shade *= 1.0 + 0.3 * tops;
     Texel {
@@ -368,17 +449,29 @@ impl Recipe {
         }
     }
 
-    /// Darker where a point lies below what surrounds it within 6 mm.
+    /// Darker where a point lies below what surrounds it within 6 mm; and, where
+    /// the set has an `occlusion_mean`, darker still in the lows, scaled to that
+    /// mean.
     fn occlusion(&self, height: &Field) -> Field {
         let texel_m = self.tile_m / height.size as f32;
         let around = height.blurred((0.006 / texel_m).round().max(1.0) as usize);
         let span = self.relief_m[1] - self.relief_m[0];
-        let data = around
+        let mut data: Vec<f32> = around
             .data
             .iter()
             .zip(&height.data)
             .map(|(around, here)| 1.0 - 0.7 * saturate((around - here) * span / self.cavity_m))
             .collect();
+        if let Some(mean) = self.occlusion_mean {
+            // The cavities cannot reach it alone: a height is on average at
+            // the mean of what surrounds it. Lows lie in the shade of the
+            // highs, so the point's height weighs in, and a scale does the rest.
+            for (occlusion, height) in data.iter_mut().zip(&height.data) {
+                *occlusion *= 0.35 + 0.65 * height;
+            }
+            let scale = mean * data.len() as f32 / data.iter().sum::<f32>();
+            data.iter_mut().for_each(|o| *o = saturate(*o * scale));
+        }
         Field {
             size: height.size,
             data,
@@ -561,9 +654,98 @@ mod tests {
     fn the_ground_sets_are_baked_at_a_texel_of_one_and_a_half_millimetres() {
         for recipe in [SOIL, GRASS] {
             assert_eq!(recipe.tile_m, 3.0, "{}", recipe.name);
-            let texel_mm = recipe.tile_m / 2048.0 * 1000.0;
+            let texel_mm = recipe.tile_m / recipe.size as f32 * 1000.0;
             assert!((texel_mm - 1.46).abs() < 0.01, "{} {texel_mm}", recipe.name);
         }
+    }
+
+    /// The coefficient of variation of a set's luminance (linear, Rec. 709)
+    /// after averaging squares of `block` x `block` texels: what a pixel that
+    /// wide sees.
+    fn luminance_cv(maps: &Maps, block: usize) -> f32 {
+        let squares = maps.size / block;
+        let luminance = |x: usize, y: usize| {
+            let at = (y * maps.size + x) * 3;
+            0.2126 * maps.albedo[at] + 0.7152 * maps.albedo[at + 1] + 0.0722 * maps.albedo[at + 2]
+        };
+        let means: Vec<f64> = (0..squares * squares)
+            .map(|square| {
+                let (x0, y0) = (square % squares * block, square / squares * block);
+                let sum: f32 = (0..block * block)
+                    .map(|i| luminance(x0 + i % block, y0 + i / block))
+                    .sum();
+                f64::from(sum) / (block * block) as f64
+            })
+            .collect();
+        let mean = means.iter().sum::<f64>() / means.len() as f64;
+        let variance = means.iter().map(|m| (m - mean).powi(2)).sum::<f64>() / means.len() as f64;
+        (variance.sqrt() / mean) as f32
+    }
+
+    #[test]
+    fn the_ground_sets_keep_their_contrast_at_a_pixel_of_twelve_millimeters() {
+        // The 4K walk reads the ground at its 12 mm mip, where the pebbles and
+        // blades have averaged out: the 3 to 15 cm clods, patches and clumps
+        // carry the contrast, as the classic swatches' (0.6 to 0.8) does. 512
+        // texels over 3 m are 5.9 mm each, so two are a pixel of 11.7 mm. The
+        // soil and grass had 0.12 before the layer.
+        for recipe in [SOIL, GRASS] {
+            let cv = luminance_cv(&recipe.bake(512, 9), 2);
+            assert!(cv >= 0.4, "{} {cv}", recipe.name);
+        }
+    }
+
+    #[test]
+    fn the_ground_sets_keep_the_classic_swatches_mean_colours() {
+        // The contrast is added around the mean, never by shifting it.
+        let classic = [
+            (SOIL, [0.0540, 0.0437, 0.0346]),
+            (GRASS, [0.0460, 0.0379, 0.0257]),
+        ];
+        for (recipe, means) in classic {
+            assert_eq!(recipe.albedo, means, "{}", recipe.name);
+            let maps = recipe.bake(512, 9);
+            for (channel, mean) in means.into_iter().enumerate() {
+                let baked =
+                    maps.albedo.iter().skip(channel).step_by(3).sum::<f32>() / (512 * 512) as f32;
+                assert!(
+                    (baked / mean - 1.0).abs() < 0.01,
+                    "{} channel {channel}: {baked} for {mean}",
+                    recipe.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_ground_sets_occlusion_has_the_classic_maps_mean() {
+        // Today's `earth_surface.png` and `grass_surface.png` have R means of
+        // 0.41 and 0.46; the cavities alone left 0.93 and 0.80, which the
+        // terrain shader's `mix(1, r, 0.6)` turned into +48 % ambient light.
+        for size in [SIZE, 256] {
+            for recipe in [SOIL, GRASS] {
+                let maps = recipe.bake(size, 9);
+                let mean =
+                    maps.occlusion.data.iter().sum::<f32>() / maps.occlusion.data.len() as f32;
+                assert!(
+                    (mean - 0.45).abs() < 0.03,
+                    "{} at {size}: {mean}",
+                    recipe.name
+                );
+                // Still a map: cavities well under the mean, tops over it.
+                let (low, high) = maps
+                    .occlusion
+                    .data
+                    .iter()
+                    .fold((1.0_f32, 0.0_f32), |(l, h), &o| (l.min(o), h.max(o)));
+                assert!(low < 0.25 && high > 0.6, "{} {low} {high}", recipe.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_asphalts_tar_is_neutral_like_the_classic_one() {
+        assert_eq!(ASPHALT.albedo, [0.085; 3]);
     }
 
     #[test]
@@ -646,6 +828,17 @@ mod tests {
     }
 
     #[test]
+    fn the_asphalts_aggregate_stays_distinct_at_a_pixel_of_8_and_16_millimeters() {
+        // 512 texels over 2 m are 3.9 mm each: two make a pixel of 7.8 mm and
+        // four of 15.6 mm. The classic tar has 0.97 and 0.71 at its 6.5 and
+        // 26 mm; the bake had 0.13 and 0.09 at 8 and 16 mm.
+        let maps = ASPHALT.bake(512, 9);
+        let (at_8, at_16) = (luminance_cv(&maps, 2), luminance_cv(&maps, 4));
+        assert!(at_8 >= 0.4, "8 mm: {at_8}");
+        assert!(at_16 >= 0.3, "16 mm: {at_16}");
+    }
+
+    #[test]
     fn the_muds_troughs_lie_low_and_wet() {
         let maps = MUD.bake(256, 9);
         let wet = maps.extra.data.iter().filter(|&&v| v > 0.5).count();
@@ -660,6 +853,64 @@ mod tests {
         let slick = mean_where(&maps, &maps.roughness, true, 0.5);
         let dull = mean_where(&maps, &maps.roughness, false, 0.5);
         assert!(slick < dull - 0.05, "{slick} against {dull}");
+    }
+
+    #[test]
+    fn the_muds_clods_come_in_every_size_and_not_in_a_lattice() {
+        // The lengths of the runs of clod along each row of a 256 texel map:
+        // discs of one size make runs of one size. Their spread (the
+        // coefficient of variation) was 0.57 with the single layer of 12 cm
+        // cells, 0.82 with the warped layers.
+        const SIZE: usize = 256;
+        let texel_m = MUD.tile_m / SIZE as f32;
+        let covered = |x: usize, y: usize| {
+            let at = [x, y].map(|i| (i as f32 + 0.5) * texel_m);
+            x < SIZE
+                && mud_clods(&Sample {
+                    tile_m: MUD.tile_m,
+                    at,
+                    texel_m,
+                    seed: 9,
+                })
+                .cover
+                    > 0.5
+        };
+        let mut runs = Vec::new();
+        for y in 0..SIZE {
+            let mut run = 0;
+            for x in 0..=SIZE {
+                if covered(x, y) {
+                    run += 1;
+                } else if run > 0 {
+                    runs.push(run as f32);
+                    run = 0;
+                }
+            }
+        }
+        let mean = runs.iter().sum::<f32>() / runs.len() as f32;
+        let spread = (runs.iter().map(|r| (r - mean).powi(2)).sum::<f32>() / runs.len() as f32)
+            .sqrt()
+            / mean;
+        assert!(spread >= 0.7, "{spread} over {} runs", runs.len());
+    }
+
+    #[test]
+    fn the_muds_clod_cells_are_warped_by_centimeters_and_the_warp_tiles() {
+        let sample = |at| Sample {
+            tile_m: MUD.tile_m,
+            at,
+            texel_m: MUD.tile_m / MUD.size as f32,
+            seed: 9,
+        };
+        let moved = |p: [f32; 2]| {
+            let shifted = warped(&sample(p), 0.04, 0.2, 181);
+            (shifted.at[0] - p[0]).hypot(shifted.at[1] - p[1])
+        };
+        let furthest = points(MUD.tile_m).map(moved).fold(0.0, f32::max);
+        assert!((0.02..0.07).contains(&furthest), "{furthest}");
+        for [x, y] in points(MUD.tile_m).take(100) {
+            assert!((moved([x, y]) - moved([x + MUD.tile_m, y])).abs() < 1.0e-4);
+        }
     }
 
     #[test]
