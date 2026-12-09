@@ -5166,7 +5166,8 @@ the stalker stands still.
   - The numbers and their caveats are in the GPU findings
     (`~/Projects/agentic/roadside-picnic-overwatch/reviews/`).
 - **Entering the Zone** (`src/ui/curtain.rs`): an "Entering the Zone" curtain
-  covers the freshly spawned world until the render pipeline queue has stayed
+  covers the freshly spawned world (`gt_gpu::WarmUp` with the curtain's numbers: 0.4 s quiet, 12 s at most; the pipeline
+  queue is `gt_gpu::PipelineBacklog`) until the render pipeline queue has stayed
   empty, every streamed plant has spawned (`world::PlantsGrowing`) and the
   UHD scans have settled on the GPU (`GpuScans::settled`: every pinned tree
   scan that fits resident, nothing loading or uploading) for a moment (at most

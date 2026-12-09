@@ -358,12 +358,12 @@ systems:
    `--continue` and `--dump-colliders` skip the list; the web build still
    enters on any key).
 7. `ui/curtain.rs` covers the new world with an "Entering the Zone" screen. A
-   render-world system publishes `PipelineCache::waiting_pipelines().count()`
-   through a shared atomic, and the world publishes `PlantsGrowing` while any
+   `gt_gpu`'s `PipelineBacklog` (published from the render world's
+   `PipelineCache::waiting_pipelines().count()`) holds the pipeline count, and the world publishes `PlantsGrowing` while any
    streamed tile still has plants to grow or spawn, and `GpuScans::settled`
    stays false while a UHD scan is loading or a pinned one (the three trees,
    pinned by `canopy::pin_tree_scans`) is not yet on the GPU; the curtain
-   lifts after all stay idle for 0.4 s (12 s cap) and logs `Entered the
+   lifts after all stay idle for 0.4 s (12 s cap: `gt_gpu::WarmUp` with the curtain's `WARM_UP` numbers) and logs `Entered the
    Zone`, hiding shader compilation, first-frame spawn hitches, the trees'
    scan uploads and the plants filling in around the stalker. Until it lifts
    (`GpuScans::entered`), every scan admission leaves `StreamRules::headroom_gb`

@@ -230,25 +230,25 @@ the landscape (`world/mod.rs:413-415`).
 2. `OnExit(Loading)` despawns everything tagged `DespawnOnExit(Loading)`.
 3. `OnEnter(InGame)` runs the world, player, zone, ambience and HUD spawns,
    `estimate_scans` (`gpu_scans/streaming.rs`, every scan sized as its file
-   length x `StreamRules::bytes_per_file_byte` 1.65 until measured) and `spawn_curtain` (`ui/curtain.rs:56`), a
+   length x `StreamRules::bytes_per_file_byte` 1.65 until measured) and `spawn_curtain` (`ui/curtain.rs`), a
    full-screen node at `GlobalZIndex(i32::MAX)`.
-4. The curtain (`lift_curtain`, `ui/curtain.rs:93`) stays while any of these is
-   busy (`:111`):
-   - **the pipeline backlog**: a render-world system,
-     `publish_pipeline_backlog` (`curtain.rs:42-50`), writes
-     `PipelineCache::waiting_pipelines().count()` into an `Arc<AtomicUsize>`
-     the main world reads;
+4. The curtain (`lift_curtain`, `ui/curtain.rs`) stays while any of these is
+   busy:
+   - **the pipeline backlog**: `gt_gpu`'s `PipelineBacklogPlugin`
+     (added by `CurtainPlugin`; its render-world system writes
+     `PipelineCache::waiting_pipelines().count()` into a shared atomic) gives
+     the main world `PipelineBacklog::pending()`;
    - **`PlantsGrowing`** (`world/plants.rs:551`), true while a streamed tile
      still has plants to grow or spawn;
    - **`!GpuScans::settled()`**: a scan loading, or a pinned tree not yet on
      the GPU.
-5. Once all have been idle for `SETTLE_SECONDS` 0.4 s, or the curtain has shown
-   `MAX_SECONDS` 12 s, it despawns, calls `GpuScans::entered()` and logs
-   `Entered the Zone` (`:113-117`).
+5. Once all have been idle for `WARM_UP.settle_s` 0.4 s, or the curtain has shown
+   `WARM_UP.max_s` 12 s (`gt_gpu::WarmUp::step`), it despawns, calls
+   `GpuScans::entered()` and logs `Entered the Zone`.
 
 **Why a curtain.** It hides shader compilation, first-frame spawn hitches, the
-trees' scan uploads and the plants filling in (`curtain.rs:1-4`); the 12 s cap
-means "never hold the player longer than this" (`:21-22`). `entered()` also
+trees' scan uploads and the plants filling in (`curtain.rs`'s module doc); the 12 s cap
+means "never hold the player longer than this" (`WARM_UP`). `entered()` also
 ends the cautious admission mode (section 3.3): only `lift_curtain` calls it.
 
 ## 3. Memory: RAM fill, GPU scan budget, recovery, GPU tier
