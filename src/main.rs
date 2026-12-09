@@ -18,6 +18,7 @@ mod render;
 mod save;
 mod states;
 mod story;
+mod surface;
 mod ui;
 mod world;
 mod zone;
