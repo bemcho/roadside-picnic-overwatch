@@ -5155,7 +5155,7 @@ the stalker stands still.
   `fragment` is a separate `@else` twin, text unchanged (the golden trace pins it).
   *Hangar walls* (`Procedural` and `Unfiltered`; `cutaway.wesl`'s `wall_surface`,
   one call from `fragment`; classic keeps the old code in its `@else`
-  twin, and `with_wall_detail` and `wall_occlusion` return what the scan had):
+  twin, and `with_wall_detail` and `wall_occlusion` are classic-only, the procedural fragment not calling them):
   the walls (`on_wall`) are the `painted_steel` set (2 m tile on the wall's own
   (along, up) meters, not stochastic: the chip field must keep its edges) under
   a grime read from `textures/hangar/shell_grime.ktx2` (BC4, 512 px, in the
@@ -5177,8 +5177,10 @@ the stalker stands still.
   same mask; rust streaks run in 5 cm columns below damp seam stretches and damp
   chip-prone spots (`rust_streaks`, a few columns by hash). The shell's outer faces
   (normal away from the hall's middle) darken and gloss in rain through
-  `wet_surface` (`PAINT_POROSITY` 0.2); the hall stays dry. Roughness gets
-  `specular_aa` from the final normal. Bindings 110-115 of `Cutaway`
+  `wet_surface` (`PAINT_POROSITY` 0.2); the hall stays dry. Roughness gets Toksvig
+  (`roughen`, `(1 - l) / l` of the paint micro-normal tap's length, `.xyz` of the read the
+  lean already makes: first values for the shimmer meter to judge) and `specular_aa` from the
+  final normal. A rust streak's column hash is looked at before its noise gates. Bindings 110-115 of `Cutaway`
   (`paint_albedo/normal/surface`, `shell_grime`) hold the default image in
   classic and load on the first procedural detail (`Cutaway::set_detail`).
   Rebake the mask with `python3 tools/prepare_hangar_textures.py --shell-grime

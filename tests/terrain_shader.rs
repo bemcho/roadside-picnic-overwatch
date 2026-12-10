@@ -438,6 +438,74 @@ const WEATHERING: [(&str, &str, &[&[&str]]); 11] = [
 /// The fixture's header line.
 const TRACE_HEADER: &str = "shader,variant,declarations,fnv64";
 
+/// The functions a WGSL text declares, as (name, text up to the next `fn`).
+fn functions_of(wgsl: &str) -> Vec<(&str, &str)> {
+    wgsl.split("\nfn ")
+        .skip(1)
+        .filter_map(|text| Some((text.split('(').next()?.trim(), text)))
+        .collect()
+}
+
+/// The hangar's procedural shader takes a screen derivative only where the fragment's flow is
+/// uniform: in `fragment` and the two helpers it calls at its top (`floor_paint`, `wall_kick`,
+/// which hold every `band`, `stripes` and `grating`), never in a layer a branch may skip. naga
+/// does not check this in a fragment (`DISABLE_UNIFORMITY_REQ_FOR_FRAGMENT_STAGE`), so a
+/// derivative added to `wall_surface` would compile and draw garbage at its edges. Only the
+/// shell's own functions and the surface library's are looked at, not Bevy's.
+#[test]
+#[ignore = "resolves Bevy's shaders from the cargo registry"]
+fn the_hangars_procedural_shader_takes_derivatives_only_at_the_top_of_the_fragment() {
+    const DERIVATIVES: &[&str] = &[
+        "dpdx",
+        "dpdy",
+        "fwidth",
+        "textureSample(",
+        "textureSampleBias(",
+    ];
+    const OURS_AT_THE_TOP: &[&str] = &["fragment", "floor_paint", "wall_kick"];
+    const LIBRARY_PATTERNS: &[&str] = &["band", "stripes", "grating"];
+    let own = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/shaders/cutaway.wesl"
+    ))
+    .expect("the hangar shader");
+    let own: Vec<&str> = own
+        .lines()
+        .filter_map(|line| line.strip_prefix("fn "))
+        .filter_map(|rest| rest.split('(').next())
+        .collect();
+    assert!(own.contains(&"wall_surface") && own.contains(&"floor_paint"));
+    for (variant, flags) in [
+        ("procedural", PROCEDURAL),
+        ("procedural prepass", &[PREPASS, PROCEDURAL].concat()[..]),
+    ] {
+        let wgsl = compile("shaders/cutaway", variant, &together(&[flags])).to_string();
+        let mut looked_at = 0;
+        for (name, text) in functions_of(&wgsl) {
+            let allowed = if let Some(item) = name.strip_prefix(adapter::LIBRARY_PREFIX) {
+                LIBRARY_PATTERNS
+                    .iter()
+                    .any(|pattern| item.ends_with(pattern))
+            } else if own.contains(&name) {
+                OURS_AT_THE_TOP.contains(&name)
+            } else {
+                continue;
+            };
+            looked_at += 1;
+            if let Some(found) = DERIVATIVES.iter().find(|token| text.contains(**token)) {
+                assert!(
+                    allowed,
+                    "{variant}: `{name}` takes `{found}` outside the top of the fragment"
+                );
+            }
+        }
+        assert!(
+            looked_at > 20,
+            "{variant}: only {looked_at} functions were looked at"
+        );
+    }
+}
+
 /// FNV-1a over `bytes`.
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
