@@ -73,7 +73,7 @@ const LAYER_CUTOFF: f32 = 0.02;
 
 // Each car's tone differs by this much in all (plus or minus half of it).
 const INSTANCE_TONE: f32 = 0.10;
-// How rusty a car is, by its seed: a quarter to all of what its colour and its lower body allow.
+// How rusty a car is, by its seed: 0.3 to all of what its colour and its lower body allow.
 const RUSTY: vec2<f32> = vec2<f32>(0.3, 1.0);
 
 // The model's own rust, read from its base colour. The atlas already holds the rust and the
@@ -107,6 +107,12 @@ const OWN_RUST_MIN: f32 = 0.55;
 // of `LOWER_BODY` is where they are thickest, the second where the body is clear), thinning above.
 const LOWER_BODY: vec2<f32> = vec2<f32>(0.15, 1.1);
 const BLOOM_HIGH: f32 = 0.45;
+// The patch field's threshold: it starts at `BLOOM_START` where no rust grows and falls by
+// `BLOOM_REACH` of the growth, so a car of rusty 0.65 covers about 40 % of its lower body with new
+// rust and the rustiest about 75 % (the first values, 0.8 and 0.7, gave 68 % and 96 %: a car of flat
+// orange blobs).
+const BLOOM_START: f32 = 0.8;
+const BLOOM_REACH: f32 = 0.5;
 const PATCH_PERIOD: f32 = 0.8;
 const PATCH_EDGE: f32 = 0.12;
 
@@ -119,6 +125,9 @@ const CHIP_GRAIN: f32 = 0.05;
 const PAINT_TONE: f32 = 0.5;
 const PAINT_TILT: f32 = 0.25;
 const RUST_TONE: f32 = 0.6;
+// The most the rust set's texel may lighten the grown rust, as a ratio to the set's mean (the
+// library's `RATIO_RANGE` lets up to 4 in, which read lighter than the scans' own brown).
+const RUST_RATIO_MAX: f32 = 2.0;
 const RUST_TILT: f32 = 0.5;
 // Paint roughness: the model's flat 0.9 made it clay; paint is a sheen, from its set up close.
 const PAINT_ROUGHNESS: f32 = 0.5;
@@ -262,7 +271,7 @@ fn rust_cover(
     let low = 1.0 - smoothstep(LOWER_BODY.x, LOWER_BODY.y, height);
     let growth = rusty * mix(BLOOM_HIGH, 1.0, low);
     let blotch = biplanar_fbm(at, normal, 29.0, PATCH_PERIOD, 2, w) + 0.5;
-    let edge = 0.8 - 0.7 * growth;
+    let edge = BLOOM_START - BLOOM_REACH * growth;
     let patches = smoothstep(edge, edge + PATCH_EDGE, blotch) * metal;
     let total = saturate(max(own, patches));
     return vec2<f32>(total, max(total - own, 0.0));
@@ -308,7 +317,9 @@ fn rust_layer(
         let set_surface = biplanar_grad(rust_surface, set_sampler, world, normal, RUST_TILE, fp);
         let tilt = biplanar_tilt_grad(rust_normal, set_sampler, world, normal, RUST_TILE, fp);
         let lost = smoothstep(1.0 - FLAKE_SHARE, 1.0 - FLAKE_SHARE + FLAKE_EDGE, set_surface.a);
-        r.color = modulate(r.color, set_color, RUST_MEAN_LUMA, RUST_TONE, fade) * (1.0 - FLAKE_DARKEN * lost * fade);
+        // Its hue plays no part in `modulate`, only its luminance, which is held to `RUST_RATIO_MAX`.
+        let capped = set_color * min(1.0, RUST_RATIO_MAX * RUST_MEAN_LUMA / max(dot(set_color, LUMA), 1.0e-4));
+        r.color = modulate(r.color, capped, RUST_MEAN_LUMA, RUST_TONE, fade) * (1.0 - FLAKE_DARKEN * lost * fade);
         r.roughness = mix(RUST_ROUGHNESS, set_surface.g, SET_ROUGHNESS * fade);
         r.normal = whiteout(s.normal, tilt, RUST_TILT * fade);
         r.flakes = set_surface.a;

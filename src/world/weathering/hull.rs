@@ -194,6 +194,76 @@ mod tests {
         assert_eq!(numbers("RUST_COLOR"), RUST.albedo);
     }
 
+    /// How much of a lower body the grown patches cover: the fraction of a noise field (about
+    /// normal around 0.5 with a spread of 0.196, measured on `fbm` of two octaves) over the
+    /// threshold `start - reach * growth`, with the shader's smoothstep edge, for a car of `rusty`.
+    fn lower_body_covered(rusty: f32, start: f32, reach: f32) -> f32 {
+        let (mean, spread) = (0.5_f32, 0.196_f32);
+        let edge = start - reach * rusty;
+        let width = shader_numbers(SHADER, "PATCH_EDGE")[0];
+        let steps = 4000;
+        let (mut covered, mut total) = (0.0, 0.0);
+        for i in 0..=steps {
+            let x = mean + spread * (-4.0 + 8.0 * i as f32 / steps as f32);
+            let weight = (-0.5 * ((x - mean) / spread).powi(2)).exp();
+            let t = ((x - edge) / width).clamp(0.0, 1.0);
+            covered += weight * t * t * (3.0 - 2.0 * t);
+            total += weight;
+        }
+        covered / total
+    }
+
+    /// N1 of the round 1 review: the grown rust covered 68 % of the lower body of an average car and
+    /// 96 % of the rustiest (the first threshold, `0.8 - 0.7 * growth`), flat orange blobs. Now about
+    /// 43 % and 76 %, the cleanest car 14 %: the range between cars stays. The old numbers are the
+    /// first assertion (they describe the old code); the second is what fails without the change.
+    #[test]
+    fn the_grown_rust_covers_less_of_the_lower_body_and_keeps_the_range_between_cars() {
+        let [low, high] = shader_numbers(SHADER, "RUSTY")[..] else {
+            panic!("RUSTY is a pair")
+        };
+        let average = (low + high) / 2.0;
+        assert!(
+            lower_body_covered(average, 0.8, 0.7) > 0.6,
+            "the old amount"
+        );
+        let start = shader_numbers(SHADER, "BLOOM_START")[0];
+        let reach = shader_numbers(SHADER, "BLOOM_REACH")[0];
+        let covered = |rusty| lower_body_covered(rusty, start, reach);
+        assert!(
+            (0.3..0.5).contains(&covered(average)),
+            "{}",
+            covered(average)
+        );
+        assert!((0.65..0.85).contains(&covered(high)), "{}", covered(high));
+        assert!(covered(low) < 0.2, "{}", covered(low));
+        assert!(
+            covered(high) > 3.0 * covered(low),
+            "the rustiest still reads rusty"
+        );
+        assert!(SHADER.contains("let edge = BLOOM_START - BLOOM_REACH * growth;"));
+    }
+
+    /// N4: the rust set's texel lightens the grown rust by at most `RUST_RATIO_MAX` (2, the library's
+    /// range allows 4), through its luminance only; the other sets keep the library's range.
+    #[test]
+    fn the_grown_rust_is_lightened_by_at_most_twice_the_sets_mean() {
+        assert_eq!(shader_numbers(SHADER, "RUST_RATIO_MAX"), [2.0]);
+        let rust = SHADER
+            .split_once("fn rust_layer(")
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .expect("hull.wesl keeps rust_layer")
+            .0;
+        assert!(rust.contains(
+            "min(1.0, RUST_RATIO_MAX * RUST_MEAN_LUMA / max(dot(set_color, LUMA), 1.0e-4))"
+        ));
+        assert!(rust.contains("modulate(r.color, capped, RUST_MEAN_LUMA, RUST_TONE, fade)"));
+        assert!(
+            SHADER.contains("0.3 to all of what its colour and its lower body allow"),
+            "N2's comment"
+        );
+    }
+
     /// The wreck states are `wreck.wesl`'s one `wreck_layers`: the hull imports it and calls it
     /// through `wreck_on_hull` over the sets it binds, and keeps no copy or stub of its own.
     #[test]
