@@ -1586,26 +1586,31 @@ model space, or the swap jumps.
   fragments by normal into floor and wall, paints plates, walkway lines, the
   car's bay, the door band and grate on the floor (`floor_surface`, one call
   site; a classic and a procedural function) and steel-grey paint on the
-  walls (`wall_surface`, below), and computes every branch so `fwidth` stays in
-  uniform control flow.
+  walls (`wall_surface`, below). A classic shell's `fragment` computes both for
+  every pixel (cheap, and its text is pinned by the golden trace); the
+  procedural `fragment` (its `@if` twin) runs one layer per pixel: it takes
+  every derivative first (`Screen`, `floor_paint`, `wall_kick`), then calls
+  `wall_surface` where `on_wall > 0` and `deck_surface` where `on_floor > 0`,
+  so the layers take none and branch freely.
   The procedural floor reads the baked `steel_plate` maps through the same
   three plate bindings (`Cutaway::set_detail` swaps them with the detail),
   hashes each plate's cell for tone, wear and newness, and layers polish
   (`car_tracks`, `walkway_lane`), groove dirt, oil (`oil_spots`), rust, the
-  worn paint and the rain at the door (`wet_surface`) over the map. Order in
-  the function: everything that takes a derivative (maps, `band`, `stripes`,
-  `grating`, the tread normal's `dpdx`) first, then the loops (`fbm`,
-  `worley`), then the water. The walls are one call, `wall_surface(in, local,
-  normal, lit_normal, base) -> Wall`, with a classic `@else` twin that is the
-  old code verbatim; `with_wall_detail` and `wall_occlusion` are paired the
+  worn paint and the rain at the door (`wet_surface`) over the map. The
+  function takes no derivative: its maps are `textureSampleGrad` with the
+  fragment's `p_dx`, `p_dy`, the tread normal's turn is the map read one pixel
+  along x and y, and the antialiased marks (`band`, `stripes`, `grating`) arrive
+  in a `FloorPaint` from the top of the fragment. The walls are one call,
+  `wall_surface(local, normal, lit_normal, screen, kick) -> Wall`, with a classic
+  `@else` twin (a different signature, the old code verbatim); `with_wall_detail` and `wall_occlusion` are paired the
   same way so classic's arithmetic is untouched. Procedurally it samples the
   `painted_steel` maps (bindings 110-113, one repeating sampler, wall meters
   `(along, -y) / 2` so the map's up is the wall's up) and the shell grime
   (114-115, the shell's own `in.uv` through `shell_uv`), builds panel seams
   (`line_cover`, `groove`), the chip cover (`chip_chance` above the baked
-  field `a`, edges by `fwidth(field)`, averaged to the share when wider than
+  field `a`, edges by the field's turn over a pixel (two extra reads), averaged to the share when wider than
   the 5 cm chips, `CHIP_GRAIN`), primer ring, bare steel and rust, the paint-layer edge normal (the
-  surface gradient of the cover's screen derivatives), rust streaks
+  surface gradient of the cover's turn, from the field's), rust streaks
   (`rust_streaks`) and the outer faces' rain (`wet_surface`). Why not
   stochastic tiling: it would blend the chip field and lose the edges the
   threshold makes. Why the mask is baked: the scan's blotches are chart-sized
@@ -1616,9 +1621,10 @@ model space, or the swap jumps.
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
 - **Apron** (`cutaway.wesl`, procedural detail only). The floor's layers are a
   `FloorSurface` (colour, roughness, metallic, normal, AO); one call,
-  `apron_over(plates, ...)`, returns them unchanged in classic and, in a
-  procedural detail, mixes in `apron_concrete` for the fragments past
-  `APRON_Z` (14.25 m, the door) by a pixel-wide edge. `apron_concrete` reads
+  `apron_over(plates, ...)`, returns them unchanged in classic; in a
+  procedural detail `deck_surface` takes its place and mixes in `apron_concrete`
+  for the fragments past `APRON_Z` (14.25 m, the door) by a pixel-wide edge
+  (and leaves the plates out where the apron covers them whole). `apron_concrete` reads
   the baked `concrete` set (albedo, normal, surface R AO, G roughness, B height,
   A cracks; bindings 130-133, `textureSampleGrad` with the fragment's own
   derivatives, so it may sit in a branch) laid as 4 m slabs: each slab starts

@@ -880,7 +880,9 @@ polish, groove dirt, oil, rust, rain at the door; `doc/world-reference.md`,
 `painted_steel` set, seams, chips and rust, grimed by
 `textures/hangar/shell_grime.ktx2`, a mask baked from the shell's own colour by
 `tools/prepare_hangar_textures.py --shell-grime`. The paint is antialiased with
-`fwidth` and computed for every fragment, so derivatives stay in uniform control flow.
+`fwidth`; a procedural shell runs one layer per fragment (the weights first, then
+`wall_surface` or `deck_surface` only where theirs is above zero), so every derivative is
+taken at the top of the fragment and the layers take none (`Screen`, `floor_paint`).
 The car's bay comes from `parked_vehicle` as a uniform. The walkway lines,
 grate and door band are shader constants in hall meters (+Z toward the door),
 so moving the exhibit rows or the door means moving them too.
@@ -1869,11 +1871,14 @@ floor's three plate bindings hold the baked `steel_plate` set or today's swatch,
 the shell grime the first time a procedural detail asks), which the sync calls,
 and `preload_game_assets` loads the procedural ones for a procedural start. The
 shell's `floor_surface` and `wall_surface` (`cutaway.wesl`) are the model: a whole
-classic function and a whole procedural one behind one call site, derivatives
-first. The apron is a third layer on the floor: `apron_over(deck, ...)` takes
-the floor's layers (`FloorSurface`) and, from `SURFACE_PROCEDURAL` on, lays the
-baked `concrete` set over them past the door (`apron_concrete`; classic returns
-`deck` untouched). The shell holds the set's three maps (bindings 130-133) only
+classic function and a whole procedural one, and a classic and a procedural
+`fragment` (the golden trace pins the classic text). The procedural one takes
+every derivative first and runs a layer only where its weight is above zero, so
+a layer takes none, reads maps with `textureSampleGrad` and turns a derivative
+of a computed value into a read one pixel along. The apron is a third layer on
+the floor: `deck_surface` lays the baked `concrete` set (`apron_concrete`) over
+the plates past the door and skips the plates where it covers them whole
+(classic's `apron_over` returns the deck untouched). The shell holds the set's three maps (bindings 130-133) only
 in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
 shell binds the fallback image.
 

@@ -11,7 +11,8 @@
 //! the `painted_steel` set with seams, chips and rust, grimed by a mask baked
 //! from the shell's own colour. The flat faces past the door are the apron:
 //! slabs of the baked `concrete` set, with joints, cracks, tyre stains, oil and
-//! the weather's water (`apron_over` in `cutaway.wesl`).
+//! the weather's water (`deck_surface` in `cutaway.wesl`). A procedural shell
+//! runs one of these layers per fragment, not all of them.
 
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
