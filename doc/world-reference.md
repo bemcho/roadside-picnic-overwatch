@@ -5266,8 +5266,10 @@ the stalker stands still.
   large-scale tone is a little smoother); the floor's two extra tread normal
   taps are gone (`normal_dx`/`normal_dy` are zero: the specular is Toksvig only,
   a shimmer risk for the meter to judge); wall rust streaks run only where a
-  pixel is under 4 mm (`w < 0.004`: they vanish at the default 1.5 to 2 cm
-  pixels); a chip's streak is evaluated only below `CHIP_STREAK_TOP` (0.6 m);
+  pixel is under 4 mm (faded in from 3 mm, `STREAK_FADE_FROM`/`_TO`, so no
+  line cuts a receding wall; the gate is the world footprint `w`, so the
+  unfiltered shimmer control drops streaks too; they vanish at the default
+  1.5 to 2 cm pixels); a chip's streak is evaluated only below `CHIP_STREAK_TOP` (0.6 m);
   the wall's seam AA reads and the chip field's extra taps run only where they
   matter; `wet_surface` runs only where the floor is blown on (`blown`) and the
   wall's outer face is wet; the apron's `broken` noise, tyres and dirt run only
@@ -5307,7 +5309,7 @@ the stalker stands still.
   `wet_surface` (`PAINT_POROSITY` 0.2); the hall stays dry. Roughness gets Toksvig
   (`roughen`, `(1 - l) / l` of the paint micro-normal tap's length, `.xyz` of the read the
   lean already makes: first values for the shimmer meter to judge) and `specular_aa` from the
-  final normal. A rust streak's column hash is looked at before its noise gates, and streaks run only where a pixel is under 4 mm. Bindings 110-115 of `Cutaway`
+  final normal. A rust streak's column hash is looked at before its noise gates, and streaks run only where a pixel is under 4 mm (faded in from 3 mm). Bindings 110-115 of `Cutaway`
   (`paint_albedo/normal/surface`, `shell_grime`) hold the default image in
   classic and load on the first procedural detail (`Cutaway::set_detail`).
   Rebake the mask with `python3 tools/prepare_hangar_textures.py --shell-grime

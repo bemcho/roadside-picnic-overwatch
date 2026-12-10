@@ -148,6 +148,9 @@ const RUST: vec3<f32> = vec3<f32>(0.26, 0.095, 0.03);
 const STREAK_TINT: vec3<f32> = vec3<f32>(0.62, 0.38, 0.26);
 // Rust streaks run in columns this wide.
 const STREAK_COLUMN: f32 = 0.05;
+// Streaks show only where a pixel (meters) is finer than this: full under the first, none past the second.
+const STREAK_FADE_FROM: f32 = 0.003;
+const STREAK_FADE_TO: f32 = 0.004;
 // One octave of noise spreads 0.176 (the standard deviation of `gnoise`) where two or three spread
 // 0.200 to 0.202: the noises that dropped their finer octaves are scaled by this, so the share of
 // the floor and the walls above and below their thresholds (the damp patches, the large chips)
@@ -641,8 +644,12 @@ fn wall_surface(
     // then the chips: a primer ring (oxide or grey, by place), bare steel, and rust in the large
     // chips of the damp.
     var color = paint * grime;
+    // A streak is a line a few millimeters wide: it is drawn only where a pixel is under 4 mm,
+    // faded in from 3 mm so no edge shows on a receding wall. `w` is the world footprint, so the
+    // gate holds in the unfiltered build too (the shimmer control draws no streaks either).
+    let streak_show = 1.0 - smoothstep(STREAK_FADE_FROM, STREAK_FADE_TO, w);
     var streaks = 0.0;
-    if w < 0.004 { streaks = rust_streaks(q, w); }
+    if streak_show > 0.0 { streaks = streak_show * rust_streaks(q, w); }
     color = mix(color, color * STREAK_TINT, 0.7 * streaks);
     color = mix(color, mix(HAZARD_BLACK, SAFETY_YELLOW * 0.8, kick.y), kick.x);
     color *= 1.0 - 0.5 * seam;

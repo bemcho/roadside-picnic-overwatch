@@ -350,6 +350,30 @@ mod tests {
         assert!(hashed < noised, "the hash is looked at before the noise");
     }
 
+    /// The wall's rust streaks fade out between 3 and 4 mm pixels: a bare `if w < 0.004` switched
+    /// them off at full strength, a hard line across a receding wall that popped with the zoom.
+    #[test]
+    fn the_wall_fades_its_rust_streaks_out_and_does_not_cut_them() {
+        let shader = include_str!("../../../assets/shaders/cutaway.wesl");
+        let numbers = |name| crate::surface::shader_numbers(shader, name);
+        let [from] = numbers("STREAK_FADE_FROM")[..] else {
+            panic!("one start");
+        };
+        let [to] = numbers("STREAK_FADE_TO")[..] else {
+            panic!("one end");
+        };
+        assert!(
+            0.0 < from && from < to,
+            "a fade has a width: {from} to {to}"
+        );
+        assert!(shader.contains("1.0 - smoothstep(STREAK_FADE_FROM, STREAK_FADE_TO, w)"));
+        assert!(shader.contains("streaks = streak_show * rust_streaks(q, w)"));
+        assert!(
+            !shader.contains("if w <"),
+            "no bare cut on the pixel's footprint"
+        );
+    }
+
     #[test]
     fn the_roof_is_cut_only_while_the_view_is_inside_the_hall() {
         let mut app = App::new();
