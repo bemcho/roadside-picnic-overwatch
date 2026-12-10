@@ -175,6 +175,7 @@ line of its own under it).
   rows and tabs, the carried list on I (Tab, Up, Down, Shift+Tab) and the map's colour swatches
   (keys 1-5 or a click). Only a real move ticks: a clamped step at the end of a row of buttons,
   the same swatch again or a lone carried thing say nothing, and nothing ticks as a menu opens.
+  Esc or a "No" ticks too (the list's `Back`; closing the settings screen with Esc does not).
   It plays on the Effects channel (Master and Effects volume apply) and is silent while **N** has
   muted the game
 - **N** — mute / unmute game audio
