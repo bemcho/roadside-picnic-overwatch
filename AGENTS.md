@@ -617,11 +617,11 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and `gt_ragdoll` (native only) come from the rust-game-template repo, each
 in `Cargo.toml` as `git = "https://github.com/bemcho/rust-game-template"` at one shared
 `rev` (`Cargo.toml` is the one place the value lives; the template tags each pin
-`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-10`). `CLAUDE.md` says what each crate owns.
+`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-10-2`). `CLAUDE.md` says what each crate owns.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change every `gt_*` `rev` together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream`, then the Roadside gate.
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the

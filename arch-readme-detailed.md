@@ -2953,7 +2953,7 @@ flowchart LR
 (`XorShift64`), the render helpers and the stock voices are `gt_synth`'s;
 `audio/mod.rs`'s `encode_wav` wraps `gt_synth::encode_wav` at the game's rate for
 the content's clips. One-shots are primed: `gt_synth::primed` puts 512 silent samples (1 024 bytes) before the data so
-rodio's converter, set up on the empty queue at the output's rate, spends them and plays every audible sample at the right
+rodio's converter, set up on rodio's empty queue (always 512 samples at 48 000 Hz, whatever the output's rate), spends them and plays every audible sample at the right
 pitch; Roadside primes the nuts (`audio/nuts.rs`: dry, clink, plop, slam), `wing_rustle` (`effects.rs`) and the wind's gusts
 (`wind.rs`), the crate primes the rest; loops are never primed. `audio/clip_trace.rs` records every clip's length and hash
 and the gust scheduler's events (`tests/fixtures/clip_trace.csv`) and pins them; it was re-recorded once on purpose for the
