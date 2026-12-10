@@ -208,8 +208,9 @@ fn car_tracks(p: vec2<f32>) -> f32 {
 }
 
 // Where the oil clusters have faded to less than this, there is no spot worth the Worley search
-// (at most 0.2 % of the cells would hold one, 5.5 m from the bay or the stand).
-const OIL_FAR: f32 = 0.002;
+// (at most 5 % of the cells would hold one, 3.8 m from the bay or the stand; about three small
+// spots of the whole hall lie beyond).
+const OIL_FAR: f32 = 0.05;
 
 // Oil spots (Worley cells with a random few holding one), common near the bay
 // and the repair stand, rare elsewhere. `w` is the pixel's footprint; the
