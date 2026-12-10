@@ -6,7 +6,7 @@ import gt_surface::plugin::filter::{
     band, grating, groove, inside, line_cover, roughen, shows, specular_aa, stripes,
 };
 import gt_surface::plugin::noise::{fbm, hash2, worley};
-import gt_surface::plugin::wet::{hollow_at, puddle_cover, puddle_rim, ripples, wet_surface};
+import gt_surface::plugin::wet::{hollow_at, puddle_cover, puddle_rim, ripples, wet_surface, Wetted};
 // The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
 @if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
 
@@ -384,7 +384,11 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
 
     // Rain blown in at the door stands in the grooves.
     let standing = saturate(surface_weather.y * blown * smoothstep(0.5, 0.85, cavity));
-    let wetted = wet_surface(color, roughness, tread_normal, STEEL_POROSITY, surface_weather.x * blown, standing);
+    // Away from the door nothing is wet or standing, and `wet_surface` leaves the surface as it is.
+    var wetted = Wetted(color, roughness, tread_normal);
+    if blown > 0.0 {
+        wetted = wet_surface(color, roughness, tread_normal, STEEL_POROSITY, surface_weather.x * blown, standing);
+    }
     return FloorSurface(wetted.albedo, wetted.roughness, metallic, wetted.normal, maps.r);
 }
 
@@ -680,7 +684,11 @@ fn wall_surface(
 
     // Rain darkens the paint and glosses it on the shell's outer faces only: the hall is dry.
     let outer = smoothstep(0.1, 0.5, dot(normal.xz, local.xz) / max(length(local.xz), 1.0));
-    let wetted = wet_surface(color, roughness, n, PAINT_POROSITY, surface_weather.x * outer, 0.0);
+    // Dry weather, or the inside of the hall: nothing to wet.
+    var wetted = Wetted(color, roughness, n);
+    if surface_weather.x * outer > 0.0 {
+        wetted = wet_surface(color, roughness, n, PAINT_POROSITY, surface_weather.x * outer, 0.0);
+    }
 
     var wall: Wall;
     wall.color = wetted.albedo;
