@@ -9,6 +9,59 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
+## `assets/textures/cordon/wall_depth.ktx2` is not covered by an LFS rule
+
+- **What and how it shows:** `.gitattributes` has LFS rules for `assets/models/**/*.ktx2`,
+  `assets/textures/surface/*.ktx2` and `assets/textures/hangar/*.ktx2`, but none for
+  `assets/textures/cordon/`; `git check-attr filter assets/textures/cordon/wall_depth.ktx2`
+  says `unspecified`, so the 1.1 MB file lives as a plain blob in git history (and every
+  re-bake of it adds another).
+- **Where:** `.gitattributes`, `assets/textures/cordon/wall_depth.ktx2`.
+- **Found:** 2026-12-10, the weathering round 1 survey (A1 cordon plumbing).
+- **Fix:** add `assets/textures/cordon/*.ktx2 filter=lfs diff=lfs merge=lfs -text` and
+  `git lfs migrate` the existing file (rewrites history: only on the user's word), or
+  accept the one 1.1 MB blob and add the rule so later versions go to LFS.
+
+## `doc/world-reference.md` refers to a `**Procedural surfaces**` heading that does not exist
+
+- **What and how it shows:** the hangar bullet (line about 2150) says "see **Procedural
+  surfaces**", but no such bold section name exists in the file (`grep -n "Procedural
+  surfaces" doc/world-reference.md` finds only that reference). A reader cannot find the
+  description of the baked sets and the live layers.
+- **Where:** `doc/world-reference.md` (the hangar section and the surfaces bullets).
+- **Found:** 2026-12-10, the weathering round 1 survey.
+- **Fix:** add the section (or point the reference at the existing text that covers the
+  baked `SurfaceDetail` sets, the wet-ground model and the weathering families).
+
+## `Origin::Bend`'s doc comment says "deformed once where it spawns (design 4)"
+
+- **What and how it shows:** `src/assets/zone.rs:36-37` describes `Origin::Bend` as a model
+  "deformed once where it spawns (design 4)". The wreck bends now run on `gt_vfx`'s
+  deformations chosen in `zone/wreck.rs` (`choose`), and the wreck looks (soot, jelly, mud)
+  are the weathering round 1 `HullMetal` states, so the comment may be stale. Not verified
+  against `existing(..., Bend)` users beyond the four wreck vehicles.
+- **Where:** `src/assets/zone.rs:36-37`, `src/zone/wreck.rs`.
+- **Found:** 2026-12-10, the weathering round 1 survey.
+- **Fix:** read the `Bend` users, reword the comment to what it does now (name `gt_vfx`
+  and `zone/wreck.rs`) or delete the "design 4" pointer.
+
+## Per-model flags for the hull look: glass and own-rust
+
+- **What and how it shows:** `metal_paint` tells glass, rubber and leaves from paint by the
+  atlas colour only (weathering round 1, fix-3 and fix-5). Measured over the vehicle
+  atlases (`reports/2026-12-10-procedural-buildings-round1/fix-5/b3-atlas-table.csv`): the
+  galosh's dark and mid blue-grey (14.8 % of its surface) and the sedan's blue-grey door
+  paint in speckles (about 2.2 % of its atlas) still read as glass, so they take no grown
+  rust, chips or wreck state; the grown rust does not look at how much rust the scan
+  already has, so a rusty scan still grows the same amount (the amount is lowered and its
+  tone capped, but the starting point is not the model's own rust).
+- **Where:** `assets/shaders/weathering/hull.wesl` (`metal_paint`, `rust_cover`),
+  `src/world/weathering/hull.rs`.
+- **Found:** 2026-12-10, weathering round 1 review-hull and fix-5.
+- **Fix:** a per-model (or per-look) flag from Rust in the `HullMetal` extension: "no glass"
+  for the galosh (a lifeboat has none), and an "own rust" amount measured once per atlas
+  and used as the growth's starting point.
+
 ## Out-of-memory recovery leaves a dropped scan's parts in the upload queue
 
 - **What:** `gt_stream::recover_from_out_of_memory` (`plugin/recovery.rs` in the
