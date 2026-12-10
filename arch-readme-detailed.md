@@ -2963,6 +2963,7 @@ flowchart TD
         LG["load_gun_sounds: gatling, naval"]
         LR["load_rotor_sound, load_blast_sound"]
         LW["load_wind_sounds: 8 puffs, 8 coat slaps, 21 whistles, 8 rustles, 5 creaks"]
+        LM["load_menu_sounds: menu_tick, menu_confirm -> MenuSounds"]
     end
     subgraph LAST["Last, after Bevy's audio in PostUpdate"]
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
@@ -2977,6 +2978,7 @@ flowchart TD
         GROUP --> WI["clear_outdoor_wind; play_wind_gusts (Running only); mix_wind_cues"]
     end
     LW --> WI
+    LM --> MC["Update: gt_settings' play_menu_cue (MenuSoundSystems), gated by AudioMode and Settings"]
     LR --> SR
     LR --> PB
     LS --> PA
@@ -2998,6 +3000,7 @@ flowchart TD
 | Guns | `GunSound` at each burst (the clips are `gt_synth::burst` with `Burst::LIGHT` and `Burst::HEAVY`); heard to 650 m by `falloff::gain(_, Reach::Gun)` (`audio/guns.rs`, `audio/falloff.rs`) |
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop (`gt_synth::rotor_loop`) holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom (`gt_synth::boom`), `Reach::Blast` (full within 112 m, gone by 900 m) |
+| Menu | `load_menu_sounds` (`audio/menu.rs`) hands `gt_synth::menu_tick` (35 ms) and `menu_confirm` (0.22 s) to the crate as `MenuSounds`; `add_menu_sounds` adds `MenuSoundPlugin::on_channel(EFFECTS)`, whose `play_menu_cue` runs in `Update` (not in `Last`), spawns one `MenuCue` on the effects channel (Master and Effects apply; a new cue cuts the old, the last move of a frame wins, nothing plays before the set's first run). The writers of `MenuMoved`: `gt_settings`' dialogs (splash, save, load and pause lists: `Step`, `Hover`, `Confirm`, `Back`) and settings screen (`Step`, `Tab`), and Roadside's two shims, `ui/inventory.rs`' `choose_thing` (the list on I) and `ui/map_input.rs`' `tick_pen_colour` (the map's swatches). Each writes only on a real move, never as a menu opens |
 | Wind | `audio/wind.rs`: `load_wind_sounds` builds the `PUFFS`, `FLAPS`, `WHISTLES`, `RUSTLES` and `CREAKS` banks (`gt_synth`'s, through `GustBank::default().voices(family)`) once (an RBJ `Biquad`; whistles and creaks retune every 32 samples; rustles are random grains through a band, bunched at a rhythm; each variant normalized to peak 1). There is no steady bed: a looping band of noise sounded like water. `spell(Wind::seconds)` gates which gusts are heard (30-60 s of a 90 s slot in 60% of slots, from `lattice_hash`, eased over 4 s); `heard` = `gust x spell`; the weather's gust is untouched so the plants keep bending. Outdoors in Running, `play_wind_gusts` asks `gt_synth::GustScheduler::advance(heard, dt, exposed)`: a new generator per heard gust (seed from the gust count), each family's countdown drained at `GustBank::rate(family, gust)`, a variant drawn by `Odds { gust, weight }` excluding the last. The coat is exposed on foot or on the open galosh deck. `the_loudest_gust_leaves_the_mix_its_headroom` checks the scheduler's conservative input levels offline at four alignments. `mix_wind_cues` boosts them by 30% and limits their combined peak gain to 0.30. Sounds finish during pause; `clear_outdoor_wind` drops them on death or entering `Indoors`, where `sync_ambience_stems` also fades all three outdoor loops |
 | Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`gt_synth::seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 25)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across, class)`: `Hum::carries` scales each voice's base reach by the anomaly's `SizeClass::sound_reach` over its kind's main voice's base, so 3 m for xs to 25 m for xxl), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (every anomaly cue goes through `cue(.., (across, class), ..)`, the law's `Reach::Within(class reach)` from the anomaly's edge; bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within twice `LARGEST_BALD` (63 m) the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
 
@@ -3009,7 +3012,9 @@ spawners read the new `AudioMode` in the same frame (inferred from the chain at
 **Mute (N)** (`toggle_mute`, `:142`): flips `AudioMode`, mutes live sinks
 through the sink API (so their gain is untouched), sets `PlaybackSettings.muted`
 on entities without a sink yet, and every later spawn goes through
-`AudioMode::settings`. Creature and gun cues are dropped while muted.
+`AudioMode::settings`. Creature and gun cues are dropped while muted. The menu cue
+is not among those spawns: it is held by a `run_if` on the crate's
+`MenuSoundSystems` (`audio/menu.rs`), not by a muted `PlaybackSettings`.
 
 **Volumes (`gt_settings`).** Every sound carries its volume where the crate
 finds it. `on_channel(playback, EFFECTS)` makes the playback volume a
