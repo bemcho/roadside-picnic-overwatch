@@ -190,9 +190,7 @@ fn record_surface_bake_trace_roadside() {
 }
 
 /// Roadside's sets' bake against the committed recording, line for line.
-// The controller removes the `ignore` with the recording, then runs it twice (determinism).
 #[test]
-#[ignore = "fixture recorded at integration"]
 fn surface_bake_trace_roadside_matches_the_fixture() {
     let replayed = roadside_rows();
     let path = concat!(
