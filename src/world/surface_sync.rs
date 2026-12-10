@@ -1,5 +1,5 @@
-//! Keeps the two surface materials, the terrain's and the hangar shell's, in
-//! step with the game.
+//! Keeps the surface materials, the terrain's, the hangar shell's and the weathered
+//! paints' (`world::weathering`), in step with the game.
 
 use bevy::prelude::*;
 use gt_atmos::{Atmos, GroundWater};
@@ -8,6 +8,7 @@ use crate::render::SurfaceDetail;
 
 use super::base::CutawayMaterial;
 use super::terrain_material::TerrainMaterial;
+use super::weathering::{Weathered, Weathering};
 use super::{Weather, WorldClock};
 
 /// The water the weather has put on the ground, as the crate's input. A game hour is a minute, so
@@ -84,9 +85,30 @@ pub(super) fn sync_surface_weather(
     );
 }
 
+/// Gives a weathered family's materials the water the weather has put on the ground (their
+/// vertical faces darken, the faces that look up gloss). Like the terrain's and the shell's,
+/// classic draws none and writes nothing.
+pub(super) fn sync_weathering_weather<E: Weathering>(
+    detail: Res<SurfaceDetail>,
+    clock: Res<WorldClock>,
+    weather: Res<Weather>,
+    atmos: Res<Atmos>,
+    mut paints: ResMut<Assets<Weathered<E>>>,
+) {
+    if *detail == SurfaceDetail::Classic {
+        return;
+    }
+    let water = Vec4::from_array(surface_water(atmos.ground_water(&weather, &clock)).lanes());
+    update_where(
+        &mut paints,
+        |paint| gt_surface::water_stale(paint.extension.water().to_array(), water.to_array()),
+        |paint| paint.extension.set_water(water),
+    );
+}
+
 /// Updates the `outdated` assets only: `get_mut` alone would mark each one
 /// changed, and it would be prepared and specialized again.
-fn update_where<A: Asset>(
+pub(super) fn update_where<A: Asset>(
     assets: &mut Assets<A>,
     outdated: impl Fn(&A) -> bool,
     update: impl Fn(&mut A),

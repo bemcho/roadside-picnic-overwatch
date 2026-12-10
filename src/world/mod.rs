@@ -50,6 +50,7 @@ mod tree_fall;
 mod trees;
 mod turrets;
 mod water;
+mod weathering;
 mod wildlife;
 
 pub(crate) use base::{ArtifactDisplay, parked_car};
@@ -176,6 +177,7 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<base::CutawayMaterial>::default(),
             MaterialPlugin::<ramp_cut::RampCutMaterial>::default(),
             MaterialPlugin::<plants::PlantMaterial>::default(),
+            weathering::WeatheringPlugin,
             MaterialPlugin::<wildlife::ColloidMaterial>::default(),
             gt_atmos::AtmosPlugin::new(sky::atmos()),
             ground_fog::GroundFogRenderPlugin,

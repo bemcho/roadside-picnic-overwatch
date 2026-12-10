@@ -29,6 +29,7 @@ pub const TERRAIN_SHADER: &str = "shaders/terrain.wesl";
 pub const WATER_SHADER: &str = "shaders/water.wesl";
 pub const COLLOID_SHADER: &str = "shaders/colloid.wesl";
 pub const CUTAWAY_SHADER: &str = "shaders/cutaway.wesl";
+pub const CORDON_CONCRETE_SHADER: &str = "shaders/weathering/cordon.wesl";
 pub const RAMP_CUT_SHADER: &str = "shaders/ramp_cut.wesl";
 pub const GROUND_FOG_SHADER: &str = "shaders/ground_fog.wesl";
 pub const LEAF_FALL_SHADER: &str = "shaders/leaf_fall.wesl";

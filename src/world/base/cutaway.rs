@@ -141,7 +141,9 @@ impl Cutaway {
 }
 
 /// The `concrete` set's three maps (`tools/encode_surface_maps.py`).
-fn concrete_maps(server: &AssetServer) -> (Handle<Image>, Handle<Image>, Handle<Image>) {
+pub(in crate::world) fn concrete_maps(
+    server: &AssetServer,
+) -> (Handle<Image>, Handle<Image>, Handle<Image>) {
     (
         assets::load_repeating(server, assets::SURFACE_CONCRETE_ALBEDO, true),
         assets::load_repeating(server, assets::SURFACE_CONCRETE_NORMAL, false),
