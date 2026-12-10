@@ -216,7 +216,10 @@ mod tests {
     #[test]
     fn a_wreck_takes_no_grown_rust_and_no_bare_steel_chips() {
         assert!(SHADER.contains("fn is_wreck() -> bool {\n    return wreck_state.x > 0.5;"));
-        assert!(SHADER.contains("let cover = rust_cover(base, rusty, height, q, fp.width, is_wreck());"));
+        assert!(
+            SHADER
+                .contains("let cover = rust_cover(base, rusty, height, q, fp.width, is_wreck());")
+        );
         let (_, cover) = SHADER
             .split_once("fn rust_cover(")
             .expect("the shader keeps its rust cover");

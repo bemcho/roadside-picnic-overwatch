@@ -284,8 +284,13 @@ mod tests {
         let shader = include_str!("../../../assets/shaders/weathering/masonry.wesl");
         assert!(shader.contains("biplanar_tilt_toksvig_grad(normal_map"));
         assert!(shader.contains("specular_aa(roughen(roughness, variance), normal_dx, normal_dy)"));
-        let (top, _) = shader.split_once("let normal = normalize(").expect("the fragment");
-        assert!(top.contains("let normal_dx = dpdx(in.world_normal);"), "taken at the top");
+        let (top, _) = shader
+            .split_once("let normal = normalize(")
+            .expect("the fragment");
+        assert!(
+            top.contains("let normal_dx = dpdx(in.world_normal);"),
+            "taken at the top"
+        );
     }
 
     fn drawn(look: SiteLook) -> Masonry {
