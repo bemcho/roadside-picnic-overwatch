@@ -207,35 +207,52 @@ fn facing_wet(
     return wetted;
 }
 
+// Fractal noise laid on a vertical face the way `biplanar_fbm` lays it on any surface, for the
+// layers that run down a wall (streaks, stain columns): the first coordinate is the world's own
+// horizontal coordinate of the vertical plane the face looks at most (`plane_shares` of the normal
+// with its height dropped: a face looking along x takes z, one looking along z takes x; a narrow
+// band at a corner takes both and averages), plus `offset`; the second is `up`, the layer's own
+// height coordinate. Nothing in the coordinate turns with the normal: one built from the normal's
+// azimuth (the position along the face) moves by the position's size times a tiny turn, which at
+// the Zone's distances is dozens of lattice cells and stipples a scanned wall of noisy normals
+// (the round 1 review's chevrons on the Garage and the brick factory). 0 around 0.5 as `fbm`'s
+// `x` is; one `fbm` per pixel, two in the corner band. No derivative is taken here.
+fn vertical_fbm(
+    world: vec3<f32>, normal: vec3<f32>, offset: f32, up: f32, period: f32, octaves: i32, w: f32,
+) -> f32 {
+    let share = plane_shares(vec3<f32>(normal.x, 0.0, normal.z));
+    var sum = 0.0;
+    var used = 0.0;
+    if share.x > 0.0 {
+        sum += share.x * fbm(vec2<f32>(world.z + offset, up), period, octaves, w).x;
+        used += share.x;
+    }
+    if share.z > 0.0 {
+        sum += share.z * fbm(vec2<f32>(world.x + offset, up), period, octaves, w).x;
+        used += share.z;
+    }
+    return sum / max(used, 1.0e-6);
+}
+
+// Meters along a vertical face, for a layer that cuts the face into columns (`floor`) and so
+// cannot blend two planes: the world's horizontal coordinate of the vertical plane the face looks
+// at most, along z for a face that looks along x and along x for one that looks along z. A flat
+// panel has one normal, so one coordinate; it is never built from the normal's azimuth (see
+// `vertical_fbm`). A face at 45 degrees stretches its columns by up to 1.4.
+fn across_the_face(world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    return select(world.x, world.z, abs(normal.x) >= abs(normal.z));
+}
+
 // Where rain has run down a vertical face: thin streaks a few to a dozen centimeters wide and a
 // metre or more tall, 0 to 1, none on a face that looks up. Their octaves fade a whole octave
 // early (the width is doubled), as thin, long features shimmer first. `w` is the footprint's
-// width. No derivative is taken here.
-//
-// The coordinate across the streaks is the world's own horizontal coordinate of the vertical
-// plane the face looks at most (`plane_shares` of the normal with its height dropped: a face
-// looking along x runs its streaks across z, one looking along z across x; a narrow band of a
-// corner takes both). Nothing in it turns with the normal: one built from the normal's azimuth
-// (the position along the face) moves by the position's size times a tiny turn, which at the
-// Zone's distances is dozens of streak widths and stipples a scanned wall of noisy normals.
+// width. The coordinate across the streaks is `vertical_fbm`'s. No derivative is taken here.
 fn rain_streaks(world: vec3<f32>, normal: vec3<f32>, w: f32) -> f32 {
     let vertical = 1.0 - smoothstep(0.3, 0.6, abs(normal.y));
     if vertical <= 0.0 {
         return 0.0;
     }
-    let share = plane_shares(vec3<f32>(normal.x, 0.0, normal.z));
-    let up = world.y / STREAK_STRETCH;
-    var sum = 0.0;
-    var used = 0.0;
-    if share.x > 0.0 {
-        sum += share.x * fbm(vec2<f32>(world.z, up), STREAK_WIDTH, 2, 2.0 * w).x;
-        used += share.x;
-    }
-    if share.z > 0.0 {
-        sum += share.z * fbm(vec2<f32>(world.x, up), STREAK_WIDTH, 2, 2.0 * w).x;
-        used += share.z;
-    }
-    let streaks = sum / max(used, 1.0e-6) + 0.5;
+    let streaks = vertical_fbm(world, normal, 0.0, world.y / STREAK_STRETCH, STREAK_WIDTH, 2, 2.0 * w) + 0.5;
     return vertical * smoothstep(0.45, 0.7, streaks);
 }
 

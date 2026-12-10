@@ -17,7 +17,7 @@ import gt_surface::plugin::filter::{roughen, shows, specular_aa};
 import gt_surface::plugin::noise::fbm;
 import package::shaders::weathering::common::{
     Footprint, biplanar_grad, biplanar_tilt_toksvig_grad, facing_wet, foot_grime, footprint, instance_floor,
-    instance_seed, modulate, rain_streaks, whiteout,
+    instance_seed, modulate, rain_streaks, vertical_fbm, whiteout,
 };
 
 // A checkpoint's meshes fade out over a distance by a dither (`VisibilityRange`); the stock
@@ -121,9 +121,7 @@ fn dirt_streaks(world: vec3<f32>, normal: vec3<f32>, height: f32, seed: f32, w: 
     if vertical <= 0.0 {
         return 0.0;
     }
-    let side = vec2<f32>(-normal.z, normal.x);
-    let across = dot(world.xz, side) / max(length(side), 1.0e-3);
-    let columns = fbm(vec2<f32>(across + 61.0 * seed, height / STAIN_STRETCH), STAIN_COLUMN, 2, 2.0 * w).x + 0.5;
+    let columns = vertical_fbm(world, normal, 61.0 * seed, height / STAIN_STRETCH, STAIN_COLUMN, 2, 2.0 * w) + 0.5;
     return vertical * smoothstep(0.55, 0.8, columns) * smoothstep(0.6, 1.6, height);
 }
 

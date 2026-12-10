@@ -16,7 +16,7 @@ import bevy_pbr::render::{
 import gt_surface::plugin::filter::{line_cover, shows};
 import gt_surface::plugin::noise::{fbm, hash2};
 import package::shaders::weathering::common::{
-    biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, modulate, rain_streaks, whiteout,
+    across_the_face, biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, modulate, rain_streaks, whiteout,
 };
 
 // The wall's chunks fade out over a distance by a dither (`VisibilityRange`); the stock shader
@@ -123,8 +123,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let top = WALL_TOP * mix(1.0, PERIMETER_RISE, tall);
     let vertical = 1.0 - smoothstep(0.3, 0.6, abs(normal.y));
     // Meters along a vertical face, where the stains and the moss are laid out.
-    let side = vec2<f32>(-normal.z, normal.x);
-    let across = dot(world.xz, side) / max(length(side), 1.0e-3);
+    let across = across_the_face(world, normal);
     let wet = surface_weather.x;
 
     // The box's own colour, its panel's tone on it: 1,266 panels, each a little lighter or darker.
