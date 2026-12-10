@@ -152,15 +152,9 @@ impl Resolver for Registry {
             return Ok(Cow::Borrowed(source));
         }
         if path.origin == PathOrigin::Absolute {
-            // `tests/...` is a test-only shader; the rest lies under `assets/`.
             let name = path.components.join("/");
             let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            let base = if name.starts_with("tests/") {
-                root
-            } else {
-                root.join("assets")
-            };
-            let file = base.join(format!("{name}.wesl"));
+            let file = root.join("assets").join(format!("{name}.wesl"));
             return fs::read_to_string(file)
                 .map(Cow::Owned)
                 .map_err(|e| ResolveError::ModuleNotFound(path.clone(), e.to_string()));
@@ -175,7 +169,7 @@ impl Resolver for Registry {
     }
 }
 
-/// Composes the shader at `assets/<shader>.wesl` (`tests/<name>.wesl` for `tests/<name>`)
+/// Composes the shader at `assets/<shader>.wesl`
 /// with `flags` set, as Bevy's shader cache does, panicking on a WESL error.
 fn compile(shader: &str, variant: &str, flags: &[&str]) -> wesl::CompileResult {
     let variant = &format!("{shader} {variant}");

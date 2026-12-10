@@ -300,7 +300,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
-| Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
+| Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice; the bends are `gt_vfx`'s, `zone/wreck.rs` keeps `choose`) | `zone/{hulls,wreckage,wreck}.rs` |
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, the list on I) | `zone/{artifacts,collect,inventory,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
@@ -309,7 +309,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
-| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,governor,surfaces}.rs` (on `gt_gpu`; unseen rigs on `gt_anim`), `frame_trace.rs` |
+| RAM and GPU (UHD scans from RAM, on `gt_stream`, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/mod.rs` (`ram_fill`), `assets/gpu_scans.rs`, `gpu_scans/{streaming,vram,tier}.rs` (on `gt_stream`), `launch.rs`, `render/{mod,governor,surfaces}.rs` (on `gt_gpu`; unseen rigs on `gt_anim`), `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
 | Saves (slots, format, the remains, claimed, wreck and damage lines, mark and stroke lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
@@ -617,7 +617,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and `gt_ragdoll` (native only) come from the rust-game-template repo, each
 in `Cargo.toml` as `git = "https://github.com/bemcho/rust-game-template"` at one shared
 `rev` (`Cargo.toml` is the one place the value lives; the template tags each pin
-`roadside-pin-<date>[-n]`, so it stays reachable). `CLAUDE.md` says what each crate owns.
+`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-10`). `CLAUDE.md` says what each crate owns.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change every `gt_*` `rev` together, run

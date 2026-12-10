@@ -719,7 +719,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
-`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-09-9`).
+`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-10`).
 The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
 native-only); Roadside has adopted all four, each proved bit for bit by a golden trace.
 `gt_anim` owns the stalker's leg IK (`solve_two_link`, the joint turns), the stride curves and phase,
@@ -743,9 +743,15 @@ running), the ground (a clone of `Terrain`, its drawn surface), which bend each 
 (`zone/wreck.rs` `choose`) and the wreck lifecycle; `world/blast_trace.rs` and `zone/wreck_trace.rs` are
 the golden traces.
 `gt_settings` owns the
-settings file, the window, the volume channels and the settings screen
-(`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
-holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
+settings file, the window, the volume channels, the settings screen
+(`ui/settings.rs` declares Roadside's), the dialogs (`Dialog`, `DialogPlugin`: a
+list of rows, the question a row asks, the cursor, the one menu key scheme and
+the pointer) and the menu keys (`MenuKey`, `menu_keys`, `step`); the save and
+load lists and the pause list with its quit question run on its dialogs
+(`ui/saves.rs` and `ui/pause.rs` keep the rows, the words, the look and what a
+choice does); `gt_save` gives the slot rows (`SlotRow`, `save_rows`,
+`load_rows`) and the dates (`civil_date`); `gt_hud` answers whether a UI layer
+holds the keys (`keys_on_world`, over `DialogSystems::Keys`,
 `audio::toggle_mute` and `states::toggle_pause`); `gt_camera` owns the orbit
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
 writes); `gt_npc` steers the guards' beats and Arthur's trail

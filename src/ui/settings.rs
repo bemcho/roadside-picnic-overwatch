@@ -125,6 +125,7 @@ mod tests {
                 .run_if(in_state(AppState::InGame))
                 .run_if(gt_hud::keys_on_world()),
         );
+        crate::ui::add_dialogs(&mut app);
         // The focus nobody took: the window, as `DefaultPlugins` starts it.
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.update();
@@ -141,19 +142,44 @@ mod tests {
             .get()
     }
 
-    /// The pause list's heading, hint and buttons.
+    /// The pause list's panel, which holds its heading, hint and buttons: one
+    /// visibility for all of them.
     fn pause_contents(app: &mut App) -> Vec<Visibility> {
         let world = app.world_mut();
         let mut query =
-            world.query_filtered::<&Visibility, With<crate::ui::pause::PauseContents>>();
-        query.iter(world).copied().collect()
+            world.query_filtered::<(&Visibility, &ChildOf), With<gt_settings::DialogPanel>>();
+        let panels: Vec<(Visibility, Entity)> = query
+            .iter(world)
+            .map(|(visibility, parent)| (*visibility, parent.parent()))
+            .collect();
+        panels
+            .into_iter()
+            .filter(|(_, root)| world.get::<crate::ui::PauseMenuRoot>(*root).is_some())
+            .map(|(visibility, _)| visibility)
+            .collect()
+    }
+
+    /// The row the pause list's cursor is on.
+    fn pause_lit(app: &mut App) -> usize {
+        let world = app.world_mut();
+        let mut query =
+            world.query_filtered::<&gt_settings::DialogCursor, With<crate::ui::PauseMenuRoot>>();
+        query.single(world).expect("one pause list").lit()
     }
 
     /// The start screen's list, if it is up.
     fn list_visibility(app: &mut App) -> Option<Visibility> {
         let world = app.world_mut();
-        let mut query = world.query_filtered::<&Visibility, With<crate::ui::saves::MenuRoot>>();
-        query.iter(world).next().copied()
+        let mut query =
+            world.query_filtered::<(&Visibility, &ChildOf), With<gt_settings::DialogPanel>>();
+        let panels: Vec<(Visibility, Entity)> = query
+            .iter(world)
+            .map(|(visibility, parent)| (*visibility, parent.parent()))
+            .collect();
+        panels
+            .into_iter()
+            .find(|(_, root)| world.get::<crate::ui::saves::MenuRoot>(*root).is_some())
+            .map(|(visibility, _)| visibility)
     }
 
     #[test]
@@ -164,7 +190,7 @@ mod tests {
         assert_eq!(phase(&app), InGamePhase::Paused, "Esc pauses");
         assert_eq!(
             pause_contents(&mut app),
-            [Visibility::Inherited; 3],
+            [Visibility::Inherited],
             "the heading, the hint and the list are drawn"
         );
 
@@ -179,7 +205,7 @@ mod tests {
         );
         assert_eq!(
             pause_contents(&mut app),
-            [Visibility::Hidden; 3],
+            [Visibility::Hidden],
             "the pause list's words and buttons are hidden under the screen"
         );
 
@@ -187,14 +213,10 @@ mod tests {
         assert!(!app.world().contains_resource::<gt_settings::SettingsOpen>());
         assert_eq!(
             pause_contents(&mut app),
-            [Visibility::Inherited; 3],
+            [Visibility::Inherited],
             "and they come back"
         );
-        assert_eq!(
-            app.world().resource::<crate::ui::pause::PauseCursor>().menu,
-            3,
-            "still on Settings, the fourth row"
-        );
+        assert_eq!(pause_lit(&mut app), 3, "still on Settings, the fourth row");
         assert_eq!(phase(&app), InGamePhase::Paused, "and still paused");
     }
 
@@ -306,6 +328,7 @@ mod tests {
                 settings_plugin(args(file)),
             ));
         }
+        crate::ui::add_dialogs(&mut app);
         app.insert_resource(no_saves())
             .init_state::<AppState>()
             .init_state::<SaveMenu>()

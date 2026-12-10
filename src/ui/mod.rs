@@ -11,10 +11,13 @@ mod map;
 mod map_input;
 #[cfg(test)]
 mod map_trace;
-mod menu_keys;
+#[cfg(test)]
+mod menu_trace;
 pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::map_is_open;
 mod pause;
+#[cfg(test)]
+mod pointer_test;
 mod saves;
 mod settings;
 mod splash;
@@ -162,8 +165,20 @@ pub(super) struct PauseMenuRoot;
 #[derive(Component)]
 struct BeforeDeathDisplay(Display);
 
+/// `gt_settings`' dialogs, which draw the save, load and pause lists, and
+/// their keys: the game's only while no UI layer covers the window, as the
+/// lists' own key systems were (the Esc that closes the settings screen must
+/// not reach a list).
+pub(super) fn add_dialogs(app: &mut App) {
+    app.add_plugins(gt_settings::DialogPlugin).configure_sets(
+        Update,
+        gt_settings::DialogSystems::Keys.run_if(gt_hud::keys_on_world()),
+    );
+}
+
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
+        add_dialogs(app);
         app.add_plugins((
             splash::SplashPlugin,
             saves::SavesPlugin,
@@ -2243,6 +2258,7 @@ pub(crate) mod tests {
     #[test]
     fn the_pause_menu_is_laid_out_as_ui() {
         let mut world = World::new();
+        world.init_resource::<pause::PauseLit>();
         RunSystemOnce::run_system_once(&mut world, pause::spawn_pause_menu)
             .expect("the pause menu spawns");
         let mut roots = world.query_filtered::<Has<Node>, With<PauseMenuRoot>>();

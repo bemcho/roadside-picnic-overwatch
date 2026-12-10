@@ -149,9 +149,24 @@ mod tests {
         app.world_mut().entity_mut(plain).insert(set);
         assert!(!app.world().entity(lit).contains::<SkyCamera>());
 
+        // A second set entered before the first is left (a new exposure):
+        // what was outdoors is kept from the first entry, not read again from
+        // a camera that has already lost its sky.
+        app.world_mut().entity_mut(lit).insert(Indoors {
+            layer: 6,
+            ev100: 8.0,
+        });
+        assert!(!app.world().entity(lit).contains::<SkyCamera>());
+
         app.world_mut().entity_mut(lit).remove::<Indoors>();
         app.world_mut().entity_mut(plain).remove::<Indoors>();
         assert!(app.world().entity(lit).contains::<SkyCamera>());
         assert!(!app.world().entity(plain).contains::<SkyCamera>());
+
+        // And a whole second visit takes it off and gives it back again.
+        app.world_mut().entity_mut(lit).insert(set);
+        assert!(!app.world().entity(lit).contains::<SkyCamera>());
+        app.world_mut().entity_mut(lit).remove::<Indoors>();
+        assert!(app.world().entity(lit).contains::<SkyCamera>());
     }
 }

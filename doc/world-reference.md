@@ -64,7 +64,7 @@ visible lists after Bevy's own culling, so it costs no draws or shadow passes.
 Bevy refills those lists every frame, so the filter runs every frame too: 0.24-0.43
 ms on a Zone walk and in the hangar yard (most entities stand on surveyed ground
 and cost one cell read).
-Esc pauses the game: a list (`ui/pause.rs`) of Resume, Save, Load, Settings and Quit (no Save or
+Esc pauses the game: a list (`ui/pause.rs`, a `gt_settings` dialog in Roadside's look) of Resume, Save, Load, Settings and Quit (no Save or
 Load on the web, which keeps no saves), moved through with Up/Down and picked with Enter or
 a click. Settings opens the settings screen (`ui/settings.rs`, through `gt_settings`) over the
 paused game: Display, Audio (Master and Effects) and Graphics, its volumes live and written at
@@ -72,9 +72,9 @@ once while the display, the preset and the bindings wait for Apply; Esc closes i
 list without resuming. While it is up the pause list's words and buttons, and the start screen's
 list when it is opened from there, are hidden under it from the frame the screen opens and come
 back as they were, the row that opened it still lit, on the frame it closes; the pause's dim
-behind stays. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click), and its
+behind stays. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click: the primary button's, as in the settings screen, and the pause list takes it in `Update`, a frame after the press; the save and load lists too take only the primary button, and the pause list holds still under them), and its
 Quit autosaves and exits. Cancel or Esc there returns to the list. Every dialog of
-Roadside's own reads its keys through `ui/menu_keys.rs`; the map keeps its own. Native automated walks
+Roadside's own (the save and load lists, the pause list and its question) is a `gt_settings` dialog with the one menu key scheme, and the one with the highest `z` has the keys and the pointer (the save list's 20 over the pause list's 16); the map keeps its own. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
 V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. It stands aside while the map is open (`hide_hint_under_map`), whose own hint line (`text::MAP_HINT`) takes that corner, and returns the frame the map closes; only the map moves it, so the pause menu, a cut scene and the splash keep their own behaviour. The centre-aligned vehicle prompt, rescue panel, Saved and Taken notices (`ui/mod.rs`) share one bottom-centre flex column, in that bottom-to-top order. `layout_bottom_hud` runs after the text/timer systems and before visibility propagation and UI preparation; blank prompts and expired notices use `Display::None`, so neither their text nor their margins occupy a slot. The controls hint stays bottom-left: the column begins at max(14% of the window height, 136 px), above the unwrapped six-line Chapter 4 hint (12 px + 6 × 16 × 1.2 = 127.2 px from the bottom) at the reference sizes. At 640×360 logical pixels (200% scaling at 720p), the eight-line wrapped on-foot hint can overlap the rescue menu and notices; the fixed reservation is a known limitation tracked in `todo-new.md`. Gaps are at least 8 px, with responsive margins preserving the previous one-entry composition when all four boxes show. At 1280×720 the reference bottoms measured upwards from the window edge are 136/170.4/244.8/280.8 px (vehicle/rescue move up by 35.2/33.6 px to clear the hint; Saved/Taken keep their old positions); at 1920×1080 they are 151.2/205.2/367.2/421.2 px, unchanged. Positions equal the old fixed offsets only in that all-four-visible reference composition (subject to the 720p hint clearance); an absent box moves the boxes above it down to close the gap, and a box shown alone sits at the column bottom (136 px at 720p, 151.2 px at 1080p). Any additional lines, including lines wrapped to fit the box width, push all visible boxes above them upwards, including a nine-entry rescue menu (ten lines with its title) alongside both notices. The notice texts and independent timers (2.5 s Saved, 3 s Taken) are unchanged. Layout regression tests inspect the actual Bevy text-node rectangles at both window sizes, including a four-line Taken notice, a rescue menu or Saved notice alone, and notices wrapped by a narrow box width; they require clearance and window bounds. M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
@@ -5203,7 +5203,7 @@ the stalker stands still.
   respawn, including a walk with no retry save, it also records a wrecked car's
   yard replacement without erasing the in-Zone wreck; a walk with a retry save
   keeps the walk's existing save policy.
-- **Saves** (`src/save/`, `src/ui/saves.rs`): seven slot files under
+- **Saves** (`src/save/`, `src/ui/saves.rs`, whose lists are `gt_settings` dialogs fed by `gt_save`'s slot rows): seven slot files under
   `<data>/roadside-picnic/saves/` (`$XDG_DATA_HOME`, `%APPDATA%` or
   `~/Library/Application Support`; the web build keeps none; the settings
   screen writes `<data>/roadside-picnic/settings.txt` beside them, or the file
