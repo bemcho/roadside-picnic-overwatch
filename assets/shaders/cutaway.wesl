@@ -647,14 +647,18 @@ fn wall_surface(
     n = normalize(n + PAINT_THICKNESS * edge);
     // How the normal turns over a pixel: the scan's, and the seam grooves' slopes a pixel along
     // (the paint's grain is mip-filtered, and the edge's step is a fraction of a millimeter).
-    let seam_dx = vec2<f32>(
-        groove(to_seam.x + q_dx.x, SEAM_HALF, SEAM_DEPTH, w).y,
-        groove(to_seam.y + q_dx.y, SEAM_HALF, SEAM_DEPTH, w).y,
-    ) - vec2<f32>(seam_x.y, seam_y.y);
-    let seam_dy = vec2<f32>(
-        groove(to_seam.x + q_dy.x, SEAM_HALF, SEAM_DEPTH, w).y,
-        groove(to_seam.y + q_dy.y, SEAM_HALF, SEAM_DEPTH, w).y,
-    ) - vec2<f32>(seam_x.y, seam_y.y);
+    // A groove has no slope beyond its width, so away from a seam these are zero and not called.
+    let seam_wide = max(SEAM_HALF, w);
+    var seam_dx = vec2<f32>(0.0);
+    var seam_dy = vec2<f32>(0.0);
+    if abs(to_seam.x) < seam_wide + max(abs(q_dx.x), abs(q_dy.x)) {
+        seam_dx.x = groove(to_seam.x + q_dx.x, SEAM_HALF, SEAM_DEPTH, w).y - seam_x.y;
+        seam_dy.x = groove(to_seam.x + q_dy.x, SEAM_HALF, SEAM_DEPTH, w).y - seam_x.y;
+    }
+    if abs(to_seam.y) < seam_wide + max(abs(q_dx.y), abs(q_dy.y)) {
+        seam_dx.y = groove(to_seam.y + q_dx.y, SEAM_HALF, SEAM_DEPTH, w).y - seam_y.y;
+        seam_dy.y = groove(to_seam.y + q_dy.y, SEAM_HALF, SEAM_DEPTH, w).y - seam_y.y;
+    }
     let n_dx = screen.lit_dx - tangent * seam_dx.x - up * seam_dx.y;
     let n_dy = screen.lit_dy - tangent * seam_dy.x - up * seam_dy.y;
     // The paint's micro-normal, which the lit normal takes in full and is metallic where chipped
