@@ -153,7 +153,7 @@ const PAINT_POROSITY: f32 = 0.2;
 
 // TEMPORARY (H2 round 2): bit 16 floor noise off, 32 floor taps off, 64 oil off, 128 floor wet off,
 // 256 wall noise off, 512 wall taps off (and the seam's AA), 1024 wall wet off.
-const DEBUG_OFF: u32 = 256u;
+const DEBUG_OFF: u32 = 512u;
 
 // A line along z at x = line.x, from z = line.y to line.z.
 fn walkway(p: vec2<f32>, line: vec3<f32>) -> f32 {
