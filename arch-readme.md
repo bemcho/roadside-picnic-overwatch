@@ -316,7 +316,7 @@ flowchart LR
 | Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest, never the base map's own marks, `AUTHORED_MARKS`, and every cover must hide all of a painted site's lettering, `SITE_LETTERING`; the Ridge's mark covers its peaks, hill body and foothills to the drawing's last stroke) |
 | Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
 | Streaming | `src/world/landscape.rs`, `scenery.rs` | Async terrain build, LOD swaps, 3x3 scenery/collider streaming |
-| Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
+| Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/`, `weathering/masonry.rs` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
 | Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`); the box's batch also writes a second UV lane (panel number, height above the foot) that the weathered concrete reads (`world/weathering/cordon.rs`) |
 | Vegetation | `src/world/trees.rs`, `canopy.rs`, `plants.rs` | Imported trees, dense woods and weeds/bushes (no procedural ones), LOD tiers, wind, fall |
 | Map dressing | `src/world/map.rs`, `town.rs`, `railway.rs`, `marsh.rs`, `rocks.rs` | Harmont map projection, New Harmont, kit-laid railway, marsh props, big rocks |
@@ -338,7 +338,7 @@ flowchart LR
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur on `gt_npc`'s `Follow`, his orders (X, Z), pace and the trail line (`arthur.rs`, `arthur/look.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
-| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`) |
+| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`, `masonry.wesl`) |
 
 ## State and lifecycle
 
@@ -831,6 +831,14 @@ and shows its `low/` stand-in; `stream_full_sites` wants the full scan from
 the instance is ready, and despawns the instance again past `FULL_SCAN_KEEP`,
 or if the scan leaves the GPU (that is when the GPU frees it), and the
 stand-in shows again.
+
+In a procedural detail a building's scan is weathered (`world/weathering/masonry.rs`):
+`Kind::masonry` gives each `Ground::Level` kind a `SiteLook` (plaster or concrete
+walls, the datum as the floor) and a diorama none; the full scan's root carries
+`MasonryScan(look)`, the stand-in its `Weatherable::Masonry(look)` tag from
+`spawn_sites`, and a checkpoint `MasonryScan(CHECKPOINT_LOOK)`. Add a building kind
+to `Kind::masonry`'s `match` and it is weathered; the test over `LANDMARKS` says a
+`Level` kind with no look, or a diorama with one, is a defect.
 
 Changing a placement can affect several subsystems at once:
 
@@ -1878,7 +1886,11 @@ and restore the plain paint in classic, so classic is today's pixels by construc
 and costs nothing. Register the family with a `MaterialPlugin`, `add_family::<E>` and
 `sync_weathering_weather::<E>` in `WeatheringPlugin`, and add its variants to
 `WEATHERING` in `tests/terrain_shader.rs` (never to the stock `MATERIALS`, whose
-fixture is not edited). Take derivatives of the world position only, at the top; never
+fixture is not edited). A family whose meshes differ by data (the buildings: which wall
+set, where the floor lies) carries it in its tag (`Weatherable::Masonry(SiteLook)`) and
+implements `Weathering::drawn_for`, and a scene's meshes are tagged and drawn from the
+scene's `WorldInstanceReady` by the family's own observer (`weather_scan`), so a
+streamed scan is never shown plain first. Take derivatives of the world position only, at the top; never
 `dpdx` a computed value.
 
 The surface maps are baked, not photographed. `gt_surface::bake` (run by the ignored

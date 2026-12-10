@@ -4,7 +4,7 @@
 //! to the crate's sets, and the golden traces.
 
 #[cfg(test)]
-mod sets;
+pub(crate) mod sets;
 #[cfg(test)]
 mod trace;
 
