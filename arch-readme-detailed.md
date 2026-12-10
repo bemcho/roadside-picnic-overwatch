@@ -3926,6 +3926,17 @@ targets every frame; the CPU computes nothing per frame but the weights. At
 the end `freeze` swaps in the shared final shape, drops the targets,
 `NoFrustumCulling` and the stale `Aabb`.
 
+The same observer (`bend_wreck`) sets the wreck's look: `wreck_look(record, deformation,
+ground)` turns a `Scorch` (lightning, heat) or a `Sag` (jelly) into the lane of
+`HullMetal::wreck` (x the look, y the scorch's amount or the sag, z a number from the seed,
+w the ground under the hull) and puts it on the model as `WreckLook`; the other bends set none.
+`world/weathering/wreck.rs`'s `weather_wrecks` (in `Update`, when the surface detail changes or a
+look arrives) draws each mesh below that model through a `HullMetal` material of that wreck's
+own (one per source paint, the plain handle kept in `PlainPaint`) in a procedural detail and
+puts the plain paint back in classic. Nothing here touches a vertex, a vertex colour or a morph
+target, so `wreck_trace` and the crumple are as before; the scorch's own vertex colour is what
+the shader reads its burn from (`shaders/weathering/wreck.wesl`).
+
 **A death on the walk loads the newest save.** `die` stores `Fallen(who)` and
 stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The
 walk is lost."; at 4.5 s `mourn` is ready to wake, but waits up to another

@@ -11,7 +11,9 @@
 //! and weather sync registered below.
 
 mod cordon;
+mod hull;
 mod shared;
+mod wreck;
 
 use bevy::pbr::MaterialPlugin;
 use bevy::prelude::*;
@@ -21,9 +23,11 @@ use crate::states::AppState;
 use super::surface_sync::sync_weathering_weather;
 
 pub(super) use cordon::{CordonConcrete, CordonMaterial};
+use hull::HullMaterial;
 #[cfg(test)]
 pub(super) use shared::PlainPaint;
 pub(super) use shared::{Weatherable, Weathered, Weathering, add_family, weatherable};
+pub(crate) use wreck::{WreckLook, WreckLookKind, wreck_lane};
 
 /// Registers the weathered families' materials, swaps and weather.
 pub(super) struct WeatheringPlugin;
@@ -31,6 +35,8 @@ pub(super) struct WeatheringPlugin;
 impl Plugin for WeatheringPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<CordonMaterial>::default());
+        app.add_plugins(MaterialPlugin::<HullMaterial>::default());
+        wreck::add_wreck_paint(app);
         add_family::<CordonConcrete>(app);
         // Paused too: a load while paused changes the clock.
         app.add_systems(

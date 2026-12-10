@@ -338,7 +338,7 @@ flowchart LR
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur on `gt_npc`'s `Follow`, his orders (X, Z), pace and the trail line (`arthur.rs`, `arthur/look.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
-| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`) |
+| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`, `wreck.wesl` for a wreck's scorch and jelly) |
 
 ## State and lifecycle
 
@@ -1880,6 +1880,16 @@ and costs nothing. Register the family with a `MaterialPlugin`, `add_family::<E>
 `WEATHERING` in `tests/terrain_shader.rs` (never to the stock `MATERIALS`, whose
 fixture is not edited). Take derivatives of the world position only, at the top; never
 `dpdx` a computed value.
+
+A look that belongs to one instance, not to a paint (a wreck's scorch or jelly), is a lane of
+the family's material and a material per instance: the shared swap is not used (no
+`Weatherable` tag, which would hand the mesh to the per-paint cache); the instance's
+root carries a component with the lane (`WreckLook`, set from the
+`WorldInstanceReady` observer that already knows the instance's state), one system
+(`weather_wrecks`) draws its meshes through materials of its own and gives the plain paint back
+in classic, and the meshes hold the only handles, so the instance going frees them. Its shader
+module takes and returns the surface's fields by value (`wreck.wesl`), so the family's own
+struct stays the family's.
 
 The surface maps are baked, not photographed. `gt_surface::bake` (run by the ignored
 test `bake_surface_maps` in `src/surface/mod.rs`, like the world dumps) writes each set as float

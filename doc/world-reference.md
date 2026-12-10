@@ -3045,7 +3045,7 @@ the stalker stands still.
   shape, as before by the item's own radius; a bald's own tells and
   pancakes (`inside_kinds`) lie inside by design, and a tell ring starts
   past the outline's extent. Rebake after any change to the footprints.
-- **Vehicles judged and wrecked** (`src/zone/{hulls,wreckage}.rs`; design 4,
+- **Vehicles judged and wrecked** (`src/zone/{hulls,wreckage}.rs`; the wrecks' metal: `world/weathering/wreck.rs`; design 4,
   plan `2026-12-01-zone-vehicle-wrecks`, tasks 2-3). The stalker's car, the
   galosh and the carrier he has taken are judged as hulls, apart from whoever
   rides them (`hull_effect`, `occupant_effect`, pure, every kind against every
@@ -3169,6 +3169,9 @@ the stalker stands still.
   vehicle root; `deformed_mesh(&Mesh, ..)` returns a clone, never touching the
   shared GLB mesh. The armored car, carrier, patrol, sedan and helicopter GLBs
   carry baked tangents and no vertex colours (the galosh has no tangents).
+  In a procedural detail a scorched or sunk wreck's metal also shows what
+  happened (*Wreck states* under *Weathered paints*, *Surface detail*): none of
+  the bends, colours or morph targets change, only the material.
 - **Zone artifacts** (`src/zone/{artifacts,collect,artifact_bake}.rs`; design
   9): 246 artifacts lie in the Zone (156 born of the anomalies, 12 loose, 78 by human leftovers; the seven placeholder
   spheres are gone). Each anomaly kind breeds a few of the 14 kinds (`brood`:
@@ -4977,6 +4980,34 @@ the stalker stands still.
   shader that calls every function of `common` (`weathering_common_compiles_*`),
   and its trace is `tests/fixtures/weathering_shader_trace.csv` (the stock fixture is
   never edited).
+  *Wreck states* (`world/weathering/wreck.rs`, `shaders/weathering/wreck.wesl`,
+  called by `hull.wesl`): a wreck lying in the Zone whose anomaly was lightning, a
+  heat patch (scorch, the bend's `Deformation::Scorch`) or the witch's jelly (sag)
+  draws its meshes through its own `HullMetal` materials (the vehicle metal's
+  family) in a procedural detail; a squash, a wring and a twist (and classic)
+  keep the plain paint. `bend_wreck` (`zone/wreckage.rs`) sets `WreckLook` on the
+  wreck's model once its scene is ready, from `wreck_look(record, bend, ground)`:
+  `HullMetal::wreck` x the look (1 scorch, 2 jelly), y the amount (the scorch's
+  0.4 to 1, or the sag, 0.5 m), z the wreck's own number (from its seed, so the
+  blisters of two wrecks differ), w the ground's height under the hull. `weather_wrecks`
+  swaps each mesh to a material of its own (one per source paint of that wreck, so the
+  at most 16 wrecks hold at most a few dozen), keeps the plain paint in `PlainPaint`
+  (not `Weatherable`, which would hand the mesh to the shared per-paint swap) and
+  puts it back in classic; the wreck's meshes hold the only handles, so its drop frees the materials. The swap is on
+  the material, so the bend, the crumple's morph targets and `wreck_trace` stay as they were.
+  The shader reads the burn from the scorch's own vertex colour
+  (`burn = (1 - shade) / 0.9`, `gt_vfx`'s `SOOT`; the blotch is `burn / amount` from 0.4 to
+  1): paint blisters off where the `painted_steel` chip field is under the blotch's
+  share (up to 90 % of a full scorch), the bare steel is dull, rusting a little by the
+  `rust` set's flakes, soot is rough, matte and not metal, and a straw and blue-grey
+  temper ring marks where the blotch ends (widened by the burn's screen gradient so it
+  never aliases). The jelly etches the paint below a line 1.6 sags (0.8 m) over the
+  ground, wobbling by up to 25 cm: steel pitted by the flake field, a film of roughness
+  0.15 with a faint green cast. No derivative is taken in `wreck.wesl`; the caller
+  passes `burn_slope` (`fwidth(burn)` at the top of the fragment); sets are sampled
+  in branches (`biplanar_grad`, taps gone under 2 % share, blisters and pits gone with
+  `shows` before a pixel is as wide as half of one). The sets are read in world
+  space, so a fresh wreck's pattern slides while it falls and crumples (1 to 4 s).
   *The hangar floor* (`floor_surface` in `cutaway.wesl`, two whole functions
   chosen by `SURFACE_PROCEDURAL`; classic is today's code moved there
   unchanged). In the procedural detail the plate bindings (102-107) hold the
