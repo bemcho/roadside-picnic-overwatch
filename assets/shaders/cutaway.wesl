@@ -310,8 +310,8 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
     let toward_edges = max(near_door, 1.0 - smoothstep(0.0, 5.0, from_wall));
     let blown = (1.0 - smoothstep(RAIN_REACH - 1.0, RAIN_REACH, behind_door))
         * (1.0 - smoothstep(0.0, 1.5, off_door));
-    let broad = fbm(p, 6.0, 3, w).x;
-    let fine = fbm(p + 13.0, 0.4, 3, w).x;
+    let broad = fbm(p, 6.0, 2, w).x;
+    let fine = fbm(p + 13.0, 0.4, 2, w).x;
     let traffic = max(car_tracks(p), 0.6 * max(walkway_lane(p, WEST_WALKWAY), walkway_lane(p, EAST_WALKWAY)));
     let polished = saturate(traffic * (1.0 + 0.8 * fine));
     let worn = saturate(mix(0.1, 0.45, luck.y) * (1.0 - fresh) + 0.75 * polished);
@@ -333,7 +333,7 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
     let damp = max(near_door, near_wall);
     var rust = 0.0;
     if damp > 0.0 {
-        let rust_patch = smoothstep(0.0, 0.18, fbm(p + 71.0, 1.4, 3, w).x + 0.2 * damp);
+        let rust_patch = smoothstep(0.0, 0.18, fbm(p + 71.0, 1.4, 2, w).x + 0.2 * damp);
         rust = damp * rust_patch * (0.35 + 0.65 * cavity) * (1.0 - polished);
     }
     color = mix(color, FLOOR_RUST, 0.8 * rust);
