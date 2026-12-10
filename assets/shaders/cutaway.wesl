@@ -459,7 +459,7 @@ fn chip_chance(
     let at_seam = 1.0 - smoothstep(0.0, 0.15, seam_gap);
     let kick = 1.0 - smoothstep(0.4, 0.9, height);
     let fray = max(max(0.6 * at_seam, 0.5 * kick), max(0.7 * door, 0.4 * damp));
-    let scatter = fbm(q + vec2<f32>(7.0, 53.0), 0.35, 2, w).x + 0.5;
+    let scatter = fbm(q + vec2<f32>(7.0, 53.0), 0.35, 1, w).x + 0.5;
     let large = smoothstep(0.62, 0.8, scatter);
     return saturate((0.012 + 0.22 * fray) * mix(0.4, 1.6, scatter) + 0.4 * large * fray);
 }
@@ -611,7 +611,7 @@ fn wall_surface(
     // it is the share chipped (the mip-blurred field under-counts the fine chips of 6 to 25 mm).
     let door = (1.0 - smoothstep(0.0, 1.5, abs(abs(local.x) - DOOR_HALF_WIDTH)))
         * smoothstep(12.0, 14.0, local.z);
-    let damp = dampness(q, local.y, 2, w);
+    let damp = dampness(q, local.y, 1, w);
     let chance = chip_chance(q, local.y, seam_gap, door, damp, w);
     let excess = chance - field;
     let lost = mix(chance, smoothstep(-field_step, field_step, excess), grain);
