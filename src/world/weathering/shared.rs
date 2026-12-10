@@ -119,7 +119,10 @@ pub(in crate::world) struct PaintShop<'w, E: Weathering> {
 
 impl<E: Weathering> PaintShop<'_, E> {
     /// The extended material drawing `plain`: the one made for it that is still alive, else a new
-    /// one for a mesh wearing `tag`. `None` while the plain paint is not loaded.
+    /// one for a mesh wearing `tag`. `None` while the plain paint is not loaded: such a mesh is
+    /// left plain and tried again only when the detail changes (`weather_new_paint` sees a mesh
+    /// once, the frame it appears), which the vehicles', scans' and wrecks' ready scenes never
+    /// hit, their materials being loaded with them.
     fn paint_for(&mut self, plain: &PlainPaint, tag: Weatherable) -> Option<Handle<Weathered<E>>> {
         let source = plain.0.id();
         if let Some(&made) = self.cache.made.get(&source)
@@ -157,7 +160,9 @@ impl<E: Weathering> PaintShop<'_, E> {
     }
 }
 
-/// Draws `entity` through the family's extended material `paint`; its `PlainPaint` stays.
+/// Draws `entity` through the family's extended material `paint`; its `PlainPaint` stays. The
+/// swaps are `try_` commands: a mesh that despawns in `Update` (a streamed chunk, a wreck's
+/// remains) before the command applies is not an error.
 pub(in crate::world) fn swap_paint<E: Weathering>(
     commands: &mut Commands,
     entity: Entity,
@@ -165,8 +170,8 @@ pub(in crate::world) fn swap_paint<E: Weathering>(
 ) {
     commands
         .entity(entity)
-        .remove::<MeshMaterial3d<StandardMaterial>>()
-        .insert(MeshMaterial3d(paint));
+        .try_remove::<MeshMaterial3d<StandardMaterial>>()
+        .try_insert(MeshMaterial3d(paint));
 }
 
 /// Gives `entity` back its plain paint.
@@ -177,8 +182,8 @@ pub(in crate::world) fn restore_paint<E: Weathering>(
 ) {
     commands
         .entity(entity)
-        .remove::<MeshMaterial3d<Weathered<E>>>()
-        .insert(MeshMaterial3d(plain.0.clone()));
+        .try_remove::<MeshMaterial3d<Weathered<E>>>()
+        .try_insert(MeshMaterial3d(plain.0.clone()));
 }
 
 /// Draws every mesh of the family at the new detail. Run it when `SurfaceDetail` changes. The

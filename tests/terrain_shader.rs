@@ -116,8 +116,8 @@ const COMMON_CHECK: (&str, &str) = (
     "shaders/weathering/common_check",
     r"
 import package::shaders::weathering::common::{
-    biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, instance_floor,
-    instance_seed, modulate, rain_streaks, whiteout,
+    biplanar_grad, biplanar_tilt_grad, biplanar_tilt_toksvig_grad, facing_wet, foot_grime, footprint,
+    instance_floor, instance_seed, modulate, rain_streaks, whiteout,
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(200) var tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(201) var samp: sampler;
@@ -130,12 +130,13 @@ fn fragment(
     let fp = footprint(world);
     let color = biplanar_grad(tex, samp, world, normal, 4.0, fp);
     let tilt = biplanar_tilt_grad(tex, samp, world, normal, 4.0, fp);
-    let lit = whiteout(normal, tilt, 0.5);
+    let toksvig = biplanar_tilt_toksvig_grad(tex, samp, world, normal, 4.0, fp);
+    let lit = whiteout(normal, tilt + toksvig.xyz, 0.5);
     let tone = modulate(color.rgb, color.rgb, 0.2, 0.3, 1.0);
     let wetted = facing_wet(tone, 0.9, lit, 1.0, 0.5);
     let seed = instance_seed(instance);
     let grime = foot_grime(world.y - instance_floor(instance, -0.25), 0.5) + rain_streaks(world, lit, fp.width);
-    return vec4<f32>(wetted.albedo * grime, seed.x + seed.y + wetted.roughness);
+    return vec4<f32>(wetted.albedo * grime, seed.x + seed.y + wetted.roughness + toksvig.w);
 }
 ",
 );
@@ -147,7 +148,9 @@ const WRECK_CHECK: (&str, &str) = (
     "shaders/weathering/wreck_check",
     r"
 import package::shaders::weathering::common::footprint;
-import package::shaders::weathering::wreck::{WreckSurface, burn_of_shade, wreck_layers};
+import package::shaders::weathering::wreck::{
+    WreckSurface, burn_of_shade, burn_slope_of_shade_edge, wreck_layers,
+};
 @group(constants::MATERIAL_BIND_GROUP) @binding(200) var paint_surface: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(201) var rust_surface: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(202) var samp: sampler;
@@ -160,7 +163,7 @@ fn fragment(
 ) -> @location(0) vec4<f32> {
     let fp = footprint(world);
     let burn = burn_of_shade(shade);
-    let slope = fwidth(burn);
+    let slope = burn_slope_of_shade_edge(fwidth(shade));
     let hull = WreckSurface(vec3<f32>(0.5), 0.9, 0.0);
     let lit = wreck_layers(hull, burn, slope, wreck, world, normal, fp, paint_surface, rust_surface, samp);
     return vec4<f32>(lit.color, lit.roughness + lit.metallic);
@@ -434,6 +437,74 @@ const WEATHERING: [(&str, &str, &[&[&str]]); 11] = [
 
 /// The fixture's header line.
 const TRACE_HEADER: &str = "shader,variant,declarations,fnv64";
+
+/// The functions a WGSL text declares, as (name, text up to the next `fn`).
+fn functions_of(wgsl: &str) -> Vec<(&str, &str)> {
+    wgsl.split("\nfn ")
+        .skip(1)
+        .filter_map(|text| Some((text.split('(').next()?.trim(), text)))
+        .collect()
+}
+
+/// The hangar's procedural shader takes a screen derivative only where the fragment's flow is
+/// uniform: in `fragment` and the two helpers it calls at its top (`floor_paint`, `wall_kick`,
+/// which hold every `band`, `stripes` and `grating`), never in a layer a branch may skip. naga
+/// does not check this in a fragment (`DISABLE_UNIFORMITY_REQ_FOR_FRAGMENT_STAGE`), so a
+/// derivative added to `wall_surface` would compile and draw garbage at its edges. Only the
+/// shell's own functions and the surface library's are looked at, not Bevy's.
+#[test]
+#[ignore = "resolves Bevy's shaders from the cargo registry"]
+fn the_hangars_procedural_shader_takes_derivatives_only_at_the_top_of_the_fragment() {
+    const DERIVATIVES: &[&str] = &[
+        "dpdx",
+        "dpdy",
+        "fwidth",
+        "textureSample(",
+        "textureSampleBias(",
+    ];
+    const OURS_AT_THE_TOP: &[&str] = &["fragment", "floor_paint", "wall_kick"];
+    const LIBRARY_PATTERNS: &[&str] = &["band", "stripes", "grating"];
+    let own = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/shaders/cutaway.wesl"
+    ))
+    .expect("the hangar shader");
+    let own: Vec<&str> = own
+        .lines()
+        .filter_map(|line| line.strip_prefix("fn "))
+        .filter_map(|rest| rest.split('(').next())
+        .collect();
+    assert!(own.contains(&"wall_surface") && own.contains(&"floor_paint"));
+    for (variant, flags) in [
+        ("procedural", PROCEDURAL),
+        ("procedural prepass", &[PREPASS, PROCEDURAL].concat()[..]),
+    ] {
+        let wgsl = compile("shaders/cutaway", variant, &together(&[flags])).to_string();
+        let mut looked_at = 0;
+        for (name, text) in functions_of(&wgsl) {
+            let allowed = if let Some(item) = name.strip_prefix(adapter::LIBRARY_PREFIX) {
+                LIBRARY_PATTERNS
+                    .iter()
+                    .any(|pattern| item.ends_with(pattern))
+            } else if own.contains(&name) {
+                OURS_AT_THE_TOP.contains(&name)
+            } else {
+                continue;
+            };
+            looked_at += 1;
+            if let Some(found) = DERIVATIVES.iter().find(|token| text.contains(**token)) {
+                assert!(
+                    allowed,
+                    "{variant}: `{name}` takes `{found}` outside the top of the fragment"
+                );
+            }
+        }
+        assert!(
+            looked_at > 20,
+            "{variant}: only {looked_at} functions were looked at"
+        );
+    }
+}
 
 /// FNV-1a over `bytes`.
 fn fnv1a(bytes: &[u8]) -> u64 {

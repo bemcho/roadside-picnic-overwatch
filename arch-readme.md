@@ -1858,7 +1858,8 @@ defines `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED` and a change of detail
 specializes them again (`world/surface_sync.rs`). Put procedural code in
 whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 @else fn ...` (a statement-level `@if` block is flattened and its `let`s
-collide), take derivatives at the top of the fragment. A new library function is
+collide; the one exception is the block at the end of a fragment that picks the output,
+`@if(PREPASS_PIPELINE) { ... } @else { ... }`, which declares nothing), take derivatives at the top of the fragment. A new library function is
 added in the template, with the crate's `tests/library.wesl`, so its offline test
 type-checks it; bump the pin to get it.
 The weather's water reaches the terrain and the hangar shell as the
@@ -1882,8 +1883,8 @@ the plates past the door and skips the plates where it covers them whole
 in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
 shell binds the fallback image.
 
-A model that ships as one atlas on a plain `StandardMaterial` (the cordon's box and
-the abandoned vehicles; later site scans and wrecks) gets its procedural look through a weathered
+A model that ships as one atlas on a plain `StandardMaterial` (the cordon's box,
+the site scans, the abandoned vehicles and the wrecks) gets its procedural look through a weathered
 paint instead (`world/weathering.rs`): an extension of `StandardMaterial` that
 implements `Weathering`, a shader that starts from `pbr_input_from_standard_material`
 (the model's own colour, normal map, vertex colour and parallax stay) and imports
@@ -1894,8 +1895,8 @@ its `StandardMaterial`, the tag and `PlainPaint` (`weatherable(family, &paint)`)
 shared systems swap it to the family's material while the detail is procedural
 and restore the plain paint in classic, so classic is today's pixels by construction
 and costs nothing. Register the family with a `MaterialPlugin`, `add_family::<E>` and
-`sync_weathering_weather::<E>` in `WeatheringPlugin` (and preload the sets it binds, as
-`preload_hull_maps` does; tag the meshes where they spawn: `LookKit::draw` for dressing,
+`sync_weathering_weather::<E>` in `WeatheringPlugin` (and preload the sets it binds with the tier's
+sampler, in `preload_game_assets`'s procedural list; tag the meshes where they spawn: `LookKit::draw` for dressing,
 an observer on `WorldInstanceReady` for a scene, `tag_hull_meshes`), and add its variants to
 `WEATHERING` in `tests/terrain_shader.rs` (never to the stock `MATERIALS`, whose
 fixture is not edited). A family whose meshes differ by data (the buildings: which wall
@@ -1937,16 +1938,16 @@ from it, `tools/bake_helipad.py`) and the terrain `soil`, `grass`, `mud` and
 | `grass` (open ground, in place of `grass_*`) | 3 m | 1.46 mm | the moss |
 | `mud` (the balds) | 3 m, 1024 px | 2.9 mm | the troughs' water film |
 | `asphalt` (roads, streets, plaza) | 2 m | 0.98 mm | the polished aggregate tops |
-| `plaster` (Roadside's; rendered walls to come) | 2 m | 0.98 mm | the crazing cracks, spread evenly |
-| `bitumen` (Roadside's; roofs to come) | 2 m, 1024 px | 1.95 mm | the blisters and splits |
-| `rust` (Roadside's; vehicle metal to come) | 1.5 m | 0.73 mm | the flake field, spread evenly |
+| `plaster` (Roadside's; rendered walls) | 2 m | 0.98 mm | the crazing cracks (the top ranks, A above about 0.99), the mottle under them, spread evenly |
+| `bitumen` (Roadside's; the scans' roofs) | 2 m, 1024 px | 1.95 mm | the blisters and splits |
+| `rust` (Roadside's; vehicle metal) | 1.5 m | 0.73 mm | the flake field, spread evenly |
 
 The three of Roadside's are courseless micro-detail made only of the crate's public `patterns` and
 `torus` functions (`stones` for grains, flakes, pits and blisters: `Sample::worley` is private),
 for a shader to modulate the model's own brightness by: a set's `albedo` is the mean the bake
 normalises to, not a colour to be seen. Their golden trace is its own fixture,
-`tests/fixtures/surface_bake_trace_roadside.csv` (`surface_bake_trace_roadside_matches_the_fixture`),
-so the stock one stays byte for byte.
+`tests/fixtures/surface_bake_trace_roadside.csv` (`surface_bake_trace_roadside_matches_the_fixture`,
+recorded at integration, after the bake), so the stock one stays byte for byte.
 
 The terrain takes its six grass and earth maps by detail: `assets::ground_maps`
 names the swatches in classic and the baked sets otherwise, `GroundLayers::draw_ground_at`

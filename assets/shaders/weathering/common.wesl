@@ -93,33 +93,56 @@ fn biplanar_grad(
     return sum / max(used, 1.0e-6);
 }
 
+// Toksvig's variance of a tangent-space normal texel `n` (not renormalised): what its length lost
+// to filtering, `(1 - l) / l`, with `l` held to at least a half so a near-zero texel stays finite.
+fn toksvig(n: vec3<f32>) -> f32 {
+    let l = clamp(length(n), 0.5, 1.0);
+    return (1.0 - l) / l;
+}
+
 // A tangent-space normal map projected the same way, as the world-space tilt it gives: how far
 // each plane's normal leans along that plane's own axes (the map's +x along the first axis, its
-// +y, which points up the image, against the second). Feed it to `whiteout`.
+// +y, which points up the image, against the second). Feed it to `whiteout`. The fourth channel
+// is Toksvig's variance of the filtered normals (`(1 - l) / l` of the texel's length `l`, from the
+// same tap's `.xyz`, so no extra read; 0 where the pixel resolves the map, as a mip's average
+// shortens it), for `roughen`.
+fn biplanar_tilt_toksvig_grad(
+    tex: texture_2d<f32>, samp: sampler, world: vec3<f32>, normal: vec3<f32>, tile_m: f32,
+    fp: Footprint,
+) -> vec4<f32> {
+    let share = plane_shares(normal);
+    let scale = 1.0 / tile_m;
+    var tilt = vec3<f32>(0.0);
+    var variance = 0.0;
+    var used = 0.0;
+    if share.x > PLANE_CUTOFF {
+        let n = textureSampleGrad(tex, samp, world.zy * scale, fp.dx.zy * scale, fp.dy.zy * scale).xyz * 2.0 - 1.0;
+        tilt += share.x * vec3<f32>(0.0, -n.y, n.x);
+        variance += share.x * toksvig(n);
+        used += share.x;
+    }
+    if share.y > PLANE_CUTOFF {
+        let n = textureSampleGrad(tex, samp, world.xz * scale, fp.dx.xz * scale, fp.dy.xz * scale).xyz * 2.0 - 1.0;
+        tilt += share.y * vec3<f32>(n.x, 0.0, -n.y);
+        variance += share.y * toksvig(n);
+        used += share.y;
+    }
+    if share.z > PLANE_CUTOFF {
+        let n = textureSampleGrad(tex, samp, world.xy * scale, fp.dx.xy * scale, fp.dy.xy * scale).xyz * 2.0 - 1.0;
+        tilt += share.z * vec3<f32>(n.x, -n.y, 0.0);
+        variance += share.z * toksvig(n);
+        used += share.z;
+    }
+    let norm = 1.0 / max(used, 1.0e-6);
+    return vec4<f32>(tilt * norm, variance * norm);
+}
+
+// The tilt alone, for a caller that keeps its own guard against sparkle.
 fn biplanar_tilt_grad(
     tex: texture_2d<f32>, samp: sampler, world: vec3<f32>, normal: vec3<f32>, tile_m: f32,
     fp: Footprint,
 ) -> vec3<f32> {
-    let share = plane_shares(normal);
-    let scale = 1.0 / tile_m;
-    var tilt = vec3<f32>(0.0);
-    var used = 0.0;
-    if share.x > PLANE_CUTOFF {
-        let m = textureSampleGrad(tex, samp, world.zy * scale, fp.dx.zy * scale, fp.dy.zy * scale).xy * 2.0 - 1.0;
-        tilt += share.x * vec3<f32>(0.0, -m.y, m.x);
-        used += share.x;
-    }
-    if share.y > PLANE_CUTOFF {
-        let m = textureSampleGrad(tex, samp, world.xz * scale, fp.dx.xz * scale, fp.dy.xz * scale).xy * 2.0 - 1.0;
-        tilt += share.y * vec3<f32>(m.x, 0.0, -m.y);
-        used += share.y;
-    }
-    if share.z > PLANE_CUTOFF {
-        let m = textureSampleGrad(tex, samp, world.xy * scale, fp.dx.xy * scale, fp.dy.xy * scale).xy * 2.0 - 1.0;
-        tilt += share.z * vec3<f32>(m.x, -m.y, 0.0);
-        used += share.z;
-    }
-    return tilt / max(used, 1.0e-6);
+    return biplanar_tilt_toksvig_grad(tex, samp, world, normal, tile_m, fp).xyz;
 }
 
 // `base` made lighter or darker by how much lighter or darker the set's texel is than the set's

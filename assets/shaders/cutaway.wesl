@@ -484,20 +484,27 @@ fn rust_streaks(q: vec2<f32>, w: f32) -> f32 {
     let seam_y = ceil(q.y / PANEL.y) * PANEL.y;
     var from_seam = streak_below(q, seam_y, w);
     if from_seam > 0.0 {
+        // The hash says whether the column carries a streak at all; the noise is for the ones that do.
         let carries = step(0.6, hash2(vec2<f32>(column, seam_y) + 11.0).x);
-        from_seam *= carries * smoothstep(0.6, 0.75, dampness(vec2<f32>(column_x, seam_y), seam_y, 1, w));
+        var damp_gate = 0.0;
+        if carries > 0.0 {
+            damp_gate = smoothstep(0.6, 0.75, dampness(vec2<f32>(column_x, seam_y), seam_y, 1, w));
+        }
+        from_seam *= carries * damp_gate;
     }
     // A row of possible chips every 0.45 m up the wall.
     let chip_y = (floor(q.y / 0.45) + 1.0) * 0.45;
     var from_chip = streak_below(q, chip_y, w);
     if from_chip > 0.0 {
-        let origin = vec2<f32>(column_x, chip_y);
-        let origin_damp = dampness(origin, chip_y, 1, w);
         let carries = step(0.7, hash2(vec2<f32>(column, chip_y) + 23.0).y);
-        let damp_gate = smoothstep(0.5, 0.7, origin_damp) * carries;
         var chip_gate = 0.0;
-        if damp_gate > 0.0 {
-            chip_gate = smoothstep(0.35, 0.5, chip_chance(origin, chip_y, 1.0, 0.0, origin_damp, w)) * damp_gate;
+        if carries > 0.0 {
+            let origin = vec2<f32>(column_x, chip_y);
+            let origin_damp = dampness(origin, chip_y, 1, w);
+            let damp_gate = smoothstep(0.5, 0.7, origin_damp);
+            if damp_gate > 0.0 {
+                chip_gate = smoothstep(0.35, 0.5, chip_chance(origin, chip_y, 1.0, 0.0, origin_damp, w)) * damp_gate;
+            }
         }
         from_chip *= chip_gate;
     }
@@ -562,7 +569,8 @@ fn wall_surface(
     let uv_dx = vec2<f32>(q_dx.x, -q_dx.y) / PAINT_TILE;
     let uv_dy = vec2<f32>(q_dy.x, -q_dy.y) / PAINT_TILE;
     let paint = textureSampleGrad(paint_albedo, paint_sampler, uv, uv_dx, uv_dy).rgb;
-    let micro = textureSampleGrad(paint_normal, paint_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
+    let micro_tap = textureSampleGrad(paint_normal, paint_sampler, uv, uv_dx, uv_dy).xyz * 2.0 - 1.0;
+    let micro = micro_tap.xy;
     let maps = textureSampleGrad(paint_surface, paint_sampler, uv, uv_dx, uv_dy);
     // The chip field one pixel along x and along y: its turn over the pixel.
     let field = maps.a;
@@ -641,7 +649,10 @@ fn wall_surface(
     ) - vec2<f32>(seam_x.y, seam_y.y);
     let n_dx = screen.lit_dx - tangent * seam_dx.x - up * seam_dx.y;
     let n_dy = screen.lit_dy - tangent * seam_dy.x - up * seam_dy.y;
-    roughness = specular_aa(roughness, n_dx, n_dy);
+    // The paint's micro-normal, which the lit normal takes in full and is metallic where chipped
+    // (spec 4's Toksvig): the tap's length is what filtering left of it, `(1 - l) / l`.
+    let micro_length = clamp(length(micro_tap), 0.5, 1.0);
+    roughness = specular_aa(roughen(roughness, (1.0 - micro_length) / micro_length), n_dx, n_dy);
 
     // Rain darkens the paint and glosses it on the shell's outer faces only: the hall is dry.
     let outer = smoothstep(0.1, 0.5, dot(normal.xz, local.xz) / max(length(local.xz), 1.0));

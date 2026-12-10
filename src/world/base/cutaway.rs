@@ -329,6 +329,27 @@ mod tests {
         assert_eq!(numbers("DOOR_Z"), [DOOR_Z * MODEL_SCALE]);
     }
 
+    /// The wall's paint micro-normal is metallic where the paint chips, and the lit normal takes
+    /// it in full: its roughness is widened by what filtering left of the tap's length (Toksvig,
+    /// spec 4) before the geometric `specular_aa`, and a rust streak's noise gates come after its
+    /// column's hash. Without the change neither of these lines exists.
+    #[test]
+    fn the_wall_guards_its_micro_normal_and_hashes_before_it_noises() {
+        let shader = include_str!("../../../assets/shaders/cutaway.wesl");
+        assert!(shader.contains(
+            "specular_aa(roughen(roughness, (1.0 - micro_length) / micro_length), n_dx, n_dy)"
+        ));
+        assert!(shader.contains("paint_normal, paint_sampler, uv, uv_dx, uv_dy).xyz * 2.0 - 1.0"));
+        let (_, streaks) = shader
+            .split_once("fn rust_streaks(")
+            .expect("the rust streaks");
+        let hashed = streaks
+            .find("if carries > 0.0 {")
+            .expect("a gate on the hash");
+        let noised = streaks.find("dampness(").expect("the noise gate");
+        assert!(hashed < noised, "the hash is looked at before the noise");
+    }
+
     #[test]
     fn the_roof_is_cut_only_while_the_view_is_inside_the_hall() {
         let mut app = App::new();

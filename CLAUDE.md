@@ -228,7 +228,8 @@ line of its own under it).
   (the baked `steel_plate` maps worn by live layers, `floor_surface` in
   `cutaway.wesl`; wet by the rain blown in at the door), the hangar walls (the
   `painted_steel` set, `wall_surface`), the apron (the shell's flat faces past
-  the door, poured from the baked `concrete` set, `apron_over`) and the terrain
+  the door, poured from the baked `concrete` set: `deck_surface` and `apron_concrete`; `apron_over`
+  is the classic no-op) and the terrain
   (`soil` and `grass` in place of the earth and grass swatches, `mud` on the
   balds, `asphalt` on the roads; classic loads none of them; the bake and
   encoder commands are in `arch-readme.md`).

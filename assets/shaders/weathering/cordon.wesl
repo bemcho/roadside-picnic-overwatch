@@ -147,20 +147,28 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The wall's own weathering: water stains from its top edge, grime and splash at its foot, and
     // moss on the Zone's face where the foot is damp. Faces that look up have none of them.
     if vertical > 0.0 {
-        let blotch = fbm(vec2<f32>(across, height), 1.8, 2, fp.width).x;
-        let stain = stain_streaks(across, top - height, panel, fp.width)
-            * smoothstep(-0.12, 0.2, blotch) * vertical;
-        color = mix(color, color * STAIN_TINT, 0.6 * stain);
+        // The blotch breaks a stain up: it is taken only where a stain hangs (most columns carry
+        // none, and below its reach there is none).
+        let hanging = stain_streaks(across, top - height, panel, fp.width) * vertical;
+        if hanging > 0.0 {
+            let blotch = fbm(vec2<f32>(across, height), 1.8, 2, fp.width).x;
+            color = mix(color, color * STAIN_TINT, 0.6 * hanging * smoothstep(-0.12, 0.2, blotch));
+        }
         let foot = foot_grime(height, wet) * vertical;
         color = color * (1.0 - 0.35 * foot);
         let zone_face = smoothstep(0.35, 0.8, -normal.x);
-        let moss = zone_face * foot * smoothstep(-0.05, 0.2, fbm(vec2<f32>(across, height) + 53.0, 0.9, 2, fp.width).x);
-        color = mix(color, color * MOSS_TINT, 0.7 * moss);
+        if zone_face * foot > 0.0 {
+            let patches = smoothstep(-0.05, 0.2, fbm(vec2<f32>(across, height) + 53.0, 0.9, 2, fp.width).x);
+            color = mix(color, color * MOSS_TINT, 0.7 * zone_face * foot * patches);
+        }
     }
 
     // The weather: concrete darkens in the damp, and the rain runs down its vertical faces.
     if wet > 0.0 {
-        let streaks = rain_streaks(world, normal, fp.width) * surface_weather.z;
+        var streaks = 0.0;
+        if surface_weather.z > 0.0 {
+            streaks = rain_streaks(world, normal, fp.width) * surface_weather.z;
+        }
         let wetted = facing_wet(color, roughness, lit_normal, CONCRETE_POROSITY, saturate(wet * (1.0 + 0.4 * streaks)));
         color = wetted.albedo;
         roughness = wetted.roughness;

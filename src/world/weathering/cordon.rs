@@ -117,6 +117,33 @@ mod tests {
         );
     }
 
+    /// A layer costs nothing where its weight is 0: the stain's blotch, the moss patches and the
+    /// rain streaks sit inside a branch on their weight. A version that ran them on every
+    /// fragment has none of these three lines.
+    #[test]
+    fn a_layer_is_skipped_where_its_weight_is_zero() {
+        let shader = include_str!("../../../assets/shaders/weathering/cordon.wesl");
+        for (guard, layer) in [
+            ("if hanging > 0.0 {", "let blotch = fbm("),
+            (
+                "if zone_face * foot > 0.0 {",
+                "let patches = smoothstep(-0.05, 0.2, fbm(",
+            ),
+            ("if surface_weather.z > 0.0 {", "streaks = rain_streaks("),
+        ] {
+            let at = |text: &str| {
+                shader
+                    .find(text)
+                    .unwrap_or_else(|| panic!("`{text}` is gone"))
+            };
+            let (guarded, layered) = (at(guard), at(layer));
+            assert!(
+                guarded < layered && layered - guarded < 200,
+                "`{layer}` runs under `{guard}`"
+            );
+        }
+    }
+
     #[test]
     fn the_concrete_binds_the_sets_maps_the_apron_is_poured_from() {
         let mut app = App::new();

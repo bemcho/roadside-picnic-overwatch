@@ -1602,8 +1602,8 @@ model space, or the swap jumps.
   along x and y, and the antialiased marks (`band`, `stripes`, `grating`) arrive
   in a `FloorPaint` from the top of the fragment. The walls are one call,
   `wall_surface(local, normal, lit_normal, screen, kick) -> Wall`, with a classic
-  `@else` twin (a different signature, the old code verbatim); `with_wall_detail` and `wall_occlusion` are paired the
-  same way so classic's arithmetic is untouched. Procedurally it samples the
+  `@else` twin (a different signature, the old code verbatim); `with_wall_detail` and `wall_occlusion` are single, classic-only
+  functions now (the procedural fragment does not call them: `wall_surface` is the whole wall), so classic's arithmetic is untouched. Procedurally it samples the
   `painted_steel` maps (bindings 110-113, one repeating sampler, wall meters
   `(along, -y) / 2` so the map's up is the wall's up) and the shell grime
   (114-115, the shell's own `in.uv` through `shell_uv`), builds panel seams

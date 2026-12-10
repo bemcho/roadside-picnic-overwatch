@@ -18,10 +18,10 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
-use crate::assets::{self, PreloadedAssets};
+use crate::assets;
 use crate::render::{SurfaceDetail, SurfaceKey};
 
-use super::shared::{Weatherable, Weathered, Weathering, weatherable};
+use super::shared::{PaintShop, Weatherable, Weathered, Weathering, weatherable};
 
 pub(in crate::world) type HullMaterial = Weathered<HullMetal>;
 
@@ -82,8 +82,9 @@ impl MaterialExtension for HullMetal {
     }
 }
 
-/// The three maps of each set a hull reads, loaded the way the hangar walls and the apron load
-/// theirs: the paint's, then the rust's.
+/// The three maps of each set a hull reads: the paint's, then the rust's. `preload_game_assets`
+/// loads both with the tier's sampler first and holds them for the splash, so these loads find
+/// the same handles.
 fn hull_maps(server: &AssetServer) -> [Handle<Image>; 6] {
     [
         assets::load_repeating(server, assets::SURFACE_PAINTED_STEEL_ALBEDO, true),
@@ -136,32 +137,21 @@ impl Weathering for HullMetal {
     }
 }
 
-/// Holds the paint and rust sets from start-up in a procedural detail, so the splash waits for
-/// them and a hull is never kept from drawing by a map still loading. Classic reads neither.
-pub(in crate::world) fn preload_hull_maps(
-    server: Res<AssetServer>,
-    detail: Res<SurfaceDetail>,
-    mut preloaded: ResMut<PreloadedAssets>,
-) {
-    if *detail == SurfaceDetail::Classic {
-        return;
-    }
-    preloaded.0.extend(hull_maps(&server).map(Handle::untyped));
-}
-
-/// Tags every mesh of a vehicle's scene as a hull once it has spawned, so the swap draws it
-/// through `HullMetal` in a procedural detail. For the yard's vehicles, which spawn as scenes.
+/// Tags every mesh of a vehicle's scene as a hull once it has spawned and draws it as the detail
+/// says the same frame, so a yard vehicle is never shown plain first in a procedural detail. For
+/// the yard's vehicles, which spawn as scenes.
 pub(in crate::world) fn tag_hull_meshes(
     ready: On<WorldInstanceReady>,
     children: Query<&Children>,
     paints: Query<&MeshMaterial3d<StandardMaterial>>,
+    mut shop: PaintShop<HullMetal>,
     mut commands: Commands,
 ) {
     for child in children.iter_descendants(ready.entity) {
         if let Ok(paint) = paints.get(child) {
-            commands
-                .entity(child)
-                .insert(weatherable(Weatherable::Hull, &paint.0));
+            let (tag, plain) = weatherable(Weatherable::Hull, &paint.0);
+            commands.entity(child).insert((tag, plain.clone()));
+            shop.settle(&mut commands, child, tag, &plain, false);
         }
     }
 }
@@ -209,7 +199,7 @@ mod tests {
     #[test]
     fn the_wreck_states_are_wreck_wesls_one_function_that_the_fragment_calls() {
         assert!(SHADER.contains(
-            "import package::shaders::weathering::wreck::{WreckSurface, burn_of_shade, wreck_layers};"
+            "import package::shaders::weathering::wreck::{\n    WreckSurface, burn_of_shade, burn_slope_of_shade_edge, wreck_layers,\n};"
         ));
         assert!(
             !SHADER.contains("fn wreck_layers("),
@@ -217,6 +207,41 @@ mod tests {
         );
         assert!(SHADER.contains("s = wreck_on_hull(s, burn, world, normal, fp);"));
         assert!(SHADER.contains("paint_surface, rust_surface, set_sampler"));
+    }
+
+    /// A wreck keeps its paint except where it is burnt or etched (spec decision 5): the fragment
+    /// hands the rust cover and the bare-steel chips the wreck lane, so a wreck takes its model's
+    /// own rust and no grown patch or chip. Without the gate (the first version of the shader ran
+    /// both on every fragment) none of these lines exists and the test fails.
+    #[test]
+    fn a_wreck_takes_no_grown_rust_and_no_bare_steel_chips() {
+        assert!(SHADER.contains("fn is_wreck() -> bool {\n    return wreck_state.x > 0.5;"));
+        assert!(
+            SHADER
+                .contains("let cover = rust_cover(base, rusty, height, q, fp.width, is_wreck());")
+        );
+        let (_, cover) = SHADER
+            .split_once("fn rust_cover(")
+            .expect("the shader keeps its rust cover");
+        let (cover, _) = cover.split_once("\n}\n").expect("the function ends");
+        let early = cover.find("if wreck {\n        return vec2<f32>(own, 0.0);");
+        let grown = cover.find("let blotch = fbm(");
+        assert!(
+            early.is_some() && early < grown,
+            "a wreck returns its own rust before any patch is grown"
+        );
+        assert!(SHADER.contains("if !is_wreck() {\n        s = bare_metal(s, fp.width);\n    }"));
+        assert!(
+            SHADER.contains("select(origin, wreck_state.w, is_wreck())"),
+            "the lane's ground height is chosen by the look, not by w being non-zero"
+        );
+    }
+
+    /// The burn's gradient is a derivative of the colour that arrives, not of a computed value.
+    #[test]
+    fn the_burns_gradient_is_taken_of_the_raw_vertex_colour() {
+        assert!(SHADER.contains("burn_slope_of_shade_edge(fwidth(in.color.r))"));
+        assert!(!SHADER.contains("fwidth(burn)"));
     }
 
     #[test]
@@ -251,24 +276,6 @@ mod tests {
         ]
         .map(|path| Some(Path::new(path)));
         assert_eq!(paths, expected);
-    }
-
-    fn preloaded_by(detail: SurfaceDetail) -> usize {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-            .init_asset::<Image>()
-            .init_resource::<PreloadedAssets>()
-            .insert_resource(detail)
-            .add_systems(Update, preload_hull_maps);
-        app.update();
-        app.world().resource::<PreloadedAssets>().0.len()
-    }
-
-    #[test]
-    fn a_procedural_start_holds_both_sets_and_classic_none() {
-        assert_eq!(preloaded_by(SurfaceDetail::Procedural), 6);
-        assert_eq!(preloaded_by(SurfaceDetail::Unfiltered), 6);
-        assert_eq!(preloaded_by(SurfaceDetail::Classic), 0);
     }
 
     /// An app with the hull family's swap systems, at `detail`.

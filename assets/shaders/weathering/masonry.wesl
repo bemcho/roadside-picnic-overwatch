@@ -13,10 +13,10 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
 };
-import gt_surface::plugin::filter::shows;
+import gt_surface::plugin::filter::{roughen, shows, specular_aa};
 import gt_surface::plugin::noise::fbm;
 import package::shaders::weathering::common::{
-    Footprint, biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, instance_floor,
+    Footprint, biplanar_grad, biplanar_tilt_toksvig_grad, facing_wet, foot_grime, footprint, instance_floor,
     instance_seed, modulate, rain_streaks, whiteout,
 };
 
@@ -85,11 +85,13 @@ const STAIN_TINT: vec3<f32> = vec3<f32>(0.62, 0.60, 0.55);
 // Moss and damp, a hair greener than the wall, low on it and on faces that look up.
 const MOSS_TINT: vec3<f32> = vec3<f32>(0.72, 0.86, 0.52);
 
-// What one set gives a pixel: the set's colour, its roughness and the lean of its normal map.
+// What one set gives a pixel: the set's colour, its roughness, the lean of its normal map and the
+// variance of its filtered normals (Toksvig, from the length of the same taps).
 struct Grain {
     color: vec3<f32>,
     roughness: f32,
     tilt: vec3<f32>,
+    variance: f32,
 }
 
 // A set read at the pixel, on the two planes the face looks along.
@@ -99,8 +101,8 @@ fn set_grain(
 ) -> Grain {
     let color = biplanar_grad(albedo, set_sampler, world, normal, tile, fp).rgb;
     let rough = biplanar_grad(surface, set_sampler, world, normal, tile, fp).g;
-    let tilt = biplanar_tilt_grad(normal_map, set_sampler, world, normal, tile, fp);
-    return Grain(color, rough, tilt);
+    let tilt = biplanar_tilt_toksvig_grad(normal_map, set_sampler, world, normal, tile, fp);
+    return Grain(color, rough, tilt.xyz, tilt.w);
 }
 
 // How much of a face is roof: it looks up and stands above the floor. `normal` is the face's own
@@ -137,6 +139,8 @@ fn fade_with_distance(in: VertexOutput) {}
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     // The derivatives first, in uniform control flow; every layer after this may branch.
     let fp = footprint(in.world_position.xyz);
+    let normal_dx = dpdx(in.world_normal);
+    let normal_dy = dpdy(in.world_normal);
     fade_with_distance(in);
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     pbr_input.material.base_color = alpha_discard(
@@ -158,6 +162,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var color = pbr_input.material.base_color.rgb * (1.0 + INSTANCE_TONE * (seed.x - 0.5));
     var roughness = pbr_input.material.perceptual_roughness;
     var lit_normal = pbr_input.N;
+    // The normals' variance the set's micro-normals leave unresolved, as the lean takes them.
+    var variance = 0.0;
 
     // The sets' grain, only where a pixel can resolve it: the wall set on the faces that are
     // walls, bitumen on the roofs, each sampled only where it has a share.
@@ -170,22 +176,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var gain = 0.0;
         var rough = 0.0;
         var tilt = vec3<f32>(0.0);
+        var unresolved = 0.0;
         if wall_share > 0.0 {
             let grained = set_grain(wall_albedo, wall_normal, wall_surface, world, normal, wall_tile, fp);
             gain += wall_share * modulate(vec3<f32>(1.0), grained.color, wall_mean, GRAIN_TONE, grain).x;
             rough += wall_share * grained.roughness;
             tilt += wall_share * grained.tilt;
+            unresolved += wall_share * grained.variance;
         }
         if roof_part > 0.0 {
             let grained = set_grain(roof_albedo, roof_normal, roof_surface, world, normal, BITUMEN_TILE, fp);
             gain += roof_part * modulate(vec3<f32>(1.0), grained.color, BITUMEN_MEAN_LUMA, GRAIN_TONE, grain).x;
             rough += roof_part * grained.roughness;
             tilt += roof_part * grained.tilt;
+            unresolved += roof_part * grained.variance;
         }
         let used = max(wall_share + roof_part, 1.0e-3);
         color = color * (gain / used);
         roughness = mix(roughness, rough / used, GRAIN_ROUGHNESS * grain);
         lit_normal = whiteout(lit_normal, tilt / used, GRAIN_TILT * grain);
+        variance = GRAIN_TILT * GRAIN_TILT * grain * unresolved / used;
     }
 
     // The building's own weathering: dirt down its vertical faces, grime and damp at its foot,
@@ -216,7 +226,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
 
     pbr_input.material.base_color = vec4<f32>(color, pbr_input.material.base_color.a);
-    pbr_input.material.perceptual_roughness = roughness;
+    // Both guards against sparkle, after the weather (a wet roof is the glossy one): the set's
+    // unresolved normals (Toksvig) and the geometry's own normal turning within a pixel.
+    pbr_input.material.perceptual_roughness = specular_aa(roughen(roughness, variance), normal_dx, normal_dy);
     pbr_input.N = lit_normal;
 
     var out: FragmentOutput;

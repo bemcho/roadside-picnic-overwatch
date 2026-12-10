@@ -52,7 +52,6 @@ impl Plugin for WeatheringPlugin {
         add_family::<HullMetal>(app);
         // A building's scan is drawn the frame its scene is ready, so never plain first.
         app.add_observer(masonry::weather_scan);
-        app.add_systems(Startup, hull::preload_hull_maps);
         // Paused too: a load while paused changes the clock.
         app.add_systems(
             Update,
@@ -197,8 +196,10 @@ mod tests {
         );
         assert_eq!(made(&app), 2);
 
-        // A mesh still wearing it keeps it across a round trip through classic: the swap back
-        // to procedural finds the material, as a re-streamed scan does, and makes none.
+        // A round trip through classic: no mesh wears the extended material in classic, so it
+        // stays alive only because `shared` holds it (a re-streamed scan finds one a mesh still
+        // holds the same way); the swap back finds it and makes none. Held by nothing, it is
+        // freed (`a_material_nothing_draws_is_not_kept`).
         app.insert_resource(SurfaceDetail::Classic);
         settle(&mut app);
         assert_eq!(drawn_by(&app, first), None);
