@@ -29,7 +29,7 @@ suggested fix.
   look's material is made, copied to the wrecks' own materials): `glassy` (0 for the galosh, the
   rolling stock and the crawler; 1 for the sedan and the station wagon) and `own_rust` (the
   atlas's measured share of rust texels, so the growth starts from it). The atlas table is the
-  source of the numbers (`/tmp`-free: rerun `tools`-style decode, or bake the share once).
+  source of the numbers (decode the atlases once with a script in `tools/`, or bake the share once).
 
 ## Out-of-memory recovery leaves a dropped scan's parts in the upload queue
 
