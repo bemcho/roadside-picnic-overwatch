@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bevy::audio::{PlaybackSettings, SpatialListener, SpatialScale, Volume};
 use bevy::prelude::*;
-use gt_synth::{XorShift64, render};
+use gt_synth::{XorShift64, primed, render};
 
 use crate::states::{AppState, InGamePhase};
 use crate::zone::senses::Senses;
@@ -32,9 +32,9 @@ pub(super) fn load_nut_sounds(mut commands: Commands, mut bank: ResMut<Assets<Au
         clink: add(clink()),
         plop: add(plop()),
         slam: add(slam()),
-        dry: add(render(0.055, |t| {
+        dry: add(primed(&render(0.055, |t| {
             (TAU * 1150.0 * t).sin() * (-t / 0.008).exp() * (t / 0.001).min(1.0)
-        })),
+        }))),
     });
 }
 
@@ -56,7 +56,7 @@ fn ring(t: f32, pitch: f32) -> f32 {
 /// Steel on hard ground, then a smaller bounce.
 fn clink() -> Arc<[u8]> {
     let mut rng = XorShift64::new(0xC11C);
-    render(0.35, |t| {
+    primed(&render(0.35, |t| {
         let tick = (rng.next_f32() * 2.0 - 1.0) * (-t / 0.004).exp() * 0.4;
         let bounce = (t - 0.11).max(0.0);
         let second = if t > 0.11 {
@@ -65,19 +65,19 @@ fn clink() -> Arc<[u8]> {
             0.0
         };
         ((ring(t, 2350.0) + tick + second) * (t / 0.0008).min(1.0)).tanh()
-    })
+    }))
 }
 
 /// A small stone's plop: a falling chirp over a splash of noise.
 fn plop() -> Arc<[u8]> {
     let mut rng = XorShift64::new(0x9109);
     let mut splash = 0.0;
-    render(0.3, |t| {
+    primed(&render(0.3, |t| {
         let white = rng.next_f32() * 2.0 - 1.0;
         splash += (white - splash) * 0.35;
         let chirp = (TAU * (900.0 * t - 1100.0 * t * t)).sin() * (-t / 0.035).exp();
         (chirp * 0.6 + splash * 0.5 * (-t / 0.06).exp()) * (t / 0.002).min(1.0)
-    })
+    }))
 }
 
 /// The bald slamming down: a crack, a deep pressure thump falling in pitch,
@@ -86,7 +86,7 @@ fn slam() -> Arc<[u8]> {
     const LENGTH: f32 = 1.1;
     let mut rng = XorShift64::new(0x5A1A);
     let (mut low, mut air) = (0.0, 0.0);
-    render(LENGTH, |t| {
+    primed(&render(LENGTH, |t| {
         let white = rng.next_f32() * 2.0 - 1.0;
         low += (white - low) * 0.02;
         air += (white - air) * 0.12;
@@ -96,7 +96,7 @@ fn slam() -> Arc<[u8]> {
         let crunch = ring(t, 1300.0) * 0.8 * (1.0 + white * 0.6);
         let tail = ((LENGTH - t) * 10.0).min(1.0);
         ((crack * 0.6 + thump * 1.4 + rush + crunch) * (t / 0.001).min(1.0) * tail).tanh()
-    })
+    }))
 }
 
 /// A landing heard from `distance` meters, by `reach`'s law; `pan` is the

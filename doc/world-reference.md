@@ -4149,9 +4149,10 @@ the stalker stands still.
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
   have their own voices (see Rescue helicopter and Machines); a landing nut
   clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
+  *Primed one-shots*: every one-shot clip (footsteps, calls, nuts, blasts, bursts, the menu's cues, the wind's gusts) begins with 512 silent samples (`gt_synth::primed`, 1,024 bytes, 23 ms at 22,050 Hz). Bevy's audio makes the player on the mixer and appends the decoder after it, so the converter is built on rodio's empty queue, which always reports 512 samples at 48,000 Hz whatever the output's rate, so the first 512 samples of a 22,050 Hz clip played unconverted (too fast, a fast head on short sounds); the silence takes that hit. Loops are not primed. The lead goes (and the trace is re-recorded) once Bevy appends before the mixer add.
   *Menu tick* (`audio/menu.rs`): a tick (`gt_synth::menu_tick`, 35 ms, a short
-  low-passed click, 1,586 bytes) plays whenever the focus moves in a list, and a
-  soft two-note ping (`menu_confirm`, 0.22 s, 9,746 bytes) for Enter or a click
+  low-passed click, 2,610 bytes) plays whenever the focus moves in a list, and a
+  soft two-note ping (`menu_confirm`, 0.22 s, 10,770 bytes) for Enter or a click
   that picks. `gt_settings` writes `MenuMoved` from the dialogs (the splash, save,
   load and pause lists and their questions: a step is `Step`, the pointer
   entering another row `Hover`, Enter or a click that picks `Confirm`, Esc or a no
