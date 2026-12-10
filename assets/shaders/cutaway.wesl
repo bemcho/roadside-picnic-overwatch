@@ -152,7 +152,7 @@ const STREAK_COLUMN: f32 = 0.05;
 const PAINT_POROSITY: f32 = 0.2;
 
 // TEMPORARY (H2 decomposition): bit 1 walls off, 2 plates off, 4 apron off, 8 floor_paint and wall_kick off.
-const DEBUG_OFF: u32 = 1u;
+const DEBUG_OFF: u32 = 2u;
 
 fn skipped() -> FloorSurface {
     return FloorSurface(vec3<f32>(0.1), 0.5, 0.0, vec3<f32>(0.0, 1.0, 0.0), 1.0);
