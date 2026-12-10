@@ -16,7 +16,7 @@ import gt_surface::plugin::wet::{Wetted, wet_surface};
 
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 
-// A plane whose share of the surface is under this is not sampled.
+// A plane whose share of the surface is under this is not sampled (its share fades out to 0 there).
 const PLANE_CUTOFF: f32 = 0.02;
 // The power the normal's components are raised to for the planes' shares: high, so the planes
 // cross over in a narrow band and a curved surface shows little of the blend.
@@ -52,17 +52,19 @@ fn footprint(world: vec3<f32>) -> Footprint {
 }
 
 // The shares of the two world axes a surface faces most, as a vector that sums to 1 (the weakest
-// axis has 0): the planes a map is projected on.
+// axis has 0, and so has any plane under `PLANE_CUTOFF`): the planes a map is projected on. It is
+// continuous in the normal, so no line shows where one plane takes over from another:
+//  * the weakest axis's power is taken off all three, so the middle axis's weight is 0 where it ties
+//    the weakest (a plane picked by a comparison would hand its whole share to the other one there);
+//  * the cutoff is taken off every share and the rest renormalised, so a plane fades out to 0 at
+//    `PLANE_CUTOFF` instead of dropping out with the share it holds.
+// A caller taps the planes whose share is above 0. The tiny constant keeps the weights positive
+// where the three axes tie (a diagonal of the cube), where the shares are a third each.
 fn plane_shares(normal: vec3<f32>) -> vec3<f32> {
     let power = pow(abs(normal), vec3<f32>(PLANE_SHARPNESS));
-    let drop_x = power.x <= power.y && power.x <= power.z;
-    let drop_y = !drop_x && power.y <= power.z;
-    let kept = power * vec3<f32>(
-        select(1.0, 0.0, drop_x),
-        select(1.0, 0.0, drop_y),
-        select(0.0, 1.0, drop_x || drop_y),
-    );
-    return kept / max(kept.x + kept.y + kept.z, 1.0e-6);
+    let weight = power - vec3<f32>(min(power.x, min(power.y, power.z))) + vec3<f32>(1.0e-6);
+    let share = max(weight / (weight.x + weight.y + weight.z) - vec3<f32>(PLANE_CUTOFF), vec3<f32>(0.0));
+    return share / (share.x + share.y + share.z);
 }
 
 // A tiling map projected on the world, on the two planes the surface faces most (two taps, none
@@ -78,15 +80,15 @@ fn biplanar_grad(
     let scale = 1.0 / tile_m;
     var sum = vec4<f32>(0.0);
     var used = 0.0;
-    if share.x > PLANE_CUTOFF {
+    if share.x > 0.0 {
         sum += share.x * textureSampleGrad(tex, samp, world.zy * scale, fp.dx.zy * scale, fp.dy.zy * scale);
         used += share.x;
     }
-    if share.y > PLANE_CUTOFF {
+    if share.y > 0.0 {
         sum += share.y * textureSampleGrad(tex, samp, world.xz * scale, fp.dx.xz * scale, fp.dy.xz * scale);
         used += share.y;
     }
-    if share.z > PLANE_CUTOFF {
+    if share.z > 0.0 {
         sum += share.z * textureSampleGrad(tex, samp, world.xy * scale, fp.dx.xy * scale, fp.dy.xy * scale);
         used += share.z;
     }
@@ -107,15 +109,15 @@ fn biplanar_fbm(
     let at = vec2<f32>(shift);
     var sum = 0.0;
     var used = 0.0;
-    if share.x > PLANE_CUTOFF {
+    if share.x > 0.0 {
         sum += share.x * fbm(world.zy + at, period, octaves, w).x;
         used += share.x;
     }
-    if share.y > PLANE_CUTOFF {
+    if share.y > 0.0 {
         sum += share.y * fbm(world.xz + at, period, octaves, w).x;
         used += share.y;
     }
-    if share.z > PLANE_CUTOFF {
+    if share.z > 0.0 {
         sum += share.z * fbm(world.xy + at, period, octaves, w).x;
         used += share.z;
     }
@@ -144,19 +146,19 @@ fn biplanar_tilt_toksvig_grad(
     var tilt = vec3<f32>(0.0);
     var variance = 0.0;
     var used = 0.0;
-    if share.x > PLANE_CUTOFF {
+    if share.x > 0.0 {
         let n = textureSampleGrad(tex, samp, world.zy * scale, fp.dx.zy * scale, fp.dy.zy * scale).xyz * 2.0 - 1.0;
         tilt += share.x * vec3<f32>(0.0, -n.y, n.x);
         variance += share.x * toksvig(n);
         used += share.x;
     }
-    if share.y > PLANE_CUTOFF {
+    if share.y > 0.0 {
         let n = textureSampleGrad(tex, samp, world.xz * scale, fp.dx.xz * scale, fp.dy.xz * scale).xyz * 2.0 - 1.0;
         tilt += share.y * vec3<f32>(n.x, 0.0, -n.y);
         variance += share.y * toksvig(n);
         used += share.y;
     }
-    if share.z > PLANE_CUTOFF {
+    if share.z > 0.0 {
         let n = textureSampleGrad(tex, samp, world.xy * scale, fp.dx.xy * scale, fp.dy.xy * scale).xyz * 2.0 - 1.0;
         tilt += share.z * vec3<f32>(n.x, -n.y, 0.0);
         variance += share.z * toksvig(n);
@@ -225,11 +227,11 @@ fn rain_streaks(world: vec3<f32>, normal: vec3<f32>, w: f32) -> f32 {
     let up = world.y / STREAK_STRETCH;
     var sum = 0.0;
     var used = 0.0;
-    if share.x > PLANE_CUTOFF {
+    if share.x > 0.0 {
         sum += share.x * fbm(vec2<f32>(world.z, up), STREAK_WIDTH, 2, 2.0 * w).x;
         used += share.x;
     }
-    if share.z > PLANE_CUTOFF {
+    if share.z > 0.0 {
         sum += share.z * fbm(vec2<f32>(world.x, up), STREAK_WIDTH, 2, 2.0 * w).x;
         used += share.z;
     }
