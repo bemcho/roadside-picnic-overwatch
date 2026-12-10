@@ -235,3 +235,80 @@ pub(in crate::world) fn add_family<E: Weathering>(app: &mut App) {
         ),
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::*;
+
+    use crate::surface::shader_numbers;
+
+    const COMMON: &str = include_str!("../../../assets/shaders/weathering/common.wesl");
+
+    /// The body of one function of `common.wesl`.
+    fn function(name: &str) -> &'static str {
+        let (_, rest) = COMMON
+            .split_once(&format!("fn {name}("))
+            .unwrap_or_else(|| panic!("common.wesl keeps {name}"));
+        rest.split_once("\n}\n").expect("the function ends").0
+    }
+
+    /// The old streak coordinate in Rust: the position along the face, built from the normal's
+    /// azimuth, as `rain_streaks` first drew it. Documents the cause; it describes the old code.
+    fn across_from_the_normal(at: Vec2, azimuth: f32) -> f32 {
+        let normal = Vec2::from_angle(azimuth);
+        let side = Vec2::new(-normal.y, normal.x);
+        at.dot(side) / side.length().max(1.0e-3)
+    }
+
+    /// At the Zone's distances (the convoy at x -657, the yard fence at 868) one low-poly facet or
+    /// a scan's noisy normal (a turn of 0.002 rad) moved the old coordinate by many streak widths,
+    /// so every pixel drew its own streak (a stipple); near the origin it moved by a fraction.
+    #[test]
+    fn a_streak_coordinate_built_from_the_normal_jumps_by_many_widths_at_the_zones_distances() {
+        let width = shader_numbers(COMMON, "STREAK_WIDTH")[0];
+        let jump_in_widths = |at: Vec2| {
+            (across_from_the_normal(at, 0.0) - across_from_the_normal(at, 0.002)).abs() / width
+        };
+        for (at, least) in [
+            (Vec2::new(-657.0, -143.0), 10.0),
+            (Vec2::new(868.0, -62.0), 14.0),
+        ] {
+            let jumped = jump_in_widths(at);
+            assert!(jumped > least, "{jumped} widths at {at}");
+        }
+        let near_the_origin = jump_in_widths(Vec2::new(17.0, 5.0));
+        assert!(near_the_origin < 0.5, "{near_the_origin} widths at 17");
+    }
+
+    /// The fix: the streaks take the world's own horizontal coordinate of the vertical plane the
+    /// face looks at most, which no normal turns. A version that builds it from the normal again
+    /// (`side`, `dot(world.xz, side)`) fails this.
+    #[test]
+    fn the_rain_streaks_take_the_worlds_coordinates_and_not_one_built_from_the_normal() {
+        let streaks = function("rain_streaks");
+        assert!(
+            !streaks.contains("side") && !streaks.contains("dot(world.xz"),
+            "an along-the-face coordinate"
+        );
+        assert!(streaks.contains("plane_shares(vec3<f32>(normal.x, 0.0, normal.z))"));
+        assert!(streaks.contains("PLANE_CUTOFF"));
+        // A face looking along x runs its streaks across z, one looking along z across x; both
+        // stretch along the height, and the octaves fade early as before.
+        assert!(streaks.contains("fbm(vec2<f32>(world.z, up), STREAK_WIDTH, 2, 2.0 * w)"));
+        assert!(streaks.contains("fbm(vec2<f32>(world.x, up), STREAK_WIDTH, 2, 2.0 * w)"));
+        assert!(streaks.contains("let up = world.y / STREAK_STRETCH;"));
+        assert!(streaks.contains("smoothstep(0.45, 0.7, streaks)"));
+        assert!(
+            streaks.contains("1.0 - smoothstep(0.3, 0.6, abs(normal.y))"),
+            "none on a face that looks up"
+        );
+        assert_eq!(
+            streaks.matches("fbm(").count(),
+            2,
+            "one fbm per plane, none for a plane the face does not look at"
+        );
+        assert!(!streaks.contains("dpdx") && !streaks.contains("dpdy"));
+        assert_eq!(shader_numbers(COMMON, "STREAK_WIDTH"), [0.12]);
+        assert_eq!(shader_numbers(COMMON, "STREAK_STRETCH"), [12.0]);
+    }
+}

@@ -871,7 +871,7 @@ the stalker stands still.
   it is sampled past about 30 m. Rain (`surface_weather`, as the terrain's)
   darkens it as porous (porosity 1) and glosses the faces that look up
   (`facing_wet`), with rain streaks down the vertical faces while it falls
-  (`rain_streaks`, faded an octave early). The chunks' distance fade
+  (`rain_streaks`, faded an octave early; see *Rain streaks*). The chunks' distance fade
   (`VisibilityRange`) is the stock shader's discard, which the custom fragment
   repeats (`fade_with_distance`). `CordonConcrete` binds `surface_weather` at 100
   and the three `concrete` maps at 101-104, loaded by `base::concrete_maps` (the
@@ -5037,6 +5037,18 @@ the stalker stands still.
   when the detail changes (`weather_new_paint` sees a mesh once; the vehicles', scans' and cordon's
   materials are loaded with them, so it does not happen there); the swaps are `try_` commands, so a
   mesh that despawns in `Update` is not an error.
+  *Rain streaks* (`rain_streaks` in `common.wesl`, the cordon's and the sites' rain): 0.12 m wide
+  (`STREAK_WIDTH`), twelve times as long (`STREAK_STRETCH`, along the height), only on faces that
+  do not look up, octaves faded an octave early. The coordinate across a streak is the world's own
+  horizontal coordinate of the vertical plane the face looks at most (`plane_shares` of the
+  normal with its height dropped: a face looking along x takes z, one looking along z takes x; a
+  narrow band at a corner takes both and averages), one `fbm` per pixel and two in that band, never
+  one built from the normal's azimuth (`weathering-fix-4`): that one moved by the position's size
+  times the normal's turn, so a turn of 0.002 rad (a scan's noisy normal) moved it by 10.9 streak
+  widths at x -657, 14.5 at x 868 and 0.28 at x 17, and a site wall in the Zone stippled in rain. A
+  flat panel keeps its look (an axis-aligned face draws the same kind of noise along its own axis, on a
+  different lattice; a face at an angle takes the nearer axis, so its streaks run across the
+  world's axis, not exactly down its slope). `tests` in `weathering/shared.rs`.
   *Hull metal* (`weathering/hull.rs` `HullMetal`, `shaders/weathering/hull.wesl`): the
   abandoned vehicles in a procedural detail. The ten vehicle props
   (`ZoneProp::is_vehicle`: sedan, station wagon, quarry truck, crawler, galosh, boxcar,
@@ -5059,7 +5071,7 @@ the stalker stands still.
   Zone's distances (x -657, 862) one low-poly facet or a few pixels of a tyre shifted it by more
   than a patch's 0.8 m, which cut a car into straight-edged chevrons and scattered a stipple
   (the round 1 walk, fixed in `weathering-fix-3`; `rain_streaks`, which the cordon and the sites
-  use, still builds its coordinate that way).
+  use, had the same coordinate and was fixed in `weathering-fix-4`, see *Rain streaks*).
   *The metal mask* (`metal_paint`, from the model's base colour, `weathering-fix-3`): the vehicle
   models are one atlas under one material, so a hull has no material, node or vertex flag that
   names its glass, tyres or plants; the colour is all there is. A texel is "not metal" where it is

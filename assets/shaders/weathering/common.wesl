@@ -209,14 +209,31 @@ fn facing_wet(
 // metre or more tall, 0 to 1, none on a face that looks up. Their octaves fade a whole octave
 // early (the width is doubled), as thin, long features shimmer first. `w` is the footprint's
 // width. No derivative is taken here.
+//
+// The coordinate across the streaks is the world's own horizontal coordinate of the vertical
+// plane the face looks at most (`plane_shares` of the normal with its height dropped: a face
+// looking along x runs its streaks across z, one looking along z across x; a narrow band of a
+// corner takes both). Nothing in it turns with the normal: one built from the normal's azimuth
+// (the position along the face) moves by the position's size times a tiny turn, which at the
+// Zone's distances is dozens of streak widths and stipples a scanned wall of noisy normals.
 fn rain_streaks(world: vec3<f32>, normal: vec3<f32>, w: f32) -> f32 {
     let vertical = 1.0 - smoothstep(0.3, 0.6, abs(normal.y));
     if vertical <= 0.0 {
         return 0.0;
     }
-    let side = vec2<f32>(-normal.z, normal.x);
-    let across = dot(world.xz, side) / max(length(side), 1.0e-3);
-    let streaks = fbm(vec2<f32>(across, world.y / STREAK_STRETCH), STREAK_WIDTH, 2, 2.0 * w).x + 0.5;
+    let share = plane_shares(vec3<f32>(normal.x, 0.0, normal.z));
+    let up = world.y / STREAK_STRETCH;
+    var sum = 0.0;
+    var used = 0.0;
+    if share.x > PLANE_CUTOFF {
+        sum += share.x * fbm(vec2<f32>(world.z, up), STREAK_WIDTH, 2, 2.0 * w).x;
+        used += share.x;
+    }
+    if share.z > PLANE_CUTOFF {
+        sum += share.z * fbm(vec2<f32>(world.x, up), STREAK_WIDTH, 2, 2.0 * w).x;
+        used += share.z;
+    }
+    let streaks = sum / max(used, 1.0e-6) + 0.5;
     return vertical * smoothstep(0.45, 0.7, streaks);
 }
 

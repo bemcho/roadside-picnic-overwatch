@@ -1890,7 +1890,7 @@ implements `Weathering`, a shader that starts from `pbr_input_from_standard_mate
 (the model's own colour, normal map, vertex colour and parallax stay) and imports
 `package::shaders::weathering::common` (world-projected sets that only modulate
 luminance, the footprint, `facing_wet`, `rain_streaks`, `foot_grime`,
-`instance_seed`), and a `Weatherable` tag on the meshes it draws. Spawn the mesh with
+`instance_seed`; `rain_streaks` and `biplanar_fbm` lay their noise on the world's own coordinates, never on one built from the pixel's normal: its lever is the position's size times the normal's turn), and a `Weatherable` tag on the meshes it draws. Spawn the mesh with
 its `StandardMaterial`, the tag and `PlainPaint` (`weatherable(family, &paint)`); the
 shared systems swap it to the family's material while the detail is procedural
 and restore the plain paint in classic, so classic is today's pixels by construction
