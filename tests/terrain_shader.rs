@@ -448,6 +448,40 @@ fn functions_of(wgsl: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
+/// The shell's own helpers that call a derivative pattern: they run only from `floor_paint`.
+const DERIVATIVE_HELPERS: &[&str] = &["walkway", "bay"];
+
+/// The derivative-taking functions a function's text calls: the library's patterns (`band`,
+/// `stripes`, `grating`, by their mangled names) and the shell's own `DERIVATIVE_HELPERS`. They
+/// take `fwidth` inside, so a call is a derivative though the caller's text holds no token.
+fn derivative_calls(text: &str) -> Vec<&str> {
+    const LIBRARY_PATTERNS: &[&str] = &["band", "stripes", "grating"];
+    let library = text
+        .split(adapter::LIBRARY_PREFIX)
+        .skip(1)
+        .filter_map(|rest| rest.split_once('(').map(|(callee, _)| callee))
+        .filter(|callee| LIBRARY_PATTERNS.iter().any(|name| callee.ends_with(name)));
+    let ours = DERIVATIVE_HELPERS.iter().copied().filter(|helper| {
+        text.match_indices(helper).any(|(at, _)| {
+            let before = text[..at].chars().next_back();
+            before.is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+                && text[at + helper.len()..].starts_with('(')
+        })
+    });
+    library.chain(ours).collect()
+}
+
+#[test]
+fn a_call_to_a_derivative_pattern_is_found_in_the_text_that_makes_it() {
+    let prefix = adapter::LIBRARY_PREFIX;
+    let bad = format!("wall_surface() {{ let a = {prefix}band(x, 1.0) + max(bay(p), 0.0); }}");
+    assert_eq!(derivative_calls(&bad), ["band", "bay"]);
+    let fine = format!(
+        "wall_surface() {{ let a = {prefix}shows(x, w) + walkway_lane(p) + WEST_WALKWAY; }}"
+    );
+    assert!(derivative_calls(&fine).is_empty());
+}
+
 /// The hangar's procedural shader takes a screen derivative only where the fragment's flow is
 /// uniform: in `fragment` and the two helpers it calls at its top (`floor_paint`, `wall_kick`,
 /// which hold every `band`, `stripes` and `grating`), never in a layer a branch may skip. naga
@@ -494,6 +528,16 @@ fn the_hangars_procedural_shader_takes_derivatives_only_at_the_top_of_the_fragme
                 continue;
             };
             looked_at += 1;
+            if own.contains(&name)
+                && !OURS_AT_THE_TOP.contains(&name)
+                && !DERIVATIVE_HELPERS.contains(&name)
+            {
+                assert!(
+                    derivative_calls(text).is_empty(),
+                    "{variant}: `{name}` calls {:?} outside the top of the fragment",
+                    derivative_calls(text)
+                );
+            }
             if let Some(found) = DERIVATIVES.iter().find(|token| text.contains(**token)) {
                 assert!(
                     allowed,
