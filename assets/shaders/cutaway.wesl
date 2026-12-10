@@ -148,6 +148,8 @@ const RUST: vec3<f32> = vec3<f32>(0.26, 0.095, 0.03);
 const STREAK_TINT: vec3<f32> = vec3<f32>(0.62, 0.38, 0.26);
 // Rust streaks run in columns this wide.
 const STREAK_COLUMN: f32 = 0.05;
+// The height above which no rust streak starts from a chip (see `rust_streaks`).
+const CHIP_STREAK_TOP: f32 = 0.6;
 // Paint barely drinks: how much the rain darkens it.
 const PAINT_POROSITY: f32 = 0.2;
 
@@ -492,9 +494,15 @@ fn rust_streaks(q: vec2<f32>, w: f32) -> f32 {
         }
         from_seam *= carries * damp_gate;
     }
-    // A row of possible chips every 0.45 m up the wall.
+    // A row of possible chips every 0.45 m up the wall. The gate below needs a chance above 0.35,
+    // which the kick zone's 0.5 reaches (with the damp and the scatter) only in the row at 0.45 m:
+    // higher up the damp's 0.4 and the scatter cap it near 0.3 (0 of 400,000 origins passed at any
+    // height from 0.9 m), so the rows above 0.6 m run nothing.
     let chip_y = (floor(q.y / 0.45) + 1.0) * 0.45;
-    var from_chip = streak_below(q, chip_y, w);
+    var from_chip = 0.0;
+    if chip_y < CHIP_STREAK_TOP {
+        from_chip = streak_below(q, chip_y, w);
+    }
     if from_chip > 0.0 {
         let carries = step(0.7, hash2(vec2<f32>(column, chip_y) + 23.0).y);
         var chip_gate = 0.0;
