@@ -43,42 +43,77 @@ fn menu_is_audible(mode: Res<AudioMode>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gt_settings::{MenuMove, MenuMoved, VolumeChannel};
 
-    #[derive(Resource, Default)]
-    struct Ran(u32);
+    /// A settings file with the given lines, in a folder of the test's own.
+    fn settings_file(tag: &str, lines: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!(
+            "roadside-menu-sounds-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a scratch folder");
+        let file = folder.join("settings.txt");
+        std::fs::write(&file, lines).expect("written");
+        file
+    }
 
-    /// The sound set's gate over a game that is `mode`, with a probe in the set.
-    fn gated_app(mode: AudioMode) -> App {
+    /// The game's own wiring (`add_menu_sounds`) on an app built like the game's
+    /// settings: the effects channel, no screen, the clips loaded, one frame run
+    /// (the crate drops what is said in its first).
+    fn menu_app(file: &std::path::Path, mode: AudioMode) -> App {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .insert_resource(mode)
-            .init_resource::<Ran>()
-            .configure_sets(Update, MenuSoundSystems.run_if(menu_is_audible))
-            .add_systems(
-                Update,
-                (|mut ran: ResMut<Ran>| ran.0 += 1).in_set(MenuSoundSystems),
-            );
+        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin))
+            .add_plugins(bevy::asset::AssetPlugin::default())
+            .init_asset::<AudioSource>()
+            .add_plugins(
+                gt_settings::SettingsPlugin::<()>::new("roadside-picnic-test")
+                    .file(file)
+                    .volume_channel(EFFECTS, "Effects")
+                    .no_screen(),
+            )
+            .insert_resource(mode);
+        add_menu_sounds(&mut app);
+        app.add_systems(Startup, load_menu_sounds);
+        app.update();
         app
     }
 
-    fn ran(app: &App) -> u32 {
-        app.world().resource::<Ran>().0
+    /// Says one step and runs a frame; the cues that now play, with their channel.
+    fn step_cues(app: &mut App) -> Vec<VolumeChannel> {
+        app.world_mut().write_message(MenuMoved {
+            kind: MenuMove::Step,
+        });
+        app.update();
+        let world = app.world_mut();
+        let mut cues = world.query::<(&AudioPlayer<AudioSource>, &VolumeChannel)>();
+        cues.iter(world).map(|(_, channel)| channel.clone()).collect()
     }
 
     #[test]
-    // N-muted, the cue system does not run at all, so a muted game ticks
-    // nothing; pressing N again lets it run.
-    fn the_cue_system_is_held_while_the_game_is_muted() {
-        let mut app = gated_app(AudioMode::Muted);
-        app.update();
-        app.update();
-        assert_eq!(ran(&app), 0, "N-muted: held");
+    // The real wiring: a move ticks once on the effects channel while the game
+    // is audible, nothing while N has muted it, and the tick comes back on un-mute.
+    fn the_menu_ticks_on_effects_unless_the_game_is_muted() {
+        let file = settings_file("audible", "volume.master = 1\nvolume.effects = 0.5\n");
+        let mut app = menu_app(&file, AudioMode::Audible);
+        assert_eq!(step_cues(&mut app), [VolumeChannel(EFFECTS.into())]);
+
+        let mut app = menu_app(&file, AudioMode::Muted);
+        assert!(step_cues(&mut app).is_empty(), "N-muted: no tick");
+        assert!(step_cues(&mut app).is_empty(), "still muted");
+        // The set's first run is after the un-mute, so it drops what was said
+        // before it; the next move is heard.
         app.insert_resource(AudioMode::Audible);
         app.update();
-        assert_eq!(ran(&app), 1, "unmuted: runs");
-        app.insert_resource(AudioMode::Muted);
-        app.update();
-        assert_eq!(ran(&app), 1, "muted again: held");
+        assert_eq!(step_cues(&mut app).len(), 1, "un-muted: ticks");
+    }
+
+    #[test]
+    // The cue follows Effects, not Master alone: effects at 0 is silent.
+    fn a_silent_effects_channel_silences_the_menu() {
+        let file = settings_file("silent", "volume.master = 1\nvolume.effects = 0\n");
+        let mut app = menu_app(&file, AudioMode::Audible);
+        assert!(step_cues(&mut app).is_empty());
     }
 
     #[test]
