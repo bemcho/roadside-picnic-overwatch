@@ -148,6 +148,11 @@ const RUST: vec3<f32> = vec3<f32>(0.26, 0.095, 0.03);
 const STREAK_TINT: vec3<f32> = vec3<f32>(0.62, 0.38, 0.26);
 // Rust streaks run in columns this wide.
 const STREAK_COLUMN: f32 = 0.05;
+// One octave of noise spreads 0.176 (the standard deviation of `gnoise`) where two or three spread
+// 0.200 to 0.202: the noises that dropped their finer octaves are scaled by this, so the share of
+// the floor and the walls above and below their thresholds (the damp patches, the large chips)
+// stays what it was.
+const ONE_OCTAVE_GAIN: f32 = 1.14;
 // The height above which no rust streak starts from a chip (see `rust_streaks`).
 const CHIP_STREAK_TOP: f32 = 0.6;
 // Paint barely drinks: how much the rain darkens it.
@@ -310,8 +315,8 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
     let toward_edges = max(near_door, 1.0 - smoothstep(0.0, 5.0, from_wall));
     let blown = (1.0 - smoothstep(RAIN_REACH - 1.0, RAIN_REACH, behind_door))
         * (1.0 - smoothstep(0.0, 1.5, off_door));
-    let broad = fbm(p, 6.0, 1, w).x;
-    let fine = fbm(p + 13.0, 0.4, 1, w).x;
+    let broad = ONE_OCTAVE_GAIN * fbm(p, 6.0, 1, w).x;
+    let fine = ONE_OCTAVE_GAIN * fbm(p + 13.0, 0.4, 1, w).x;
     let traffic = max(car_tracks(p), 0.6 * max(walkway_lane(p, WEST_WALKWAY), walkway_lane(p, EAST_WALKWAY)));
     let polished = saturate(traffic * (1.0 + 0.8 * fine));
     let worn = saturate(mix(0.1, 0.45, luck.y) * (1.0 - fresh) + 0.75 * polished);
@@ -333,7 +338,7 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
     let damp = max(near_door, near_wall);
     var rust = 0.0;
     if damp > 0.0 {
-        let rust_patch = smoothstep(0.0, 0.18, fbm(p + 71.0, 1.4, 1, w).x + 0.2 * damp);
+        let rust_patch = smoothstep(0.0, 0.18, ONE_OCTAVE_GAIN * fbm(p + 71.0, 1.4, 1, w).x + 0.2 * damp);
         rust = damp * rust_patch * (0.35 + 0.65 * cavity) * (1.0 - polished);
     }
     color = mix(color, FLOOR_RUST, 0.8 * rust);
@@ -445,8 +450,8 @@ fn shell_uv(in: VertexOutput) -> vec2<f32> {
 }
 
 // How damp the wall is at `q` (along, up) meters: patches of it, more near the floor. 0 to 1.
-fn dampness(q: vec2<f32>, height: f32, octaves: i32, w: f32) -> f32 {
-    let patches = fbm(q + vec2<f32>(41.0, 17.0), 3.0, octaves, w).x + 0.5;
+fn dampness(q: vec2<f32>, height: f32, octaves: i32, gain: f32, w: f32) -> f32 {
+    let patches = gain * fbm(q + vec2<f32>(41.0, 17.0), 3.0, octaves, w).x + 0.5;
     return smoothstep(0.5, 0.8, patches + 0.3 * (1.0 - smoothstep(0.0, 2.0, height)));
 }
 
@@ -459,7 +464,7 @@ fn chip_chance(
     let at_seam = 1.0 - smoothstep(0.0, 0.15, seam_gap);
     let kick = 1.0 - smoothstep(0.4, 0.9, height);
     let fray = max(max(0.6 * at_seam, 0.5 * kick), max(0.7 * door, 0.4 * damp));
-    let scatter = fbm(q + vec2<f32>(7.0, 53.0), 0.35, 1, w).x + 0.5;
+    let scatter = ONE_OCTAVE_GAIN * fbm(q + vec2<f32>(7.0, 53.0), 0.35, 1, w).x + 0.5;
     let large = smoothstep(0.62, 0.8, scatter);
     return saturate((0.012 + 0.22 * fray) * mix(0.4, 1.6, scatter) + 0.4 * large * fray);
 }
@@ -491,7 +496,7 @@ fn rust_streaks(q: vec2<f32>, w: f32) -> f32 {
         let carries = step(0.6, hash2(vec2<f32>(column, seam_y) + 11.0).x);
         var damp_gate = 0.0;
         if carries > 0.0 {
-            damp_gate = smoothstep(0.6, 0.75, dampness(vec2<f32>(column_x, seam_y), seam_y, 1, w));
+            damp_gate = smoothstep(0.6, 0.75, dampness(vec2<f32>(column_x, seam_y), seam_y, 1, 1.0, w));
         }
         from_seam *= carries * damp_gate;
     }
@@ -509,7 +514,7 @@ fn rust_streaks(q: vec2<f32>, w: f32) -> f32 {
         var chip_gate = 0.0;
         if carries > 0.0 {
             let origin = vec2<f32>(column_x, chip_y);
-            let origin_damp = dampness(origin, chip_y, 1, w);
+            let origin_damp = dampness(origin, chip_y, 1, 1.0, w);
             let damp_gate = smoothstep(0.5, 0.7, origin_damp);
             if damp_gate > 0.0 {
                 chip_gate = smoothstep(0.35, 0.5, chip_chance(origin, chip_y, 1.0, 0.0, origin_damp, w)) * damp_gate;
@@ -611,7 +616,7 @@ fn wall_surface(
     // it is the share chipped (the mip-blurred field under-counts the fine chips of 6 to 25 mm).
     let door = (1.0 - smoothstep(0.0, 1.5, abs(abs(local.x) - DOOR_HALF_WIDTH)))
         * smoothstep(12.0, 14.0, local.z);
-    let damp = dampness(q, local.y, 1, w);
+    let damp = dampness(q, local.y, 1, ONE_OCTAVE_GAIN, w);
     let chance = chip_chance(q, local.y, seam_gap, door, damp, w);
     let excess = chance - field;
     let lost = mix(chance, smoothstep(-field_step, field_step, excess), grain);
