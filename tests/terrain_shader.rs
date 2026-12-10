@@ -20,6 +20,16 @@
 //!
 //! and compares it with `pwq test --test terrain_shader --ignored shader_trace_matches_the_fixture`.
 //! Only the [`adapter`] module is ported.
+//!
+//! The weathered paints' shaders (`assets/shaders/weathering/`, over `StandardMaterial`) are
+//! compiled the same way and have a golden trace of their own,
+//! `tests/fixtures/weathering_shader_trace.csv`; the stock one is never edited. The controller
+//! records it:
+//!
+//! ```text
+//! pwq test --single "record: weathering shaders" --nocapture --test terrain_shader --ignored record_weathering_shader_trace
+//! grep -h '^TRACE weathering ' <job log> | cut -d' ' -f3- > tests/fixtures/weathering_shader_trace.csv
+//! ```
 
 use std::{borrow::Cow, collections::BTreeMap, fs, path::PathBuf};
 
@@ -66,6 +76,10 @@ const FOG: &[&str] = &["DISTANCE_FOG"];
 /// What `SurfaceKey` sets for `SurfaceDetail::Procedural` and `Unfiltered`.
 const PROCEDURAL: &[&str] = &["SURFACE_PROCEDURAL"];
 const UNFILTERED: &[&str] = &["SURFACE_PROCEDURAL", "SURFACE_UNFILTERED"];
+/// What Bevy sets for a mesh with a second UV lane: the cordon's panels (`WallModel::batch`).
+const UVS_B: &[&str] = &["VERTEX_UVS_B"];
+/// What Bevy sets for a mesh in a visibility range's fade (the wall's chunks fade out by distance).
+const DITHER: &[&str] = &["VISIBILITY_RANGE_DITHER"];
 
 /// Everything the gt_surface swap rewrites: where the surface library comes from and its mangled module prefix.
 mod adapter {
@@ -94,6 +108,37 @@ mod adapter {
     /// The library's modules' mangled prefix under wesl's default (escape) mangler.
     pub(super) const LIBRARY_PREFIX: &str = "_1gt_surface_plugin_";
 }
+
+/// A shader that exists only here: it calls every function of the weathering library, which a
+/// compile of a family's shader does not (WESL leaves out what nothing calls), with the library's
+/// own parameters, so each one is checked by naga.
+const COMMON_CHECK: (&str, &str) = (
+    "shaders/weathering/common_check",
+    r"
+import package::shaders::weathering::common::{
+    biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, instance_seed, modulate,
+    rain_streaks, whiteout,
+};
+@group(constants::MATERIAL_BIND_GROUP) @binding(200) var tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(201) var samp: sampler;
+@fragment
+fn fragment(
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) @interpolate(flat) instance: u32,
+) -> @location(0) vec4<f32> {
+    let fp = footprint(world);
+    let color = biplanar_grad(tex, samp, world, normal, 4.0, fp);
+    let tilt = biplanar_tilt_grad(tex, samp, world, normal, 4.0, fp);
+    let lit = whiteout(normal, tilt, 0.5);
+    let tone = modulate(color.rgb, color.rgb, 0.2, 0.3, 1.0);
+    let wetted = facing_wet(tone, 0.9, lit, 1.0, 0.5);
+    let seed = instance_seed(instance);
+    let grime = foot_grime(world.y, 0.5) + rain_streaks(world, lit, fp.width);
+    return vec4<f32>(wetted.albedo * grime, seed.x + seed.y + wetted.roughness);
+}
+",
+);
 
 struct Registry {
     constants: String,
@@ -153,6 +198,9 @@ impl Resolver for Registry {
         }
         if path.origin == PathOrigin::Absolute {
             let name = path.components.join("/");
+            if name == COMMON_CHECK.0 {
+                return Ok(Cow::Borrowed(COMMON_CHECK.1));
+            }
             let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
             let file = root.join("assets").join(format!("{name}.wesl"));
             return fs::read_to_string(file)
@@ -244,6 +292,11 @@ variants! {
     cutaway_shader_compiles_procedural: "shaders/cutaway", "procedural", [PROCEDURAL];
     cutaway_shader_compiles_procedural_prepass: "shaders/cutaway", "procedural prepass", [PREPASS, PROCEDURAL];
     cutaway_shader_compiles_unfiltered: "shaders/cutaway", "unfiltered", [UNFILTERED];
+    weathering_cordon_compiles_procedural: "shaders/weathering/cordon", "procedural", [PROCEDURAL, UVS_B, DITHER];
+    weathering_cordon_compiles_procedural_prepass: "shaders/weathering/cordon", "procedural prepass", [PREPASS, PROCEDURAL, UVS_B, DITHER];
+    weathering_cordon_compiles_unfiltered: "shaders/weathering/cordon", "unfiltered", [UNFILTERED, UVS_B, DITHER];
+    weathering_common_compiles_every_function: "shaders/weathering/common_check", "forward", [PROCEDURAL];
+    weathering_common_compiles_every_function_unfiltered: "shaders/weathering/common_check", "unfiltered", [UNFILTERED];
 }
 
 /// The library's module prefix is the one wesl's default mangler gives, so it cannot drift.
@@ -277,6 +330,26 @@ const MATERIALS: [(&str, &str, &[&[&str]]); 11] = [
     ("shaders/cutaway", "unfiltered", &[UNFILTERED]),
 ];
 
+/// The weathered paints' variants, as the game draws them: a procedural detail only (a classic
+/// cordon keeps its plain material), so no classic variant. Each family's rows go at the end.
+const WEATHERING: [(&str, &str, &[&[&str]]); 3] = [
+    (
+        "shaders/weathering/cordon",
+        "procedural",
+        &[PROCEDURAL, UVS_B, DITHER],
+    ),
+    (
+        "shaders/weathering/cordon",
+        "procedural prepass",
+        &[PREPASS, PROCEDURAL, UVS_B, DITHER],
+    ),
+    (
+        "shaders/weathering/cordon",
+        "unfiltered",
+        &[UNFILTERED, UVS_B, DITHER],
+    ),
+];
+
 /// The fixture's header line.
 const TRACE_HEADER: &str = "shader,variant,declarations,fnv64";
 
@@ -291,8 +364,13 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// (directives included) and a hash of their text, the library's mangled prefix written as
 /// `surface_` and the declarations sorted so the order of the modules does not matter.
 fn shader_rows() -> Vec<String> {
+    rows_of(&MATERIALS)
+}
+
+/// The header, then a row per variant of `materials`, as `shader_rows` writes them.
+fn rows_of(materials: &[(&str, &str, &[&[&str]])]) -> Vec<String> {
     let mut rows = vec![TRACE_HEADER.to_string()];
-    for (shader, variant, flags) in MATERIALS {
+    for &(shader, variant, flags) in materials {
         let syntax = compile(shader, variant, &together(flags)).syntax;
         let mut declarations: Vec<String> = syntax
             .global_directives
@@ -347,5 +425,48 @@ fn shader_trace_matches_the_fixture() {
         replayed.len(),
         recorded.len(),
         "the lines of surface_shader_trace.csv"
+    );
+}
+
+/// Prints the weathering fixture's lines for the controller to keep.
+#[test]
+#[ignore = "records the fixture; resolves Bevy's shaders from the cargo registry"]
+fn record_weathering_shader_trace() {
+    // The harness may have left its own words on the line.
+    println!();
+    for row in rows_of(&WEATHERING) {
+        println!("TRACE weathering {row}");
+    }
+}
+
+/// The weathered paints' composed shaders against the committed recording, line for line.
+#[test]
+#[ignore = "fixture recorded at integration"]
+fn weathering_shader_trace_matches_the_fixture() {
+    let replayed = rows_of(&WEATHERING);
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/weathering_shader_trace.csv"
+    );
+    let text = fs::read_to_string(path).unwrap_or_else(|error| {
+        panic!(
+            "no weathering shader trace at {path} ({error}). Record it with:\n\
+             pwq test --single \"record: weathering shaders\" --nocapture \
+             --test terrain_shader --ignored record_weathering_shader_trace"
+        )
+    });
+    let recorded: Vec<&str> = text.lines().collect();
+    for (line, (golden, new)) in recorded.iter().zip(&replayed).enumerate() {
+        assert_eq!(
+            new,
+            golden,
+            "weathering_shader_trace.csv, line {}",
+            line + 1
+        );
+    }
+    assert_eq!(
+        replayed.len(),
+        recorded.len(),
+        "the lines of weathering_shader_trace.csv"
     );
 }

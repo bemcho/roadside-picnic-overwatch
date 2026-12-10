@@ -844,7 +844,39 @@ the stalker stands still.
   side of the wall's line (`HOLE_FLOOR.x`), wider than the wall, and a crawler
   passes under the bags' discs as under the wall's.
   Scenery keeps `FOOT_REACH` (the sandbags' front) plus its clearance from the
-  wall's line. Both checkpoints use
+  wall's line.
+  *The weathered cordon* (a procedural detail only; classic keeps today's
+  `StandardMaterial` and swaps nothing): 1,266 identical panels of one atlas
+  repeat the same stains every 7.4 m, so the concrete box is drawn through
+  `CordonConcrete` (`world/weathering/cordon.rs`, `shaders/weathering/cordon.wesl`,
+  an `ExtendedMaterial` over the box's own material, which keeps its atlas colour,
+  normal map and relief parallax: the shader starts from
+  `pbr_input_from_standard_material`). The wire, the sandbags, the booms and the
+  checkpoints keep their plain paint. `WallModel::batch` writes the box's second
+  UV lane once, where the chunk is built (`WallModel::weathered`; the wire's and
+  the bags' batches have none): x the panel's number (`Panel::index`, 0 to 1,265
+  in `wall_chunks` order, plus `TALL_PANEL_FLAG` 4096 for a Perimeter panel, which
+  the shader reads for the wall's top: `WALL_TOP` 3.037 m, three times that), y the
+  vertex's height up from the panel's foot in meters (`y * rise`, 0 at the foot);
+  positions, normals, tangents and UV0 are what they were (a test). Each panel
+  gets a tone of its own (plus or minus 6 %), water stains hanging from the top
+  edge in columns 0.45 m wide (45 % of the columns, 0.25 to 2.2 m long, faded
+  under blotches of low noise), grime within 0.6 m of the foot (darker, more
+  where damp), moss on the face that looks west (the Zone's, on the Perimeter;
+  on the other walls it is simply their west face), and the baked `concrete` set
+  (4 m tile, the hangar apron's maps) projected on the world on its two dominant
+  planes (`biplanar_grad`): it only lightens and darkens the box's colour by its
+  luminance ratio (`modulate`, 0.3 of it), leans the normal a little (`whiteout`,
+  0.35), and mixes its roughness in 35 %, all faded by `shows(0.02 m, w)` so none of
+  it is sampled past about 30 m. Rain (`surface_weather`, as the terrain's)
+  darkens it as porous (porosity 1) and glosses the faces that look up
+  (`facing_wet`), with rain streaks down the vertical faces while it falls
+  (`rain_streaks`, faded an octave early). The chunks' distance fade
+  (`VisibilityRange`) is the stock shader's discard, which the custom fragment
+  repeats (`fade_with_distance`). `CordonConcrete` binds `surface_weather` at 100
+  and the three `concrete` maps at 101-104, loaded by `base::concrete_maps` (the
+  same handles the hangar's apron holds, preloaded by `preload_concrete`).
+  Both checkpoints use
   the UHD scan; re-measure `src/world/pillars/uhd_checkpoint.rs` with
   `tools/sample_landmark_ground.py`. The old 2,875-triangle panel is in the
   assets archive zip.
@@ -4874,7 +4906,9 @@ the stalker stands still.
   classic|procedural|unfiltered` overrides both (`unfiltered` is procedural
   without the fade by pixel footprint, the shimmer measurement's control).
   Chosen in `PreStartup` after the tier settles, again on each preset change,
-  and logged as `Surfaces: <detail> (tier <tier>)`. The detail is part of both
+  and logged as `Surfaces: <detail> (tier <tier>)`. A third family, the weathered
+  paints (below), is swapped onto models in a procedural detail and removed again in
+  classic. The detail is part of both
   surface materials' pipeline key (`gt_surface::SurfaceKey`, `#[bind_group_data]` on
   `GroundLayers` and `Cutaway`; `specialize` sets the shader defs
   `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED`), each built with the detail of
@@ -4909,6 +4943,40 @@ the stalker stands still.
   puddles draining past the ground's drying; the sync writes only in a
   procedural detail, snaps a lane that should be exactly 0 or 1, and writes the
   hangar shell's uniform the same way (its floor and apron read it).
+  *Weathered paints* (`src/world/weathering.rs`, `weathering/{shared,cordon}.rs`,
+  `assets/shaders/weathering/{common,cordon}.wesl`): the third family of
+  procedural-detail materials, for models that ship as one atlas on a plain
+  `StandardMaterial` (the cordon's box now; site buildings, abandoned vehicles and
+  wrecks next). Nothing is swapped in classic, which keeps its pixels and loads
+  none of the new maps. A mesh spawns with its `StandardMaterial`, a
+  `Weatherable` tag (`Cordon`; `Masonry` and `Hull` are reserved) and a
+  `PlainPaint` (the original handle: `weatherable(family, &paint)`). A family is an
+  extension implementing `Weathering` (`FAMILY`, `drawn_at(server, detail)`, the
+  detail and water lanes). `weather_new_paint` draws a tagged mesh through the
+  extended material the frame it appears, and `follow_surface_detail` restores
+  every `PlainPaint` mesh when the detail turns classic and swaps them again in a
+  procedural one (and a change between `Procedural` and `Unfiltered` reaches the
+  made materials). One extended material is made for each source paint
+  (`PaintCache`, keyed by the source `AssetId<StandardMaterial>`; it keeps ids, not
+  handles, so a scan that streams out takes its material and its textures with it
+  while a re-stream with a mesh still standing finds it). The weather's water
+  reaches every family's materials as `surface_weather` (`sync_weathering_weather`
+  in `surface_sync.rs`, procedural only, like the terrain's). The family's shader
+  imports `package::shaders::weathering::common`, which holds what the families
+  share: `footprint` (the world position's derivatives, taken first),
+  `biplanar_grad` and `biplanar_tilt_grad` (a world-projected set on its two
+  dominant planes, none under share 0.02), `modulate` (luminance ratio only, so
+  the model's colour stays), `whiteout`, `facing_wet`, `rain_streaks`,
+  `foot_grime` and `instance_seed(instance_index)` (the instance's translation,
+  hashed, through `get_world_from_local`). The rules are the cost rules: take
+  derivatives of the world position only, at the top, in uniform control flow; never
+  `dpdx` a computed value (the hangar's `wall_surface` does, and so runs every
+  layer on every fragment); skip a layer where its weight or fade is 0 and sample
+  with `textureSampleGrad`; whole functions per `@if/@else`, no statement-level
+  `@if`. `tests/terrain_shader.rs` compiles the cordon's three variants and a
+  shader that calls every function of `common` (`weathering_common_compiles_*`),
+  and its trace is `tests/fixtures/weathering_shader_trace.csv` (the stock fixture is
+  never edited).
   *The hangar floor* (`floor_surface` in `cutaway.wesl`, two whole functions
   chosen by `SURFACE_PROCEDURAL`; classic is today's code moved there
   unchanged). In the procedural detail the plate bindings (102-107) hold the
@@ -4985,7 +5053,7 @@ the stalker stands still.
   loaded and dropped with the detail, preloaded at start-up when procedural.
   Walk: V4 dry and rain (`-x 845 -z -85`).
   *Surface maps* (the bake; `gt_surface::bake`, run by `bake_surface_maps` in `src/surface/mod.rs`, `tools/encode_surface_maps.py`,
-  `assets/textures/surface/`): seven generated sets, `steel_plate` (3 m tile,
+  `assets/textures/surface/`): ten generated sets, seven stock and three of Roadside's own (below), `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
   field), `concrete` (4 m, 1.95 mm, A the crack depth), `soil` (3 m, 1.46 mm,
   A the share that is stone), `grass` (3 m, 1.46 mm, A the moss), `mud` (3 m,
@@ -5004,7 +5072,19 @@ the stalker stands still.
   `painted_steel` sets, with the tier's sampler, and `shell_grime.ktx2`, with
   the loader's default, and the apron's `concrete` by `preload_concrete`), so the splash waits for them; a
   switch to procedural at run time cannot, so `GroundLayers::set_detail` logs
-  `Surfaces: loading the ... ground maps` and the ground draws once they are in. `soil` and `grass` keep the
+  `Surfaces: loading the ... ground maps` and the ground draws once they are in. Roadside's own three
+  sets (`src/surface/sets.rs`, `sets::ROADSIDE`, baked by `bake_surface_maps` after the stock ones,
+  encoded by the same `encode_surface_maps.py`, nothing loads them yet) are `plaster` (2 m tile, 2048
+  squared: 0.98 mm; sand grain 1 to 3 mm, trowel swirl, mottle and crazing; A the cracks, 3 mm wide in
+  slabs of 0.7 m, with a gentle noise under them, spread evenly so a shader's threshold is the share
+  shown; mean albedo 0.42), `bitumen` (2 m, 1024 squared: 1.95 mm; granules 2 to 4 mm, blisters 2 to 6 cm,
+  splits; A the blisters and splits, 0 elsewhere; mean 0.05) and `rust` (1.5 m, 2048 squared: 0.73 mm;
+  scale plates 6 to 20 mm, flakes 3 to 8 mm, pits, a bloom; A the flake field with the bloom under it,
+  spread evenly; mean (0.20, 0.10, 0.05)). They are courseless and meant to modulate the model's own
+  brightness only (the shaders take a set's relative luminance), so the mean albedo is a normaliser.
+  No `fired_clay`: the brick and the Old Factory use `concrete`. Golden trace:
+  `tests/fixtures/surface_bake_trace_roadside.csv` (3 sets x 3 runs x 6 files), separate from the stock
+  `surface_bake_trace.csv`, which is never touched. `soil` and `grass` keep the
   scales the terrain shader reads from the swatches they
   replace: R (occlusion) with a mean of 0.45 (`occlusion_mean`, about the
   classic maps' 0.41 earth and 0.46 grass: the cavities alone leave 0.93 and

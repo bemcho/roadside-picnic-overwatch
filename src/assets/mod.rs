@@ -29,6 +29,7 @@ pub const TERRAIN_SHADER: &str = "shaders/terrain.wesl";
 pub const WATER_SHADER: &str = "shaders/water.wesl";
 pub const COLLOID_SHADER: &str = "shaders/colloid.wesl";
 pub const CUTAWAY_SHADER: &str = "shaders/cutaway.wesl";
+pub const CORDON_CONCRETE_SHADER: &str = "shaders/weathering/cordon.wesl";
 pub const RAMP_CUT_SHADER: &str = "shaders/ramp_cut.wesl";
 pub const GROUND_FOG_SHADER: &str = "shaders/ground_fog.wesl";
 pub const LEAF_FALL_SHADER: &str = "shaders/leaf_fall.wesl";
@@ -132,6 +133,26 @@ pub const SURFACE_MUD_SURFACE: &str = "textures/surface/mud_surface.ktx2";
 pub const SURFACE_ASPHALT_ALBEDO: &str = "textures/surface/asphalt_albedo.ktx2";
 pub const SURFACE_ASPHALT_NORMAL: &str = "textures/surface/asphalt_normal.ktx2";
 pub const SURFACE_ASPHALT_SURFACE: &str = "textures/surface/asphalt_surface.ktx2";
+/// Roadside's own sets (`src/surface/sets.rs`; the bake writes them after the stock ones). Nothing
+/// loads them yet: the weathering materials will, and each constant then loses its marker.
+#[expect(dead_code)]
+pub const SURFACE_PLASTER_ALBEDO: &str = "textures/surface/plaster_albedo.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_PLASTER_NORMAL: &str = "textures/surface/plaster_normal.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_PLASTER_SURFACE: &str = "textures/surface/plaster_surface.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_BITUMEN_ALBEDO: &str = "textures/surface/bitumen_albedo.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_BITUMEN_NORMAL: &str = "textures/surface/bitumen_normal.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_BITUMEN_SURFACE: &str = "textures/surface/bitumen_surface.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_RUST_ALBEDO: &str = "textures/surface/rust_albedo.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_RUST_NORMAL: &str = "textures/surface/rust_normal.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_RUST_SURFACE: &str = "textures/surface/rust_surface.ktx2";
 /// Typewritten anomaly field notes, baked by `tools/bake_hangar_poster.py`.
 pub const HANGAR_ANOMALY_POSTER: &str = "textures/hangar/anomaly_signatures.jpg";
 pub const VEGETATION_DEAD_FOREST: &str = "models/vegetation/medium/dead_forest.glb";
