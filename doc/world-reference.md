@@ -5223,8 +5223,8 @@ the stalker stands still.
   4 m belt inside the door and 1.5 m along the walls, patchy, never on the
   polish). Today's lines, bay, hazard band and grate are painted under the same
   wear (thinner where worn and in grooves). Specular anti-aliasing: Toksvig from
-  the normal map's length (what the mips lost of the tread), then
-  `specular_aa` from the tread normal's screen derivatives. Wet: steel porosity
+  the normal map's length (what the mips lost of the tread) alone; the tread's
+  turn over a pixel is not read (H2 dropped the two taps). Wet: steel porosity
   0.1; within `RAIN_REACH` (3 m) of the door and `DOOR_HALF_WIDTH` it is
   darkened and glossed by `surface_weather.x` and water stands in the grooves
   by `surface_weather.y` (`wet_surface`, mirror-flat). No ripples there. The
@@ -5239,9 +5239,9 @@ the stalker stands still.
   `on_wall` is above 0 and `deck_surface` only where `on_floor` is (the two are
   exclusive: a roof, a ceiling or a cut edge runs neither). The layers take no
   derivative, so they sit in branches: maps are read with `textureSampleGrad`;
-  what was a derivative of a computed value is a finite difference (the tread
-  normal and the chip field are read one pixel along x and along y; the edge's
-  slope is the field's turn times the chip smoothstep's slope; the wall's
+  what was a derivative of a computed value is a finite difference (the chip
+  field is read one pixel along x and along y, where its coarse chips show; the
+  edge's slope is the field's turn times the chip smoothstep's slope; the wall's
   specular variance is the lit normal's turn plus the seam grooves' slopes a
   pixel along). A new layer must keep to that: derivatives at the top of the
   fragment, none inside `floor_surface`, `wall_surface` or `apron_concrete`.
@@ -5260,20 +5260,29 @@ the stalker stands still.
   hall's budget. The shell part is then about 3.0 / 3.9 / 1.5. The layers'
   worth (shell on vs off, clock-normalised, rain v0 / v1): plates 6.8 / 6.0,
   walls 6.4 / 3.9, apron 0.9 / 1.1; the marks (`floor_paint`, `wall_kick`) cost
-  nothing measurable. What was cut (each exact unless said): the floor's three
-  noises (`broad`, `fine`, rust) and the wall's damp and chip scatter run one
-  octave, scaled by `ONE_OCTAVE_GAIN` (1.14) to keep the spread of two (the
-  large-scale tone is a little smoother); the floor's two extra tread normal
-  taps are gone (`normal_dx`/`normal_dy` are zero: the specular is Toksvig only,
-  a shimmer risk for the meter to judge); wall rust streaks run only where a
-  pixel is under 4 mm (faded in from 3 mm, `STREAK_FADE_FROM`/`_TO`, so no
-  line cuts a receding wall; the gate is the world footprint `w`, so the
-  unfiltered shimmer control drops streaks too; they vanish at the default
-  1.5 to 2 cm pixels); a chip's streak is evaluated only below `CHIP_STREAK_TOP` (0.6 m);
-  the wall's seam AA reads and the chip field's extra taps run only where they
-  matter; `wet_surface` runs only where the floor is blown on (`blown`) and the
-  wall's outer face is wet; the apron's `broken` noise, tyres and dirt run only
-  where their weights are above 0. Tried and dropped (no gain): back-face
+  nothing measurable. What was cut (each exact, to float rounding, unless said):
+  the floor's three noises (`broad`, `fine`, rust) and the wall's damp and chip
+  scatter run one octave instead of three and two, each scaled to keep the
+  spread of the octaves it lost (one octave spreads 0.176, two 0.197, three
+  0.202): `FLOOR_OCTAVE_GAIN` 1.14 (1.146 would keep the spread) and `WALL_OCTAVE_GAIN`
+  1.12; the share above a threshold also depends on the tail, so the look is
+  judged by walk crops, and the large-scale tone is a little smoother; the
+  floor's two extra tread normal taps are gone (the specular antialiasing is
+  Toksvig alone, a shimmer risk for the meter to judge); **approximate, a look
+  cost for the user's ruling:** wall rust streaks run only where a pixel is
+  under 4 mm (faded in from 3 mm, `STREAK_FADE_FROM`/`_TO`, so no line cuts a
+  receding wall; the gate is the world footprint `w`, so the unfiltered shimmer
+  control drops streaks too). At the default 1.5 to 2 cm pixels there are none,
+  where they covered about 0.15 to 0.5 of their line before. **Approximate:** a
+  chip's streak is evaluated only below `CHIP_STREAK_TOP` (0.6 m); above 0.9 m
+  its gate reaches at most 0.23, and about a quarter of one faint streak is lost
+  over the hall. Exact: the wall's seam AA reads and the chip field's extra taps
+  run only where they matter; `wet_surface` runs only where the floor is blown
+  on (`blown`) and the wall's outer face is wet (identical to float rounding:
+  its `pow(c, 1.0)` and `normalize`); the apron's `broken` noise, tyres and dirt
+  run only where their weights are above 0 (the tyre gate fails only if the
+  three-octave noise is under -1.5, bound 1.75).
+  Tried and dropped (no gain): back-face
   culling (already on), anisotropy 2 on the hangar's own maps or the concrete.
   Anisotropy 2 on every repeating map took 2 to 5 ms more off the procedural
   walk, all of it in the terrain's sets (out of scope: a ruling for the user).

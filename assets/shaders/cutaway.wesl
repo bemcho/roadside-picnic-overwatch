@@ -151,11 +151,12 @@ const STREAK_COLUMN: f32 = 0.05;
 // Streaks show only where a pixel (meters) is finer than this: full under the first, none past the second.
 const STREAK_FADE_FROM: f32 = 0.003;
 const STREAK_FADE_TO: f32 = 0.004;
-// One octave of noise spreads 0.176 (the standard deviation of `gnoise`) where two or three spread
-// 0.200 to 0.202: the noises that dropped their finer octaves are scaled by this, so the share of
-// the floor and the walls above and below their thresholds (the damp patches, the large chips)
-// stays what it was.
-const ONE_OCTAVE_GAIN: f32 = 1.14;
+// One octave of noise spreads 0.176 (the standard deviation of `gnoise`; octaves of amplitude 1, 1/2,
+// 1/4) where two spread 0.197 and three 0.202: a noise that dropped its finer octaves is scaled by
+// the ratio, so the share above and below its thresholds (the damp patches, the large chips) stays
+// near what it was. The floor's noises had three octaves (1.146, kept at 1.14), the wall's two (1.118).
+const FLOOR_OCTAVE_GAIN: f32 = 1.14;
+const WALL_OCTAVE_GAIN: f32 = 1.12;
 // The height above which no rust streak starts from a chip (see `rust_streaks`).
 const CHIP_STREAK_TOP: f32 = 0.6;
 // Paint barely drinks: how much the rain darkens it.
@@ -293,9 +294,6 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
     let maps = textureSampleGrad(plate_surface, plate_surface_sampler, uv, uv_dx, uv_dy);
     let bump = plate_bump(uv, uv_dx, uv_dy);
     let tread_normal = tread_of(bump);
-    // The tread's turn over a pixel, from the map one pixel along x and along y.
-    let normal_dx = vec3<f32>(0.0);
-    let normal_dy = vec3<f32>(0.0);
     let w = max(abs(p_dx.x) + abs(p_dy.x), abs(p_dx.y) + abs(p_dy.y));
     let lines = paint.lines;
     let hazard = paint.hazard;
@@ -318,8 +316,8 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
     let toward_edges = max(near_door, 1.0 - smoothstep(0.0, 5.0, from_wall));
     let blown = (1.0 - smoothstep(RAIN_REACH - 1.0, RAIN_REACH, behind_door))
         * (1.0 - smoothstep(0.0, 1.5, off_door));
-    let broad = ONE_OCTAVE_GAIN * fbm(p, 6.0, 1, w).x;
-    let fine = ONE_OCTAVE_GAIN * fbm(p + 13.0, 0.4, 1, w).x;
+    let broad = FLOOR_OCTAVE_GAIN * fbm(p, 6.0, 1, w).x;
+    let fine = FLOOR_OCTAVE_GAIN * fbm(p + 13.0, 0.4, 1, w).x;
     let traffic = max(car_tracks(p), 0.6 * max(walkway_lane(p, WEST_WALKWAY), walkway_lane(p, EAST_WALKWAY)));
     let polished = saturate(traffic * (1.0 + 0.8 * fine));
     let worn = saturate(mix(0.1, 0.45, luck.y) * (1.0 - fresh) + 0.75 * polished);
@@ -341,7 +339,7 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
     let damp = max(near_door, near_wall);
     var rust = 0.0;
     if damp > 0.0 {
-        let rust_patch = smoothstep(0.0, 0.18, ONE_OCTAVE_GAIN * fbm(p + 71.0, 1.4, 1, w).x + 0.2 * damp);
+        let rust_patch = smoothstep(0.0, 0.18, FLOOR_OCTAVE_GAIN * fbm(p + 71.0, 1.4, 1, w).x + 0.2 * damp);
         rust = damp * rust_patch * (0.35 + 0.65 * cavity) * (1.0 - polished);
     }
     color = mix(color, FLOOR_RUST, 0.8 * rust);
@@ -380,14 +378,17 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
     roughness = mix(roughness, mix(1.0, 0.45, bars), grate);
     metallic = mix(metallic, 0.8 * bars, grate);
 
-    // What the tread's mips and its turning normal take from the highlight is
-    // given back to the roughness, before the water, which stays mirror-flat.
+    // What the tread's mips take from the highlight is given back to the roughness (Toksvig), before
+    // the water, which stays mirror-flat. The floor has no other specular antialiasing: the tread's
+    // turn over a pixel is not read (two taps were dropped, H2), and the flat floor's geometric
+    // normal does not turn.
     let lost = 0.5 * max(1.0 - length(bump), 0.0) / max(length(bump), 0.1);
-    roughness = specular_aa(roughen(roughness, lost), normal_dx, normal_dy);
+    roughness = roughen(roughness, lost);
 
     // Rain blown in at the door stands in the grooves.
     let standing = saturate(surface_weather.y * blown * smoothstep(0.5, 0.85, cavity));
-    // Away from the door nothing is wet or standing, and `wet_surface` leaves the surface as it is.
+    // Away from the door nothing is wet or standing, and `wet_surface` would leave the surface as it
+    // is (to float rounding: its `pow(c, 1.0)` and `normalize`).
     var wetted = Wetted(color, roughness, tread_normal);
     if blown > 0.0 {
         wetted = wet_surface(color, roughness, tread_normal, STEEL_POROSITY, surface_weather.x * blown, standing);
@@ -471,7 +472,7 @@ fn chip_chance(
     let at_seam = 1.0 - smoothstep(0.0, 0.15, seam_gap);
     let kick = 1.0 - smoothstep(0.4, 0.9, height);
     let fray = max(max(0.6 * at_seam, 0.5 * kick), max(0.7 * door, 0.4 * damp));
-    let scatter = ONE_OCTAVE_GAIN * fbm(q + vec2<f32>(7.0, 53.0), 0.35, 1, w).x + 0.5;
+    let scatter = WALL_OCTAVE_GAIN * fbm(q + vec2<f32>(7.0, 53.0), 0.35, 1, w).x + 0.5;
     let large = smoothstep(0.62, 0.8, scatter);
     return saturate((0.012 + 0.22 * fray) * mix(0.4, 1.6, scatter) + 0.4 * large * fray);
 }
@@ -508,9 +509,11 @@ fn rust_streaks(q: vec2<f32>, w: f32) -> f32 {
         from_seam *= carries * damp_gate;
     }
     // A row of possible chips every 0.45 m up the wall. The gate below needs a chance above 0.35,
-    // which the kick zone's 0.5 reaches (with the damp and the scatter) only in the row at 0.45 m:
-    // higher up the damp's 0.4 and the scatter cap it near 0.3 (0 of 400,000 origins passed at any
-    // height from 0.9 m), so the rows above 0.6 m run nothing.
+    // which the kick zone's 0.5 reaches (with the damp and the scatter) in the row at 0.45 m. From
+    // 0.9 m up the fray is at most 0.4 and the chance reaches 0.35 only where the one-octave noise
+    // is 3.8 sigma out (scatter >= 1.25, noise >= 0.67; a 4 million point count found 2 in 100,000),
+    // and the gate is then at most 0.23: the rows above 0.6 m run nothing and lose about a quarter
+    // of one faint streak over the hall's roughly 44,000 origins up there.
     let chip_y = (floor(q.y / 0.45) + 1.0) * 0.45;
     var from_chip = 0.0;
     if chip_y < CHIP_STREAK_TOP {
@@ -623,7 +626,7 @@ fn wall_surface(
     // it is the share chipped (the mip-blurred field under-counts the fine chips of 6 to 25 mm).
     let door = (1.0 - smoothstep(0.0, 1.5, abs(abs(local.x) - DOOR_HALF_WIDTH)))
         * smoothstep(12.0, 14.0, local.z);
-    let damp = dampness(q, local.y, 1, ONE_OCTAVE_GAIN, w);
+    let damp = dampness(q, local.y, 1, WALL_OCTAVE_GAIN, w);
     let chance = chip_chance(q, local.y, seam_gap, door, damp, w);
     let excess = chance - field;
     let lost = mix(chance, smoothstep(-field_step, field_step, excess), grain);
@@ -691,7 +694,8 @@ fn wall_surface(
 
     // Rain darkens the paint and glosses it on the shell's outer faces only: the hall is dry.
     let outer = smoothstep(0.1, 0.5, dot(normal.xz, local.xz) / max(length(local.xz), 1.0));
-    // Dry weather, or the inside of the hall: nothing to wet.
+    // Dry weather, or the inside of the hall: nothing to wet (`wet_surface` would change nothing but
+    // float rounding).
     var wetted = Wetted(color, roughness, n);
     if surface_weather.x * outer > 0.0 {
         wetted = wet_surface(color, roughness, n, PAINT_POROSITY, surface_weather.x * outer, 0.0);
