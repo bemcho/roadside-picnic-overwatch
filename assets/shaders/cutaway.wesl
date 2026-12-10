@@ -779,7 +779,10 @@ fn apron_concrete(p: vec2<f32>, world: vec2<f32>, w: f32, dx: vec2<f32>, dy: vec
     );
 
     // Cracks: the baked field where a macro layer lets a few of them show.
-    let broken = smoothstep(CRACK_GATE.x, CRACK_GATE.y, fbm(p + 23.0, 3.0, 3, w).x);
+    var broken = 0.0;
+    if maps.a > 0.0 {
+        broken = smoothstep(CRACK_GATE.x, CRACK_GATE.y, fbm(p + 23.0, 3.0, 3, w).x);
+    }
     let crack = maps.a * broken;
     if crack > 0.0 {
         // A crack is a groove: the normal leans down its two sides, as far as a pixel resolves it.
@@ -792,11 +795,19 @@ fn apron_concrete(p: vec2<f32>, world: vec2<f32>, w: f32, dx: vec2<f32>, dy: vec
     }
 
     // The car's tyres, rubbing the slabs dark and smooth where it drives out.
-    let tyres = apron_tracks(p, fbm(p + 5.0, 2.2, 3, w).x) * saturate(0.6 + 3.0 * fbm(p, 0.4, 3, w).x);
+    // The tyres' band is TRACK_HALF_GAUGE either side of the bay's middle, 0.45 m wide and wandering
+    // by at most 0.3 times the noise: beyond 0.9 m from a track it is 0 and its noises are not read.
+    var tyres = 0.0;
+    if abs(abs(p.x - bay_pose.x) - TRACK_HALF_GAUGE) < 0.9 {
+        tyres = apron_tracks(p, fbm(p + 5.0, 2.2, 3, w).x) * saturate(0.6 + 3.0 * fbm(p, 0.4, 3, w).x);
+    }
     // Dirt along the front wall's foot, off the door.
     let foot = (1.0 - smoothstep(0.0, 0.9, p.y - APRON_Z))
         * smoothstep(DOOR_HALF_WIDTH - 0.3, DOOR_HALF_WIDTH + 0.3, abs(p.x));
-    let dirt = saturate(foot * (0.6 + 1.6 * fbm(p + 13.0, 0.8, 3, w).x));
+    var dirt = 0.0;
+    if foot > 0.0 {
+        dirt = saturate(foot * (0.6 + 1.6 * fbm(p + 13.0, 0.8, 3, w).x));
+    }
     let oil = apron_oil(p, w);
 
     var color = grain * (1.0 - 0.4 * tyres);
