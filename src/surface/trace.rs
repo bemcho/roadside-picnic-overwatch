@@ -7,6 +7,9 @@
 //! is a pure function of its seed, so one flipped bit in one texel shows. The
 //! composed shaders have their own trace in `tests/terrain_shader.rs`.
 //!
+//! Roadside's own sets (`sets::ROADSIDE`) have a trace of their own, `surface_bake_trace_roadside.csv`,
+//! below: the stock fixture and its test are untouched, and the new sets are never rows of it.
+//!
 //! The controller records the fixture:
 //!
 //! ```text
@@ -20,7 +23,8 @@
 //! last bit. Only the [`adapter`] module is ported.
 
 use std::fs;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 
 /// Everything the `gt_surface` swap rewrites: where the stock sets and the writer come from.
 mod adapter {
@@ -30,6 +34,8 @@ mod adapter {
     // Roadside's own bake before the swap; gt_surface's since.
     use gt_surface::bake::{RECIPES, write_set};
 
+    use crate::surface::sets::ROADSIDE;
+
     /// The stock sets' names, in their order.
     pub(super) fn set_names() -> Vec<&'static str> {
         RECIPES.iter().map(|recipe| recipe.name).collect()
@@ -38,6 +44,22 @@ mod adapter {
     /// Writes set `index` baked at `size` texels from `seed` into `dir`.
     pub(super) fn bake_set(dir: &Path, index: usize, size: usize, seed: u32) -> io::Result<()> {
         let recipe = &RECIPES[index];
+        write_set(dir, recipe, &recipe.bake(size, seed))
+    }
+
+    /// Roadside's own sets' names, in their order.
+    pub(super) fn roadside_names() -> Vec<&'static str> {
+        ROADSIDE.iter().map(|recipe| recipe.name).collect()
+    }
+
+    /// Writes Roadside's set `index` baked at `size` texels from `seed` into `dir`.
+    pub(super) fn bake_roadside_set(
+        dir: &Path,
+        index: usize,
+        size: usize,
+        seed: u32,
+    ) -> io::Result<()> {
+        let recipe = &ROADSIDE[index];
         write_set(dir, recipe, &recipe.bake(size, seed))
     }
 }
@@ -55,8 +77,11 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
+/// How a set is baked into a folder: `adapter::bake_set` or `adapter::bake_roadside_set`.
+type Baker = fn(&Path, usize, usize, u32) -> io::Result<()>;
+
 /// The rows of one baked set: a row per file in a fresh scratch folder, by file name.
-fn set_rows(index: usize, set: &str, size: usize, seed: u32) -> Vec<String> {
+fn set_rows(bake: Baker, index: usize, set: &str, size: usize, seed: u32) -> Vec<String> {
     let dir: PathBuf = std::env::temp_dir().join(format!(
         "surface-trace-{}-{set}-{size}-{seed}",
         std::process::id()
@@ -64,7 +89,7 @@ fn set_rows(index: usize, set: &str, size: usize, seed: u32) -> Vec<String> {
     // A folder left by an earlier run of this process is not this run's.
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("create the scratch folder");
-    adapter::bake_set(&dir, index, size, seed).expect("write the set");
+    bake(&dir, index, size, seed).expect("write the set");
     let mut files: Vec<_> = fs::read_dir(&dir)
         .expect("list the scratch folder")
         .map(|entry| entry.expect("read an entry").path())
@@ -94,7 +119,7 @@ fn bake_rows() -> Vec<String> {
     let mut rows = vec![HEADER.to_string()];
     for (size, seed) in RUNS {
         for (index, set) in adapter::set_names().into_iter().enumerate() {
-            rows.extend(set_rows(index, set, size, seed));
+            rows.extend(set_rows(adapter::bake_set, index, set, size, seed));
         }
     }
     rows
@@ -134,5 +159,65 @@ fn surface_bake_trace_matches_the_fixture() {
         replayed.len(),
         recorded.len(),
         "the lines of surface_bake_trace.csv"
+    );
+}
+
+/// The header, then every run's every Roadside set: 3 sets x 3 runs x 6 files plus one.
+fn roadside_rows() -> Vec<String> {
+    let mut rows = vec![HEADER.to_string()];
+    for (size, seed) in RUNS {
+        for (index, set) in adapter::roadside_names().into_iter().enumerate() {
+            rows.extend(set_rows(adapter::bake_roadside_set, index, set, size, seed));
+        }
+    }
+    rows
+}
+
+/// Prints Roadside's sets' fixture lines for the controller to keep:
+///
+/// ```text
+/// pwq test --single "record: Roadside surface sets" --nocapture --ignored record_surface_bake_trace_roadside
+/// grep -h '^TRACE bake-roadside ' <job log> | cut -d' ' -f3- > tests/fixtures/surface_bake_trace_roadside.csv
+/// ```
+#[test]
+#[ignore = "records the fixture; the controller runs it"]
+fn record_surface_bake_trace_roadside() {
+    // The harness may have left its own words on the line.
+    println!();
+    for row in roadside_rows() {
+        println!("TRACE bake-roadside {row}");
+    }
+}
+
+/// Roadside's sets' bake against the committed recording, line for line.
+// The controller removes the `ignore` with the recording, then runs it twice (determinism).
+#[test]
+#[ignore = "fixture recorded at integration"]
+fn surface_bake_trace_roadside_matches_the_fixture() {
+    let replayed = roadside_rows();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/surface_bake_trace_roadside.csv"
+    );
+    let text = fs::read_to_string(path).unwrap_or_else(|error| {
+        panic!(
+            "no Roadside surface bake trace at {path} ({error}). Record it with:\n\
+             pwq test --single \"record: Roadside surface sets\" --nocapture \
+             --ignored record_surface_bake_trace_roadside"
+        )
+    });
+    let recorded: Vec<&str> = text.lines().collect();
+    for (line, (golden, new)) in recorded.iter().zip(&replayed).enumerate() {
+        assert_eq!(
+            new,
+            golden,
+            "surface_bake_trace_roadside.csv, line {}",
+            line + 1
+        );
+    }
+    assert_eq!(
+        replayed.len(),
+        recorded.len(),
+        "the lines of surface_bake_trace_roadside.csv"
     );
 }

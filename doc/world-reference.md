@@ -4985,7 +4985,7 @@ the stalker stands still.
   loaded and dropped with the detail, preloaded at start-up when procedural.
   Walk: V4 dry and rain (`-x 845 -z -85`).
   *Surface maps* (the bake; `gt_surface::bake`, run by `bake_surface_maps` in `src/surface/mod.rs`, `tools/encode_surface_maps.py`,
-  `assets/textures/surface/`): seven generated sets, `steel_plate` (3 m tile,
+  `assets/textures/surface/`): ten generated sets, seven stock and three of Roadside's own (below), `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
   field), `concrete` (4 m, 1.95 mm, A the crack depth), `soil` (3 m, 1.46 mm,
   A the share that is stone), `grass` (3 m, 1.46 mm, A the moss), `mud` (3 m,
@@ -5004,7 +5004,19 @@ the stalker stands still.
   `painted_steel` sets, with the tier's sampler, and `shell_grime.ktx2`, with
   the loader's default, and the apron's `concrete` by `preload_concrete`), so the splash waits for them; a
   switch to procedural at run time cannot, so `GroundLayers::set_detail` logs
-  `Surfaces: loading the ... ground maps` and the ground draws once they are in. `soil` and `grass` keep the
+  `Surfaces: loading the ... ground maps` and the ground draws once they are in. Roadside's own three
+  sets (`src/surface/sets.rs`, `sets::ROADSIDE`, baked by `bake_surface_maps` after the stock ones,
+  encoded by the same `encode_surface_maps.py`, nothing loads them yet) are `plaster` (2 m tile, 2048
+  squared: 0.98 mm; sand grain 1 to 3 mm, trowel swirl, mottle and crazing; A the cracks, 3 mm wide in
+  slabs of 0.7 m, with a gentle noise under them, spread evenly so a shader's threshold is the share
+  shown; mean albedo 0.42), `bitumen` (2 m, 1024 squared: 1.95 mm; granules 2 to 4 mm, blisters 2 to 6 cm,
+  splits; A the blisters and splits, 0 elsewhere; mean 0.05) and `rust` (1.5 m, 2048 squared: 0.73 mm;
+  scale plates 6 to 20 mm, flakes 3 to 8 mm, pits, a bloom; A the flake field with the bloom under it,
+  spread evenly; mean (0.20, 0.10, 0.05)). They are courseless and meant to modulate the model's own
+  brightness only (the shaders take a set's relative luminance), so the mean albedo is a normaliser.
+  No `fired_clay`: the brick and the Old Factory use `concrete`. Golden trace:
+  `tests/fixtures/surface_bake_trace_roadside.csv` (3 sets x 3 runs x 6 files), separate from the stock
+  `surface_bake_trace.csv`, which is never touched. `soil` and `grass` keep the
   scales the terrain shader reads from the swatches they
   replace: R (occlusion) with a mean of 0.45 (`occlusion_mean`, about the
   classic maps' 0.41 earth and 0.46 grass: the cavities alone leave 0.93 and

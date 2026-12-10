@@ -2,7 +2,8 @@
 
 The sets are generated, not photographed: `gt_surface::bake` writes each as float arrays
 (`.npy`) with a `<set>.json` giving its tile's width and its height map's span in meters,
-from the ignored test `bake_surface_maps`. Every set found there becomes three maps in the
+from the ignored test `bake_surface_maps`, which bakes the crate's stock sets and then Roadside's own
+(`src/surface/sets.rs`: plaster, bitumen, rust). Every set found there becomes three maps in the
 layout the shaders already read, each KTX2 with a full mip chain; the PNGs they were
 encoded from go to the assets workspace.
 
