@@ -286,8 +286,8 @@ fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPai
     let bump = plate_bump(uv, uv_dx, uv_dy);
     let tread_normal = tread_of(bump);
     // The tread's turn over a pixel, from the map one pixel along x and along y.
-    let normal_dx = tread_of(plate_bump(uv + uv_dx, uv_dx, uv_dy)) - tread_normal;
-    let normal_dy = tread_of(plate_bump(uv + uv_dy, uv_dx, uv_dy)) - tread_normal;
+    let normal_dx = vec3<f32>(0.0);
+    let normal_dy = vec3<f32>(0.0);
     let w = max(abs(p_dx.x) + abs(p_dy.x), abs(p_dx.y) + abs(p_dy.y));
     let lines = paint.lines;
     let hazard = paint.hazard;
