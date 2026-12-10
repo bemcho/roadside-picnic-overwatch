@@ -632,7 +632,9 @@ fn wall_surface(
     // then the chips: a primer ring (oxide or grey, by place), bare steel, and rust in the large
     // chips of the damp.
     var color = paint * grime;
-    color = mix(color, color * STREAK_TINT, 0.7 * rust_streaks(q, w));
+    var streaks = 0.0;
+    if w < 0.004 { streaks = rust_streaks(q, w); }
+    color = mix(color, color * STREAK_TINT, 0.7 * streaks);
     color = mix(color, mix(HAZARD_BLACK, SAFETY_YELLOW * 0.8, kick.y), kick.x);
     color *= 1.0 - 0.5 * seam;
     let rust = bare * damp * smoothstep(0.25, 0.5, chance);
