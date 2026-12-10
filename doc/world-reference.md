@@ -5049,6 +5049,31 @@ the stalker stands still.
   flat panel keeps its look (an axis-aligned face draws the same kind of noise along its own axis, on a
   different lattice; a face at an angle takes the nearer axis, so its streaks run across the
   world's axis, not exactly down its slope). `tests` in `weathering/shared.rs`.
+  *The plane blend* (`plane_shares` in `common.wesl`, the share of each world plane a surface takes
+  for the maps, `biplanar_fbm` and `vertical_fbm`; `weathering-fix-5`, B1 of the round 1 hull
+  review): it is continuous in the normal. The first form picked the weakest axis by a comparison and
+  dropped a plane under `PLANE_CUTOFF` (2 %) whole, which stepped the blend at the cutoff (a step of
+  0.02 times the planes' difference, about 0.01 in the noise) and, where the two smaller components
+  tie, handed the middle plane's whole share to the other (0.025 at 0.65 of the largest component, 0.12
+  at 0.8, 0.32 near the cube's diagonal: seam lines on a rounded corner and a stipple on a car yawed 45
+  degrees). Now the weakest axis's power is taken off all three (the middle plane's weight is 0 at the
+  tie, as in iq's biplanar), the cutoff is taken off every share and the rest renormalised (a plane
+  fades out to 0 at the cutoff), and a caller taps a plane whose share is above 0 (taps are still
+  skipped). A face on one axis, or within the cutoff of it, takes that plane whole as before (so the
+  flat cordon and masonry faces keep their look); the cube's diagonal takes a third each. The
+  steepest slope along the tested arcs fell from 270 to 9,000 per radian to under 2 (offline
+  numbers, the test mirrors them: `the_plane_blend_has_no_step_at_the_cutoff_or_at_the_tie_of_the_smaller_components`).
+  *Columns on a wall* (`vertical_fbm`, `across_the_face`; `weathering-fix-5`, B2): the masonry's dirt
+  columns (`dirt_streaks`) and the rain streaks lay `fbm` on the vertical plane the face looks at
+  (`vertical_fbm`: z for a face looking along x, x for one looking along z, both in the narrow
+  corner band), the cordon's stains and moss, which cut the wall into columns and cannot blend,
+  take that coordinate through `across_the_face` (the dominant horizontal axis of the normal; a face
+  at 45 degrees stretches its columns by up to 1.4). The along-the-face coordinate they had, built
+  from the normal's azimuth, moved by 1.1 to 5.5 columns at the sites' distances (x 853, 868,
+  -657) for a turn of 0.002 rad, which the walk-a 4x luma difference showed as zigzag chevrons on
+  the Garage's and the brick factory's walls and a stipple on the Institute. No weathering shader
+  builds a coordinate from the normal's azimuth (a text pin over all five:
+  `no_weathering_shader_builds_a_coordinate_from_the_normals_azimuth`).
   *Hull metal* (`weathering/hull.rs` `HullMetal`, `shaders/weathering/hull.wesl`): the
   abandoned vehicles in a procedural detail. The ten vehicle props
   (`ZoneProp::is_vehicle`: sedan, station wagon, quarry truck, crawler, galosh, boxcar,
@@ -5066,7 +5091,7 @@ the stalker stands still.
   thickest on the lower body and on a rustier car, in the rust set's colour (a departure from
   spec decision 3, below). The patches' and the mud splash's noise is laid on the world's own
   coordinates on the two planes the surface faces (`biplanar_fbm` in `common.wesl`, the maps'
-  `plane_shares`, a plane under 2 % share not taken), never on an along-the-face coordinate built
+  `plane_shares`, a plane whose share is 0 not tapped), never on an along-the-face coordinate built
   from the normal: that one moved with the normal's azimuth times the position's size, so at the
   Zone's distances (x -657, 862) one low-poly facet or a few pixels of a tyre shifted it by more
   than a patch's 0.8 m, which cut a car into straight-edged chevrons and scattered a stipple
@@ -5082,15 +5107,40 @@ the stalker stands still.
   0.6 in saturation; the rule catches 99 % of the tufts' texels in the atlas and flags 1 % of
   the rest) or a cool
   grey (glass: blue over the larger of red and green over 0.02 to 0.08 of the brightness, and
-  saturation under 0.35 to 0.5, `GLASSY`, `GLASS_SATURATION`; paint more saturated than that, such
-  as the sedan's own blue-grey, stays metal). Where it is not metal the grown patches are 0 (so no
+  saturation under 0.35 to 0.5, and dark: brightness under 0.20 to 0.30, `GLASSY`,
+  `GLASS_SATURATION`, `GLASS_BRIGHT`; paint more saturated than that, such
+  as the sedan's own blue-grey, stays metal, and so does pale blue-grey paint). Where it is not metal the grown patches are 0 (so no
   chips: they need rust starting), and a wreck's scorch and jelly are not laid on (they are mixed in
   by the mask, so the jelly's etch no longer turns the tyres silver). The model's own rust is
   not masked: it keys on an orange hue that rubber, plants and glass do not have. Limits: the
-  rule is a colour rule, so a dark paint under about 0.05 reads as rubber and takes no grown rust,
-  and a pale, low-saturation blue paint would read as glass; a neutral grey and any warm or green
-  paint is metal. The numbers are tested against sample colours of the sedan's and crawler's atlases
-  (`rubber_plants_and_glass_are_not_metal_and_every_paint_is`). A wreck takes the model's own rust and none that grows, and no
+  rule is a colour rule, so a dark paint under about 0.05 reads as rubber and takes no grown rust
+  (56 % of the sedan's surface and 65 % of the crawler's: mostly underbody, interior and black rust),
+  and a dark or mid blue-grey paint reads as glass, because the vehicle atlases hold a base colour
+  only (no ARM map, one material, one mesh), and the sedan's windows (median sRGB 79, 85, 90) and
+  the galosh's deck (86, 89, 96) are the same colour; a neutral grey and any warm or green paint is
+  metal. The numbers are tested against sample colours of the sedan's and crawler's atlases
+  (`rubber_plants_and_glass_are_not_metal_and_every_paint_is`). *Measured on the atlases*
+  (`weathering-fix-5`, the shader's rules ported to Python over mesh-area-weighted samples of the
+  workspace GLBs; the game's KTX2 atlases are these ones compressed): share of the surface read as
+  rubber / plant / glass, and of the pale texels (linear brightness over 0.25) read as glass before
+  `GLASS_BRIGHT`:
+
+  | model | rubber % | plant % | glass % (before) | pale % of surface | pale read as glass (before) |
+  |---|---|---|---|---|---|
+  | sedan | 56.2 | 0 | 6.4 | 17.2 | 0.8 % |
+  | station wagon | 40.8 | 0 | 0.03 | 26.4 | 0 |
+  | quarry truck | 51.2 | 0 | 0.03 | 11.1 | 0 |
+  | crawler | 64.8 | 1.1 | 0.2 | 8.7 | 0 |
+  | galosh | 19.3 | 0 | 21.9 | 16.9 | **41 %** |
+  | boxcar / tanker / tank wagon / flatbed / bogie wreck / train | 19 to 65 | 0 to 0.1 | 0 to 0.01 | 0 to 19 | 0 |
+
+  The galosh is a lifeboat with no glass: its blue-grey deck and gunwale were read as glass, and a
+  pale part of it got no grown rust, no chips and no wreck state. The glass rule now has a brightness
+  bound (`GLASS_BRIGHT`): the sedan's windows read 0.11 at the median and 0.21 at the 95th percentile, so the
+  sedan keeps 6.3 % glass and the galosh's pale texels read as paint (glass 21.9 to 14.8 % of its
+  surface). What stays: the galosh's dark and mid blue-grey (14.8 %) and the sedan's blue-grey door
+  paint in speckles (2.2 % of its atlas), which no colour tells from a window. A per-model flag
+  (a vehicle without windows has no glass) would, and is queued (`todo-issues.md`). A wreck takes the model's own rust and none that grows, and no
   bare-steel chip: it keeps its paint except where it is burnt or etched (`is_wreck()`, the
   lane's x above 0.5, gates `rust_cover` and `bare_metal`; spec decision 5). Paint is the
   `painted_steel` micro-detail with roughness about 0.5 (the catalogue's flat 0.9 made
