@@ -213,8 +213,10 @@ pub(super) fn capture_note_keys(
 
 /// A swatch chosen on the open map ticks like a row of any list: the keys 1-5
 /// and a click both end in `Pen::choose`, which changes the colour only for
-/// another swatch, so the colour itself is the move. It is followed always (a
-/// load or a close cannot be heard later) and said only while the map is open.
+/// another swatch, so the colour itself is the move. It is followed on every
+/// frame it runs (while `InGamePhase::Running`; the colour changes only then,
+/// so a load or a close cannot be heard later) and said only while the map is
+/// open.
 pub(super) fn tick_pen_colour(
     pen: Res<MapPen>,
     open: Option<Res<FullMapOpen>>,
