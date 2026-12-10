@@ -31,6 +31,7 @@ use gt_map::{
     MapAnchor, MapArea, MapBackground, MapDraft, MapHit, MapPlugin, MapStyle, MapSystems,
     MarkSettings, OpenFullMap, SetMapBackground, SheetLayer,
 };
+use gt_settings::MenuMoved;
 
 use super::{MapArrows, map_input, text};
 use crate::assets;
@@ -209,32 +210,34 @@ fn add_map_keys(app: &mut App) {
 /// What is drawn on the sheet, and what ends a stroke.
 fn add_map_drawing(app: &mut App) {
     // The crate's undo and drawing of the marks run in the running game only.
-    app.configure_sets(
-        Update,
-        MapSystems::Marks.run_if(in_state(InGamePhase::Running)),
-    )
-    .add_systems(
-        Update,
-        (
-            update_map,
-            cover_sites,
-            pencil_found,
-            fly_map_birds,
-            map_input::show_map_hint,
+    app.add_message::<MenuMoved>()
+        .configure_sets(
+            Update,
+            MapSystems::Marks.run_if(in_state(InGamePhase::Running)),
         )
-            .chain()
-            .after(MapArrows)
-            .run_if(in_state(InGamePhase::Running)),
-    )
-    .add_systems(
-        OnEnter(CutScene::Playing),
-        (close_map, map_input::end_pen_stroke),
-    )
-    // The pause menu and the death splash take the screen from the map, which
-    // may still show underneath: a stroke in flight ends there, with the button
-    // still down, never to be resumed by it.
-    .add_systems(OnEnter(InGamePhase::Paused), map_input::end_pen_stroke)
-    .add_systems(OnEnter(InGamePhase::Dead), map_input::end_pen_stroke);
+        .add_systems(
+            Update,
+            (
+                update_map,
+                cover_sites,
+                pencil_found,
+                fly_map_birds,
+                map_input::show_map_hint,
+                map_input::tick_pen_colour,
+            )
+                .chain()
+                .after(MapArrows)
+                .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            OnEnter(CutScene::Playing),
+            (close_map, map_input::end_pen_stroke),
+        )
+        // The pause menu and the death splash take the screen from the map, which
+        // may still show underneath: a stroke in flight ends there, with the button
+        // still down, never to be resumed by it.
+        .add_systems(OnEnter(InGamePhase::Paused), map_input::end_pen_stroke)
+        .add_systems(OnEnter(InGamePhase::Dead), map_input::end_pen_stroke);
 }
 
 /// A node Roadside hangs on the crate's map.

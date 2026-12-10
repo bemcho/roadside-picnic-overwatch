@@ -10,6 +10,7 @@ mod effects;
 mod falloff;
 mod footsteps;
 mod guns;
+mod menu;
 mod nuts;
 mod rotors;
 mod stems;
@@ -149,6 +150,7 @@ fn assert_volumed(world: &mut World) {
 
 impl Plugin for GameAudioPlugin {
     fn build(&self, app: &mut App) {
+        menu::add_menu_sounds(app);
         app.init_resource::<AudioMode>()
             .add_message::<CreatureSound>()
             .add_message::<GunSound>()
@@ -165,6 +167,7 @@ impl Plugin for GameAudioPlugin {
                     nuts::load_nut_sounds,
                     anomalies::load_anomaly_sounds,
                     wind::load_wind_sounds,
+                    menu::load_menu_sounds,
                 ),
             )
             .add_systems(OnEnter(SplashPhase::Ready), play_ready_signal)

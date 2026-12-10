@@ -22,6 +22,7 @@ use gt_map::{
     FullMapFrame, FullMapOpen, FullMapView, MapDraft, MapPen, MapPins, MapStrokes, NoteKey,
     PEN_COLOURS,
 };
+use gt_settings::{MenuMove, MenuMoved};
 
 use super::map::{MAP_AREA, MapHint, map_is_open};
 use super::text;
@@ -208,6 +209,27 @@ pub(super) fn capture_note_keys(
         draft.edit(notes, &mut pins);
     }
     keys.reset_all();
+}
+
+/// A swatch chosen on the open map ticks like a row of any list: the keys 1-5
+/// and a click both end in `Pen::choose`, which changes the colour only for
+/// another swatch, so the colour itself is the move. It is followed on every
+/// frame it runs (while `InGamePhase::Running`; the colour changes only then,
+/// so a load or a close cannot be heard later) and said only while the map is
+/// open.
+pub(super) fn tick_pen_colour(
+    pen: Res<MapPen>,
+    open: Option<Res<FullMapOpen>>,
+    mut moved: MessageWriter<MenuMoved>,
+    mut seen: Local<Option<u8>>,
+) {
+    let colour = pen.colour();
+    let before = seen.replace(colour);
+    if before.is_some_and(|before| before != colour) && map_is_open(open) {
+        moved.write(MenuMoved {
+            kind: MenuMove::Step,
+        });
+    }
 }
 
 /// Sets the hint under the map to match the note being typed and the pins held,
@@ -1332,6 +1354,62 @@ mod tests {
         assert_eq!(app.world().resource::<MapPen>().colour(), 4);
         let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(keys.pressed(KeyCode::Digit2) && keys.just_pressed(KeyCode::Digit2));
+    }
+
+    /// The focus moves said since the last call.
+    fn swatch_moves(app: &mut App) -> Vec<MenuMove> {
+        app.world_mut()
+            .resource_mut::<Messages<MenuMoved>>()
+            .drain()
+            .map(|moved| moved.kind)
+            .collect()
+    }
+
+    #[test]
+    // One `Step` for a swatch the pen did not wear; the same swatch again, a
+    // digit that is no swatch (6-9) and the pen's own colour at the start say
+    // nothing.
+    fn a_new_swatch_ticks_once_and_the_same_one_or_no_swatch_does_not() {
+        let mut app = ui_app();
+        swatch_moves(&mut app);
+        play(&mut app, false, &key(KeyCode::Digit1, "1"));
+        assert!(
+            swatch_moves(&mut app).is_empty(),
+            "orange is already chosen"
+        );
+        play(&mut app, false, &key(KeyCode::Digit3, "3"));
+        assert_eq!(swatch_moves(&mut app), [MenuMove::Step]);
+        assert_eq!(app.world().resource::<MapPen>().colour(), 2);
+        play(&mut app, false, &key(KeyCode::Digit3, "3"));
+        assert!(swatch_moves(&mut app).is_empty(), "the same swatch again");
+        play(&mut app, false, &key(KeyCode::Digit9, "9"));
+        assert!(swatch_moves(&mut app).is_empty(), "9 is no swatch");
+        play(&mut app, false, &key(KeyCode::Digit1, "1"));
+        assert_eq!(swatch_moves(&mut app), [MenuMove::Step]);
+    }
+
+    #[test]
+    // A click on a swatch ends in the same `Pen::choose`: its colour moving
+    // ticks too, and a colour that moves while the map is shut (nothing does
+    // it, but a load might) is not heard.
+    fn the_pen_colour_ticks_only_while_the_map_is_open() {
+        let mut app = ui_app();
+        swatch_moves(&mut app);
+        assert!(app.world_mut().resource_mut::<MapPen>().choose(3));
+        app.update();
+        assert_eq!(swatch_moves(&mut app), [MenuMove::Step], "a click's choice");
+        play(&mut app, false, &key(KeyCode::KeyM, "m"));
+        assert!(!map_shown(&mut app), "M closed the map");
+        // This app has no input plugin to clear the frame's presses, so M would
+        // still read as just pressed and the next update would open the map again.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        swatch_moves(&mut app);
+        assert!(app.world_mut().resource_mut::<MapPen>().choose(1));
+        app.update();
+        assert!(!map_shown(&mut app), "the map stays shut");
+        assert!(swatch_moves(&mut app).is_empty(), "the map is shut");
     }
 
     fn release_digit_two(app: &mut App) {
