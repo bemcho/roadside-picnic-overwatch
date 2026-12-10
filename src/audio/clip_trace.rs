@@ -15,7 +15,9 @@
 //! grep -h '^TRACE clip ' <job log> | cut -d' ' -f3- > tests/fixtures/clip_trace.csv
 //! ```
 //!
-//! and compares it with `pwq test clip_trace_matches_the_fixture`. The
+//! and compares it with `pwq test clip_trace_matches_the_fixture`. Rows added
+//! after the first recording (the menu's two clips) are appended at the
+//! fixture's end, never recorded over the old ones. The
 //! comparison is of strings, exact by design: the crate must give the same
 //! bytes and the same events, to the last bit. Only the [`adapter`] module is
 //! ported.
@@ -29,9 +31,10 @@ use bevy::audio::AudioSource;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use gt_playtest::golden::{assert_lines_match, fnv1a, print_recording, read_fixture};
+use gt_settings::MenuSounds;
 
 use super::{AudioMode, anomalies, blasts, creatures, guns, load_sounds, nuts, play_ready_signal};
-use super::{rotors, wind};
+use super::{menu, rotors, wind};
 
 /// Everything the `gt_synth` swap rewrites: the gust scheduler.
 mod adapter {
@@ -120,6 +123,39 @@ fn clip_rows() -> Vec<String> {
     rows
 }
 
+/// The menu's two clips, appended after the gust rows so that every row of the
+/// first recording stays where it was: `clip,menu,<k>,<bytes>,<hash>`, the tick
+/// as 0 and the confirm as 1. They are read off the `MenuSounds` the loader
+/// registers, not off the store's order.
+fn menu_rows() -> Vec<String> {
+    let mut world = World::new();
+    world.init_resource::<Assets<AudioSource>>();
+    world
+        .run_system_once(menu::load_menu_sounds)
+        .expect("menu loader runs");
+    let sounds = world.resource::<MenuSounds>().clone();
+    let bank = world.resource::<Assets<AudioSource>>();
+    let confirm = sounds.confirm.expect("the game registers a confirm clip");
+    [sounds.tick, confirm]
+        .iter()
+        .enumerate()
+        .map(|(k, handle)| {
+            let bytes: &[u8] = &bank.get(handle).expect("the clip is registered").bytes;
+            format!("clip,menu,{k},{},{:016x}", bytes.len(), fnv1a(bytes))
+        })
+        .collect()
+}
+
+/// Every row in the fixture's order: the first recording's clips and gusts,
+/// then what was appended since.
+fn all_rows() -> Vec<String> {
+    clip_rows()
+        .into_iter()
+        .chain(gust_rows())
+        .chain(menu_rows())
+        .collect()
+}
+
 /// A row per event of one scheduler run: `gust,<run>,<frame>,<family>,<variant>,<volume>`.
 fn gust_run(run: &str, gusts: impl IntoIterator<Item = (f32, bool)>) -> Vec<String> {
     let mut scheduler = adapter::GustScheduler::default();
@@ -164,13 +200,13 @@ fn gust_rows() -> Vec<String> {
 #[test]
 #[ignore = "records the fixture; the controller runs it"]
 fn record_clip_trace() {
-    print_recording("clip", clip_rows().into_iter().chain(gust_rows()));
+    print_recording("clip", all_rows());
 }
 
 /// Today's clips and gusts against the committed recording, line for line.
 #[test]
 fn clip_trace_matches_the_fixture() {
-    let replayed: Vec<String> = clip_rows().into_iter().chain(gust_rows()).collect();
+    let replayed = all_rows();
     let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/clip_trace.csv"
