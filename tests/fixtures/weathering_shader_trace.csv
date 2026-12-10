@@ -1,12 +1,12 @@
 shader,variant,declarations,fnv64
-weathering/cordon,procedural,232,0ac90edfa091b7a1
-weathering/cordon,procedural prepass,128,9e6af43760a78996
-weathering/cordon,unfiltered,232,f26a372147339a38
-weathering/masonry,procedural,249,08954870db9ec489
-weathering/masonry,procedural prepass,145,45019f2fdf72956a
-weathering/masonry,unfiltered,249,0cbf7ab4aebfda16
-weathering/hull,procedural,325,79cefc17abd3c5ca
-weathering/hull,procedural prepass,221,1d5ba60e59704ce5
-weathering/hull,unfiltered,325,4e59d5db0e019769
-weathering/wreck_check,procedural,55,bb6f184dbe7703e4
-weathering/wreck_check,unfiltered,55,bd797f24494539a7
+weathering/cordon,procedural,234,cdcf5adb9f1306cc
+weathering/cordon,procedural prepass,130,af0e025c33968b45
+weathering/cordon,unfiltered,234,5cc9357c879c8469
+weathering/masonry,procedural,250,56708dffa3396031
+weathering/masonry,procedural prepass,146,b84b6ff60fa296a4
+weathering/masonry,unfiltered,250,19d38153e7e8711e
+weathering/hull,procedural,329,9a692c8577d1b023
+weathering/hull,procedural prepass,225,0a9d00b42ad9539a
+weathering/hull,unfiltered,329,fc94784e912847ec
+weathering/wreck_check,procedural,55,2b4e3dec9d6abc1b
+weathering/wreck_check,unfiltered,55,0f76c28880499c54
