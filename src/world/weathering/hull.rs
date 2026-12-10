@@ -205,7 +205,7 @@ mod tests {
             !SHADER.contains("fn wreck_layers("),
             "one implementation, in wreck.wesl"
         );
-        assert!(SHADER.contains("s = wreck_on_hull(s, burn, world, normal, fp);"));
+        assert!(SHADER.contains("s = wreck_on_hull(s, metal, burn, world, normal, fp);"));
         assert!(SHADER.contains("paint_surface, rust_surface, set_sampler"));
     }
 
@@ -217,7 +217,7 @@ mod tests {
     fn a_wreck_takes_no_grown_rust_and_no_bare_steel_chips() {
         assert!(SHADER.contains("fn is_wreck() -> bool {\n    return wreck_state.x > 0.5;"));
         assert!(SHADER.contains(
-            "let cover = rust_cover(base, rusty, height, at, normal, fp.width, is_wreck());"
+            "let cover = rust_cover(base, metal, rusty, height, at, normal, fp.width, is_wreck());"
         ));
         let (_, cover) = SHADER
             .split_once("fn rust_cover(")
@@ -284,6 +284,78 @@ mod tests {
             3,
             "one fbm per plane, none for a plane the surface does not face"
         );
+    }
+
+    /// The shader's `metal_paint`, as the shader computes it from the shader's own numbers.
+    fn metal_paint([red, green, blue]: [f32; 3]) -> f32 {
+        let number = |name: &str| {
+            let [from, to] = shader_numbers(SHADER, name)[..] else {
+                panic!("{name} is not a pair")
+            };
+            (from, to)
+        };
+        let smoothstep = |(from, to): (f32, f32), x: f32| {
+            let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let high = red.max(green).max(blue);
+        let low = red.min(green).min(blue);
+        let saturation = (high - low) / high.max(1.0e-3);
+        let green_lead = (green - red.max(blue)) / high.max(1.0e-3);
+        let blue_lead = (blue - red.max(green)) / high.max(1.0e-3);
+        let rubber = 1.0 - smoothstep(number("NOT_RUBBER"), high);
+        let leaf = smoothstep(number("LEAFY"), green_lead);
+        let glass = smoothstep(number("GLASSY"), blue_lead)
+            * (1.0 - smoothstep(number("GLASS_SATURATION"), saturation));
+        (1.0 - rubber) * (1.0 - leaf) * (1.0 - glass)
+    }
+
+    /// Rubber, plant leaves and glass are not painted metal; paint of every colour the cars wear
+    /// is, and so is rust the model has (linear colours, read off the vehicles' atlases:
+    /// `ws_sedan` and `ws_crawler` of the workspace's `models/vehicles/medium`). Without the mask
+    /// (the first version had none) the grown patches took the windows, the tyres and the crawler's
+    /// grass tufts, and the chips turned the tyres' dark to silver.
+    #[test]
+    fn rubber_plants_and_glass_are_not_metal_and_every_paint_is() {
+        let not_metal = [
+            ("a tyre's sidewall", [0.034, 0.026, 0.019]),
+            ("the underbody's black", [0.004, 0.003, 0.001]),
+            ("a grass tuft", [0.26, 0.51, 0.03]),
+            ("moss", [0.045, 0.08, 0.02]),
+            ("a pale window", [0.30, 0.35, 0.43]),
+            ("a dark, cracked window", [0.10, 0.10, 0.115]),
+        ];
+        for (what, colour) in not_metal {
+            let metal = metal_paint(colour);
+            assert!(metal < 0.1, "{what} reads {metal} as metal");
+        }
+        let metal = [
+            ("the model's own rust", [0.46, 0.13, 0.045]),
+            ("the sedan's blue-grey paint", [0.156, 0.26, 0.305]),
+            ("the crawler's pale grey-green paint", [0.58, 0.61, 0.49]),
+            ("an olive paint", [0.10, 0.127, 0.06]),
+            ("white paint", [0.70, 0.70, 0.68]),
+            ("a neutral grey paint", [0.20, 0.20, 0.20]),
+        ];
+        for (what, colour) in metal {
+            let metal = metal_paint(colour);
+            assert!(metal > 0.9, "{what} reads {metal} as metal");
+        }
+    }
+
+    /// The grown patches are scaled by the mask and the model's own rust is not (it keys on a
+    /// hue, which no rubber, plant or glass has), and a wreck state is mixed in by it.
+    #[test]
+    fn the_mask_scales_the_grown_patches_and_the_wreck_states_and_nothing_else() {
+        assert!(SHADER.contains("let metal = metal_paint(base);"));
+        assert!(SHADER.contains("smoothstep(edge, edge + PATCH_EDGE, blotch) * metal;"));
+        assert!(SHADER.contains("let total = saturate(max(own, patches));"));
+        for lane in ["color", "roughness", "metallic"] {
+            assert!(
+                SHADER.contains(&format!("m.{lane} = mix(s.{lane}, r.{lane}, metal);")),
+                "the wreck's {lane} is mixed in by the mask"
+            );
+        }
     }
 
     /// The burn's gradient is a derivative of the colour that arrives, not of a computed value.

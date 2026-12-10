@@ -86,6 +86,17 @@ const RUSTY: vec2<f32> = vec2<f32>(0.3, 1.0);
 const RUST_HUE: vec4<f32> = vec4<f32>(0.08, 0.22, 0.70, 0.95);
 const RUST_SATURATION: vec2<f32> = vec2<f32>(0.30, 0.60);
 const RUST_BRIGHTNESS: vec4<f32> = vec4<f32>(0.02, 0.06, 0.35, 0.60);
+// What is not painted metal, read from the same base colour (the models are one atlas under one
+// material, so there is no material, node or vertex flag to ask): rubber is near black (its
+// brightness is under `NOT_RUBBER`, from all of it to none of it), a plant is green-led (green over
+// the larger of red and blue, as a share of the brightness, over `LEAFY`) and glass is a cool grey
+// (blue over the larger of red and green over `GLASSY`, and less saturated than a car's own blue
+// paint: under `GLASS_SATURATION`). Rubber, plants and glass take no grown rust and no chips, and
+// no wreck state.
+const NOT_RUBBER: vec2<f32> = vec2<f32>(0.03, 0.065);
+const LEAFY: vec2<f32> = vec2<f32>(0.25, 0.40);
+const GLASSY: vec2<f32> = vec2<f32>(0.02, 0.08);
+const GLASS_SATURATION: vec2<f32> = vec2<f32>(0.35, 0.50);
 // The share of its own rust a clean car keeps (the seed's low end).
 const OWN_RUST_MIN: f32 = 0.55;
 // Rust that grows where the model had none: bloom patches on the lower body (the first number
@@ -213,14 +224,30 @@ fn own_rust(base: vec3<f32>) -> f32 {
     return warm * orange * strong * brightness;
 }
 
+// How much of the model's colour is painted metal, 0 to 1: 0 for rubber, plant leaves and glass
+// (see `NOT_RUBBER`).
+fn metal_paint(base: vec3<f32>) -> f32 {
+    let high = max(max(base.r, base.g), base.b);
+    let low = min(min(base.r, base.g), base.b);
+    let saturation = (high - low) / max(high, 1.0e-3);
+    let green = (base.g - max(base.r, base.b)) / max(high, 1.0e-3);
+    let blue = (base.b - max(base.r, base.g)) / max(high, 1.0e-3);
+    let rubber = 1.0 - smoothstep(NOT_RUBBER.x, NOT_RUBBER.y, high);
+    let leaf = smoothstep(LEAFY.x, LEAFY.y, green);
+    let glass = smoothstep(GLASSY.x, GLASSY.y, blue)
+        * (1.0 - smoothstep(GLASS_SATURATION.x, GLASS_SATURATION.y, saturation));
+    return (1.0 - rubber) * (1.0 - leaf) * (1.0 - glass);
+}
+
 // How rusty a pixel is: x the share of it that is rust, 0 to 1, y how much of that is rust the
 // model's own colour did not have (patches of bloom that grow, thickest on the lower body, more on
 // a rustier car: `rusty`, 0 to 1). A wreck keeps its paint except where it is burnt or etched
 // (spec decision 5): it takes the model's own rust and none that grows. No derivative is taken
-// here. `at` is the position as the noise's coordinates: the world's, with the height above the
-// ground for y.
+// here. `metal` is `metal_paint`: it scales the grown patches, not the model's own rust. `at` is the
+// position as the noise's coordinates: the world's, with the height above the ground for y.
 fn rust_cover(
-    base: vec3<f32>, rusty: f32, height: f32, at: vec3<f32>, normal: vec3<f32>, w: f32, wreck: bool,
+    base: vec3<f32>, metal: f32, rusty: f32, height: f32, at: vec3<f32>, normal: vec3<f32>, w: f32,
+    wreck: bool,
 ) -> vec2<f32> {
     let own = own_rust(base) * mix(OWN_RUST_MIN, 1.0, rusty);
     if wreck {
@@ -230,7 +257,7 @@ fn rust_cover(
     let growth = rusty * mix(BLOOM_HIGH, 1.0, low);
     let blotch = biplanar_fbm(at, normal, 29.0, PATCH_PERIOD, 2, w) + 0.5;
     let edge = 0.8 - 0.7 * growth;
-    let patches = smoothstep(edge, edge + PATCH_EDGE, blotch);
+    let patches = smoothstep(edge, edge + PATCH_EDGE, blotch) * metal;
     let total = saturate(max(own, patches));
     return vec2<f32>(total, max(total - own, 0.0));
 }
@@ -338,17 +365,20 @@ fn mud_splash(
 // The wreck states on the hull: `wreck.wesl` takes and gives back the colour, roughness and
 // metallic by value, over the same two sets this shader binds. Only a wreck calls it (the lane is
 // uniform, so the branch is too); `burn` and its screen gradient `s.burn_edge` come from the top
-// of the fragment, and the jelly's height above the ground is its own, from the lane's `w`.
-fn wreck_on_hull(s: HullSurface, burn: f32, world: vec3<f32>, normal: vec3<f32>, fp: Footprint) -> HullSurface {
+// of the fragment, and the jelly's height above the ground is its own, from the lane's `w`. Only
+// the painted metal takes them (`metal`, from `metal_paint`): rubber, glass and plants keep theirs.
+fn wreck_on_hull(
+    s: HullSurface, metal: f32, burn: f32, world: vec3<f32>, normal: vec3<f32>, fp: Footprint,
+) -> HullSurface {
     var m = s;
     if is_wreck() {
         let r = wreck_layers(
             WreckSurface(s.color, s.roughness, s.metallic), burn, s.burn_edge, wreck_state, world,
             normal, fp, paint_surface, rust_surface, set_sampler,
         );
-        m.color = r.color;
-        m.roughness = r.roughness;
-        m.metallic = r.metallic;
+        m.color = mix(s.color, r.color, metal);
+        m.roughness = mix(s.roughness, r.roughness, metal);
+        m.metallic = mix(s.metallic, r.metallic, metal);
     }
     return m;
 }
@@ -394,7 +424,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The model's own colour, this car's tone on it, and how rusty this car is.
     let base = pbr_input.material.base_color.rgb * (1.0 + INSTANCE_TONE * (seed.y - 0.5));
     let rusty = mix(RUSTY.x, RUSTY.y, seed.x);
-    let cover = rust_cover(base, rusty, height, at, normal, fp.width, is_wreck());
+    let metal = metal_paint(base);
+    let cover = rust_cover(base, metal, rusty, height, at, normal, fp.width, is_wreck());
 
     let start = HullSurface(
         base,
@@ -420,7 +451,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         s = bare_metal(s, fp.width);
     }
     s = mud_splash(s, normal, height, at, wet, fp.width);
-    s = wreck_on_hull(s, burn, world, normal, fp);
+    s = wreck_on_hull(s, metal, burn, world, normal, fp);
     s = weather_layer(s, wet);
 
     pbr_input.material.base_color = vec4<f32>(s.color, pbr_input.material.base_color.a);

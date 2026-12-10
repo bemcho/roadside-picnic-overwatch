@@ -5059,7 +5059,22 @@ the stalker stands still.
   Zone's distances (x -657, 862) one low-poly facet or a few pixels of a tyre shifted it by more
   than a patch's 0.8 m, which cut a car into straight-edged chevrons and scattered a stipple
   (the round 1 walk, fixed in `weathering-fix-3`; `rain_streaks`, which the cordon and the sites
-  use, still builds its coordinate that way). A wreck takes the model's own rust and none that grows, and no
+  use, still builds its coordinate that way).
+  *The metal mask* (`metal_paint`, from the model's base colour, `weathering-fix-3`): the vehicle
+  models are one atlas under one material, so a hull has no material, node or vertex flag that
+  names its glass, tyres or plants; the colour is all there is. A texel is "not metal" where it is
+  near black (rubber: brightness from 0.03 to 0.065 in linear, `NOT_RUBBER`), green-led (a plant:
+  green over the larger of red and blue, over 0.25 to 0.4 of the brightness, `LEAFY`) or a cool
+  grey (glass: blue over the larger of red and green over 0.02 to 0.08 of the brightness, and
+  saturation under 0.35 to 0.5, `GLASSY`, `GLASS_SATURATION`; paint more saturated than that, such
+  as the sedan's own blue-grey, stays metal). Where it is not metal the grown patches are 0 (so no
+  chips: they need rust starting), and a wreck's scorch and jelly are not laid on (they are mixed in
+  by the mask, so the jelly's etch no longer turns the tyres silver). The model's own rust is
+  not masked: it keys on an orange hue that rubber, plants and glass do not have. Limits: the
+  rule is a colour rule, so a dark paint under about 0.05 reads as rubber and takes no grown rust,
+  and a pale, low-saturation blue paint would read as glass; a neutral grey and any warm or green
+  paint is metal. The numbers are tested against sample colours of the sedan's and crawler's atlases
+  (`rubber_plants_and_glass_are_not_metal_and_every_paint_is`). A wreck takes the model's own rust and none that grows, and no
   bare-steel chip: it keeps its paint except where it is burnt or etched (`is_wreck()`, the
   lane's x above 0.5, gates `rust_cover` and `bare_metal`; spec decision 5). Paint is the
   `painted_steel` micro-detail with roughness about 0.5 (the catalogue's flat 0.9 made
