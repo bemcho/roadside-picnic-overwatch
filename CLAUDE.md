@@ -386,7 +386,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Scenery (trees, rocks, reeds, tile streaming), tree falls | `world/{scenery,canopy,tree_fall}.rs` |
 | Plants (weeds, bushes, three LOD tiers) | `world/plants.rs`, `shaders/plant_wind.wesl`, `tools/build_far_plant_lods.py` |
 | Vegetation (clusters at landmarks) | `world/trees.rs` |
-| Cordons (yard, Perimeter, gates, crawl hole, belts) | `world/cordon.rs` |
+| Cordons (yard, Perimeter, gates, crawl hole, belts); the weathered cordon concrete in a procedural detail (per-panel tone and stains, the baked `concrete` grain, the weather) and Weathered paints (`Weatherable`, `PlainPaint`, the swap-and-restore, `shaders/weathering/common.wesl`) | `world/cordon.rs`, `world/weathering.rs`, `world/weathering/{shared,cordon}.rs`, `shaders/weathering/{common,cordon}.wesl`, `world/surface_sync.rs` |
 | Perimeter guns (laser scan, trespass, tracers, downed creatures) | `world/turrets.rs`, `turrets/{scan,fire,beam}.rs`, `wildlife/downed.rs`, `audio/guns.rs` |
 | Sites (Harmont map, 32 scan placements, stand-ins, relief, Institute lights, Borscht windows) | `world/{sites,map,institute,borscht}.rs` |
 | Quarry ramp (haul road, `Surface::Ramp`, collision off the cut, scan cut, `tools/plan_quarry_ramp.py`); Golden Sphere's crater road (on through the Quarry rim) | `world/{quarry_ramp,ramp_cut}.rs`, `world/{roads,terrain,sites}.rs`, `shaders/ramp_cut.wesl`, `tools/trace_crater_backdrop.py`, generated `world/pillars/{quarry_ramp,golden_crater_ramp,golden_crater_backdrop}.rs` |

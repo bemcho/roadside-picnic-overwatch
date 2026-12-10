@@ -1544,6 +1544,14 @@ model space, or the swap jumps.
   `PERIMETER_PILLAR`, or `HOLE_PILLAR` over the crawl hole).
 - `show_with_wall` (`:949`) hides anything `OnWall` (the guns) whose chunk is
   not drawn.
+- **Weathered concrete** (procedural detail only). `wall_chunks` numbers every
+  panel (`Panel::index`); `WallModel::batch` on the box (`WallModel::weathered`)
+  also writes `ATTRIBUTE_UV_1` = (panel number, `y * rise`: height above the
+  panel's foot), a Perimeter panel's number carrying `TALL_PANEL_FLAG`. The box
+  chunk spawns with `Weatherable::Cordon` and its `PlainPaint`; `weather_new_paint`
+  and `follow_surface_detail` (`world/weathering/shared.rs`) swap it to
+  `CordonMaterial` (`shaders/weathering/cordon.wesl`) in a procedural detail and
+  back in classic. See `doc/world-reference.md` *Cordons* and *Weathered paints*.
 - **Booms** (`lift_booms`, `:665`) open for an `InstitutePass` holder within
   40 m (the Institute gate) or the stalker (the yard gate, or leaving the Zone),
   and swap their collider to an empty slice once lifted past 0.7. The lowered

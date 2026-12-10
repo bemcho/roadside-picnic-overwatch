@@ -317,7 +317,7 @@ flowchart LR
 | Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
 | Streaming | `src/world/landscape.rs`, `scenery.rs` | Async terrain build, LOD swaps, 3x3 scenery/collider streaming |
 | Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
-| Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`) |
+| Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`); the box's batch also writes a second UV lane (panel number, height above the foot) that the weathered concrete reads (`world/weathering/cordon.rs`) |
 | Vegetation | `src/world/trees.rs`, `canopy.rs`, `plants.rs` | Imported trees, dense woods and weeds/bushes (no procedural ones), LOD tiers, wind, fall |
 | Map dressing | `src/world/map.rs`, `town.rs`, `railway.rs`, `marsh.rs`, `rocks.rs` | Harmont map projection, New Harmont, kit-laid railway, marsh props, big rocks |
 | Cordon guards | `src/world/guards.rs` | Two pacing, rigged UN soldiers at each gate and five sentries by the checkpoints |
@@ -338,7 +338,7 @@ flowchart LR
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur on `gt_npc`'s `Follow`, his orders (X, Z), pace and the trail line (`arthur.rs`, `arthur/look.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
-| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points |
+| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`) |
 
 ## State and lifecycle
 
@@ -1863,6 +1863,23 @@ baked `concrete` set over them past the door (`apron_concrete`; classic returns
 `deck` untouched). The shell holds the set's three maps (bindings 130-133) only
 in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
 shell binds the fallback image.
+
+A model that ships as one atlas on a plain `StandardMaterial` (the cordon's box;
+later site scans, vehicles and wrecks) gets its procedural look through a weathered
+paint instead (`world/weathering.rs`): an extension of `StandardMaterial` that
+implements `Weathering`, a shader that starts from `pbr_input_from_standard_material`
+(the model's own colour, normal map, vertex colour and parallax stay) and imports
+`package::shaders::weathering::common` (world-projected sets that only modulate
+luminance, the footprint, `facing_wet`, `rain_streaks`, `foot_grime`,
+`instance_seed`), and a `Weatherable` tag on the meshes it draws. Spawn the mesh with
+its `StandardMaterial`, the tag and `PlainPaint` (`weatherable(family, &paint)`); the
+shared systems swap it to the family's material while the detail is procedural
+and restore the plain paint in classic, so classic is today's pixels by construction
+and costs nothing. Register the family with a `MaterialPlugin`, `add_family::<E>` and
+`sync_weathering_weather::<E>` in `WeatheringPlugin`, and add its variants to
+`WEATHERING` in `tests/terrain_shader.rs` (never to the stock `MATERIALS`, whose
+fixture is not edited). Take derivatives of the world position only, at the top; never
+`dpdx` a computed value.
 
 The surface maps are baked, not photographed. `gt_surface::bake` (run by the ignored
 test `bake_surface_maps` in `src/surface/mod.rs`, like the world dumps) writes each set as float
