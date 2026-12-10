@@ -432,9 +432,129 @@ mod tests {
         assert!(near_the_origin < 0.5, "{near_the_origin} widths at 17");
     }
 
-    /// The fix: the streaks take the world's own horizontal coordinate of the vertical plane the
-    /// face looks at most, which no normal turns. A version that builds it from the normal again
-    /// (`side`, `dot(world.xz, side)`) fails this.
+    /// `across_the_face` in Rust: the world's horizontal coordinate of the vertical plane the face
+    /// looks at most (`at` is the position's (x, z), the normal's (x, z) its azimuth's cosine and
+    /// sine).
+    fn across_the_face(at: Vec2, azimuth: f32) -> f32 {
+        let normal = Vec2::from_angle(azimuth);
+        if normal.x.abs() >= normal.y.abs() {
+            at.y
+        } else {
+            at.x
+        }
+    }
+
+    /// B2 of the round 1 review: the masonry's stain columns and the cordon's stains used the same
+    /// coordinate as the streaks did, built from the normal. At the sites' distances (the Institute
+    /// at x 853, the yard at 868, the convoy at -657) a turn of 0.002 rad moved it by 1.1 to 5.5
+    /// columns (more at the larger x and on a taller lattice), so the 4x difference of the Garage and the brick factory showed chevrons and the
+    /// Institute a stipple. The world's coordinate does not move at all with the turn. The old
+    /// formula is `across_from_the_normal`, so this describes the old code (it passes with or
+    /// without the shader change; the pin below is the one that fails).
+    #[test]
+    fn a_stain_coordinate_from_the_world_does_not_move_with_a_small_turn_of_the_normal() {
+        let columns = [
+            shader_numbers(
+                include_str!("../../../assets/shaders/weathering/masonry.wesl"),
+                "STAIN_COLUMN",
+            )[0],
+            shader_numbers(
+                include_str!("../../../assets/shaders/weathering/cordon.wesl"),
+                "STAIN_COLUMN",
+            )[0],
+        ];
+        for column in columns {
+            for at in [
+                Vec2::new(853.0, 480.0),
+                Vec2::new(868.0, -62.0),
+                Vec2::new(-657.0, -143.0),
+            ] {
+                // Well away from the 45 degrees where the face changes the plane it looks at.
+                for azimuth in [0.0, 0.7, 1.2, 2.5] {
+                    let old = (across_from_the_normal(at, azimuth)
+                        - across_from_the_normal(at, azimuth + 0.002))
+                    .abs();
+                    let new =
+                        (across_the_face(at, azimuth) - across_the_face(at, azimuth + 0.002)).abs();
+                    assert_eq!(
+                        new, 0.0,
+                        "the world's coordinate at {at}, azimuth {azimuth}"
+                    );
+                    assert!(
+                        old / column > 1.0,
+                        "{} columns at {at}, azimuth {azimuth}",
+                        old / column
+                    );
+                }
+            }
+        }
+    }
+
+    /// No weathering shader builds an along-the-face coordinate from the normal's azimuth: not the
+    /// `side` vector `(-n.z, n.x)`, not `dot(world.xz, side)`, not an `atan`. It was the hull's (fix
+    /// 3), the rain's (fix 4) and the masonry's and the cordon's (fix 5). Fails with the stain
+    /// columns of `masonry.wesl` and `cordon.wesl` as they were.
+    #[test]
+    fn no_weathering_shader_builds_a_coordinate_from_the_normals_azimuth() {
+        let shaders = [
+            ("common", COMMON),
+            (
+                "cordon",
+                include_str!("../../../assets/shaders/weathering/cordon.wesl"),
+            ),
+            (
+                "hull",
+                include_str!("../../../assets/shaders/weathering/hull.wesl"),
+            ),
+            (
+                "masonry",
+                include_str!("../../../assets/shaders/weathering/masonry.wesl"),
+            ),
+            (
+                "wreck",
+                include_str!("../../../assets/shaders/weathering/wreck.wesl"),
+            ),
+        ];
+        for (name, source) in shaders {
+            let code: String = source
+                .lines()
+                .map(|line| line.split("//").next().unwrap_or(""))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(!code.contains("dot(world.xz"), "{name}: dot(world.xz, ...)");
+            for word in code.split(|c: char| !c.is_alphanumeric() && c != '_') {
+                assert!(
+                    !matches!(word, "side" | "atan" | "atan2"),
+                    "{name}: `{word}`"
+                );
+            }
+        }
+    }
+
+    /// The columns and the streaks are laid on the world's coordinates, through the two shared
+    /// functions: the masonry's dirt on `vertical_fbm`, the cordon's stains and moss on
+    /// `across_the_face`, the rain on `vertical_fbm` (fails without the change).
+    #[test]
+    fn the_columns_streaks_and_stains_take_their_coordinate_from_the_shared_world_functions() {
+        let masonry = include_str!("../../../assets/shaders/weathering/masonry.wesl");
+        assert!(masonry.contains("vertical_fbm(world, normal, 61.0 * seed, height / STAIN_STRETCH, STAIN_COLUMN, 2, 2.0 * w)"));
+        let cordon = include_str!("../../../assets/shaders/weathering/cordon.wesl");
+        assert!(cordon.contains("let across = across_the_face(world, normal);"));
+        let vertical = function("vertical_fbm");
+        assert!(vertical.contains("plane_shares(vec3<f32>(normal.x, 0.0, normal.z))"));
+        assert!(vertical.contains("fbm(vec2<f32>(world.z + offset, up), period, octaves, w)"));
+        assert!(vertical.contains("fbm(vec2<f32>(world.x + offset, up), period, octaves, w)"));
+        assert_eq!(vertical.matches("fbm(").count(), 2, "one per plane");
+        assert!(!vertical.contains("dpdx") && !vertical.contains("dpdy"));
+        assert!(
+            function("across_the_face")
+                .contains("select(world.x, world.z, abs(normal.x) >= abs(normal.z))")
+        );
+    }
+
+    /// The streaks: the world's coordinate through `vertical_fbm`, the same width, stretch, fade,
+    /// smoothstep and vertical weight as before. A version that builds the coordinate from the
+    /// normal again fails this and the pin above.
     #[test]
     fn the_rain_streaks_take_the_worlds_coordinates_and_not_one_built_from_the_normal() {
         let streaks = function("rain_streaks");
@@ -442,22 +562,13 @@ mod tests {
             !streaks.contains("side") && !streaks.contains("dot(world.xz"),
             "an along-the-face coordinate"
         );
-        assert!(streaks.contains("plane_shares(vec3<f32>(normal.x, 0.0, normal.z))"));
-        assert!(streaks.contains("if share.x > 0.0 {") && streaks.contains("if share.z > 0.0 {"));
-        // A face looking along x runs its streaks across z, one looking along z across x; both
-        // stretch along the height, and the octaves fade early as before.
-        assert!(streaks.contains("fbm(vec2<f32>(world.z, up), STREAK_WIDTH, 2, 2.0 * w)"));
-        assert!(streaks.contains("fbm(vec2<f32>(world.x, up), STREAK_WIDTH, 2, 2.0 * w)"));
-        assert!(streaks.contains("let up = world.y / STREAK_STRETCH;"));
+        assert!(streaks.contains(
+            "vertical_fbm(world, normal, 0.0, world.y / STREAK_STRETCH, STREAK_WIDTH, 2, 2.0 * w)"
+        ));
         assert!(streaks.contains("smoothstep(0.45, 0.7, streaks)"));
         assert!(
             streaks.contains("1.0 - smoothstep(0.3, 0.6, abs(normal.y))"),
             "none on a face that looks up"
-        );
-        assert_eq!(
-            streaks.matches("fbm(").count(),
-            2,
-            "one fbm per plane, none for a plane the face does not look at"
         );
         assert!(!streaks.contains("dpdx") && !streaks.contains("dpdy"));
         assert_eq!(shader_numbers(COMMON, "STREAK_WIDTH"), [0.12]);
