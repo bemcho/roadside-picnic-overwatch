@@ -211,7 +211,10 @@ mod tests {
         assert!(SHADER.contains(
             "import package::shaders::weathering::wreck::{WreckSurface, burn_of_shade, wreck_layers};"
         ));
-        assert!(!SHADER.contains("fn wreck_layers("), "one implementation, in wreck.wesl");
+        assert!(
+            !SHADER.contains("fn wreck_layers("),
+            "one implementation, in wreck.wesl"
+        );
         assert!(SHADER.contains("s = wreck_on_hull(s, burn, world, normal, fp);"));
         assert!(SHADER.contains("paint_surface, rust_surface, set_sampler"));
     }
