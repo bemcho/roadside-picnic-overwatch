@@ -151,13 +151,6 @@ const STREAK_COLUMN: f32 = 0.05;
 // Paint barely drinks: how much the rain darkens it.
 const PAINT_POROSITY: f32 = 0.2;
 
-// TEMPORARY (H2 decomposition): bit 1 walls off, 2 plates off, 4 apron off, 8 floor_paint and wall_kick off.
-const DEBUG_OFF: u32 = 15u;
-
-fn skipped() -> FloorSurface {
-    return FloorSurface(vec3<f32>(0.1), 0.5, 0.0, vec3<f32>(0.0, 1.0, 0.0), 1.0);
-}
-
 // A line along z at x = line.x, from z = line.y to line.z.
 fn walkway(p: vec2<f32>, line: vec3<f32>) -> f32 {
     let along = band(p.y - 0.5 * (line.y + line.z), 0.5 * (line.z - line.y));
@@ -820,16 +813,13 @@ fn deck_surface(p: vec2<f32>, world: vec2<f32>, screen: Screen, paint: FloorPain
     let footprint = max(length(p_dx), length(p_dy));
     let weight = saturate((p.y - APRON_Z) / max(footprint, 0.002) + 0.5);
     if weight >= 1.0 {
-        if (DEBUG_OFF & 4u) != 0u { return skipped(); }
         return apron_concrete(p, world, footprint, p_dx, p_dy);
     }
-    var plates = skipped();
-    if (DEBUG_OFF & 2u) == 0u { plates = floor_surface(p, p_dx, p_dy, paint); }
+    let plates = floor_surface(p, p_dx, p_dy, paint);
     if weight <= 0.0 {
         return plates;
     }
-    var apron = skipped();
-    if (DEBUG_OFF & 4u) == 0u { apron = apron_concrete(p, world, footprint, p_dx, p_dy); }
+    let apron = apron_concrete(p, world, footprint, p_dx, p_dy);
     var floor_out: FloorSurface;
     floor_out.color = mix(plates.color, apron.color, weight);
     floor_out.roughness = mix(plates.roughness, apron.roughness, weight);
@@ -880,12 +870,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     screen.grime_uv = grime_uv;
     screen.grime_dx = dpdx(grime_uv);
     screen.grime_dy = dpdy(grime_uv);
-    var paint: FloorPaint;
-    var kick = vec2<f32>(0.0);
-    if (DEBUG_OFF & 8u) == 0u {
-        paint = floor_paint(p);
-        kick = wall_kick(local, normal);
-    }
+    let paint = floor_paint(p);
+    let kick = wall_kick(local, normal);
 
     var color = pbr_input.material.base_color.rgb;
     var roughness = pbr_input.material.perceptual_roughness;
@@ -893,7 +879,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Walls: the scan's panels and grime repainted in steel grey, darker
     // toward the floor, with a hazard band along their foot.
-    if on_wall > 0.0 && (DEBUG_OFF & 1u) == 0u {
+    if on_wall > 0.0 {
         let wall = wall_surface(local, normal, pbr_input.N, screen, kick);
         color = mix(color, wall.color, on_wall);
         roughness = mix(roughness, wall.roughness, on_wall);
