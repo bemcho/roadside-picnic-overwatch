@@ -5031,8 +5031,12 @@ the stalker stands still.
   masonry's and hull's fragments end with it, as the hangar shell's does). `tests/terrain_shader.rs` compiles the cordon's, the masonry's and the hull's three
   variants each (and the masonry's without the visibility-range dither) and a
   shader that calls every function of `common` (`weathering_common_compiles_*`),
-  and its trace is `tests/fixtures/weathering_shader_trace.csv` (the stock fixture is
-  never edited).
+  and its trace is `tests/fixtures/weathering_shader_trace.csv`, recorded at integration (the
+  stock fixture is never edited).
+  A mesh whose plain paint has not loaded when it appears is left plain and tried again only
+  when the detail changes (`weather_new_paint` sees a mesh once; the vehicles', scans' and cordon's
+  materials are loaded with them, so it does not happen there); the swaps are `try_` commands, so a
+  mesh that despawns in `Update` is not an error.
   *Hull metal* (`weathering/hull.rs` `HullMetal`, `shaders/weathering/hull.wesl`): the
   abandoned vehicles in a procedural detail. The ten vehicle props
   (`ZoneProp::is_vehicle`: sedan, station wagon, quarry truck, crawler, galosh, boxcar,
@@ -5218,15 +5222,18 @@ the stalker stands still.
   sets (`src/surface/sets.rs`, `sets::ROADSIDE`, baked by `bake_surface_maps` after the stock ones,
   encoded by the same `encode_surface_maps.py`; `Masonry` loads plaster and bitumen, the hulls read `rust`) are `plaster` (2 m tile, 2048
   squared: 0.98 mm; sand grain 1 to 3 mm, trowel swirl, mottle and crazing; A the cracks, 3 mm wide in
-  slabs of 0.7 m, with a gentle noise under them, spread evenly so a shader's threshold is the share
-  shown; mean albedo 0.42), `bitumen` (2 m, 1024 squared: 1.95 mm; granules 2 to 4 mm, blisters 2 to 6 cm,
+  slabs of 0.7 m, with a gentle noise (the mottle) under them, spread evenly: the cracks are about 1 %
+  of the texels and take only the top ranks, so they are A above about 0.99, and everything below is
+  mottle, not cracks: a threshold of 0.1 to 0.3 would draw the mottle as blotches; mean albedo 0.42), `bitumen` (2 m, 1024 squared: 1.95 mm; granules 2 to 4 mm, blisters 2 to 6 cm,
   splits; A the blisters and splits, 0 elsewhere; mean 0.05) and `rust` (1.5 m, 2048 squared: 0.73 mm;
   scale plates 6 to 20 mm, flakes 3 to 8 mm, pits, a bloom; A the flake field with the bloom under it,
   spread evenly; mean (0.20, 0.10, 0.05)). They are courseless and meant to modulate the model's own
   brightness only (the shaders take a set's relative luminance), so the mean albedo is a normaliser.
   No `fired_clay`: the brick and the Old Factory use `concrete`. Golden trace:
   `tests/fixtures/surface_bake_trace_roadside.csv` (3 sets x 3 runs x 6 files), separate from the stock
-  `surface_bake_trace.csv`, which is never touched. `soil` and `grass` keep the
+  `surface_bake_trace.csv`, which is never touched; it and `weathering_shader_trace.csv` are recorded
+  at integration, after the bake and the shader compiles pass (until then their tests are ignored or
+  fail on the missing file). `soil` and `grass` keep the
   scales the terrain shader reads from the swatches they
   replace: R (occlusion) with a mean of 0.45 (`occlusion_mean`, about the
   classic maps' 0.41 earth and 0.46 grass: the cavities alone leave 0.93 and

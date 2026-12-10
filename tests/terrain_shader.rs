@@ -526,7 +526,7 @@ fn record_weathering_shader_trace() {
 
 /// The weathered paints' composed shaders against the committed recording, line for line.
 #[test]
-#[ignore = "fixture recorded at integration"]
+#[ignore = "resolves Bevy's shaders from the cargo registry"]
 fn weathering_shader_trace_matches_the_fixture() {
     let replayed = rows_of(&WEATHERING);
     let path = concat!(

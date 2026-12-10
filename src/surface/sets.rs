@@ -108,6 +108,8 @@ fn plaster(sample: &Sample) -> Texel {
         roughness: saturate(0.88 + 0.06 * wash - 0.08 * sand.cover),
         // The mottle under the crack keeps the values apart: a field flat at 0 away from the
         // cracks would be ranked by texel order when it is spread evenly.
+        // The cracks are about 1 % of the texels and take the top ranks (A above about 0.99);
+        // below that is mottle, which a shader must not threshold as cracks.
         extra: saturate(0.65 * crack + 0.35 * (0.5 + 0.5 * mottle)),
     }
 }

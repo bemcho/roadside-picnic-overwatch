@@ -1938,16 +1938,16 @@ from it, `tools/bake_helipad.py`) and the terrain `soil`, `grass`, `mud` and
 | `grass` (open ground, in place of `grass_*`) | 3 m | 1.46 mm | the moss |
 | `mud` (the balds) | 3 m, 1024 px | 2.9 mm | the troughs' water film |
 | `asphalt` (roads, streets, plaza) | 2 m | 0.98 mm | the polished aggregate tops |
-| `plaster` (Roadside's; rendered walls to come) | 2 m | 0.98 mm | the crazing cracks, spread evenly |
-| `bitumen` (Roadside's; roofs to come) | 2 m, 1024 px | 1.95 mm | the blisters and splits |
-| `rust` (Roadside's; vehicle metal to come) | 1.5 m | 0.73 mm | the flake field, spread evenly |
+| `plaster` (Roadside's; rendered walls) | 2 m | 0.98 mm | the crazing cracks (the top ranks, A above about 0.99), the mottle under them, spread evenly |
+| `bitumen` (Roadside's; the scans' roofs) | 2 m, 1024 px | 1.95 mm | the blisters and splits |
+| `rust` (Roadside's; vehicle metal) | 1.5 m | 0.73 mm | the flake field, spread evenly |
 
 The three of Roadside's are courseless micro-detail made only of the crate's public `patterns` and
 `torus` functions (`stones` for grains, flakes, pits and blisters: `Sample::worley` is private),
 for a shader to modulate the model's own brightness by: a set's `albedo` is the mean the bake
 normalises to, not a colour to be seen. Their golden trace is its own fixture,
-`tests/fixtures/surface_bake_trace_roadside.csv` (`surface_bake_trace_roadside_matches_the_fixture`),
-so the stock one stays byte for byte.
+`tests/fixtures/surface_bake_trace_roadside.csv` (`surface_bake_trace_roadside_matches_the_fixture`,
+recorded at integration, after the bake), so the stock one stays byte for byte.
 
 The terrain takes its six grass and earth maps by detail: `assets::ground_maps`
 names the swatches in classic and the baked sets otherwise, `GroundLayers::draw_ground_at`

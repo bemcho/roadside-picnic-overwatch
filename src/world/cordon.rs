@@ -603,13 +603,14 @@ pub(super) fn prepare_cordon(
         &gltf_materials,
         assets::CORDON_WALL_SANDBAGS,
     );
+    let [wall, wire, bags] = wall_models(wall, wire, bags);
     commands.insert_resource(Cordon {
         root,
         chunks: wall_chunks(),
         shown: HashMap::default(),
         solid: HashMap::default(),
         wall: WallPart {
-            model: wall.weathered(),
+            model: wall,
             paint: materials.add(concrete),
         },
         wire: WallPart {
@@ -617,10 +618,16 @@ pub(super) fn prepare_cordon(
             paint: materials.add(steel),
         },
         sandbags: WallPart {
-            model: bags.sandbags(),
+            model: bags,
             paint: materials.add(cloth),
         },
     });
+}
+
+/// The wall's three models as the cordon runs them: only the box is weathered (its batches carry
+/// the panel lane), and the sandbags lie on the ground.
+fn wall_models(wall: WallModel, wire: WallModel, bags: WallModel) -> [WallModel; 3] {
+    [wall.weathered(), wire, bags.sandbags()]
 }
 
 /// The preloaded model and paint of one of the wall's GLBs.
@@ -1643,9 +1650,11 @@ mod tests {
     #[test]
     fn only_the_box_is_weathered() {
         // The box's batches carry the lane; the wire's and the bags' do not (they keep plain paint).
-        assert!(test_wall().weathered().lanes);
-        assert!(!test_wall().lanes);
-        assert!(!test_bags().lanes);
+        // The models are made the way `prepare_cordon` makes them.
+        let [wall, wire, bags] = wall_models(test_wall(), test_wall(), test_bags());
+        assert!(wall.lanes);
+        assert!(!wire.lanes);
+        assert!(!bags.lanes);
     }
 
     #[test]
