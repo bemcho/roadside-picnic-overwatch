@@ -1,6 +1,6 @@
 //! Weathered paint: the procedural detail's look for the models that ship as one atlas and a plain
-//! `StandardMaterial`: the cordon's concrete and the abandoned vehicles' hulls now; the site
-//! buildings and the wrecks after them, on the same seam.
+//! `StandardMaterial`: the cordon's concrete, the site buildings, the abandoned vehicles' hulls
+//! and the wrecks' scorch and jelly, on the same seam.
 //!
 //! A model's own colour stays the base. A baked set, projected on the world, only lightens and
 //! darkens it; the live layers (panels that differ, stains, grime, the weather by the way a face
@@ -10,13 +10,16 @@
 //! `common`, a `Weatherable` tag on the meshes it draws, and its `MaterialPlugin`, `add_family`
 //! and weather sync registered below.
 //!
-//! The families so far: the cordon's concrete box (`cordon`), and the site buildings' and
-//! checkpoints' scans in plaster, concrete and bitumen (`masonry`).
+//! The families so far: the cordon's concrete box (`cordon`), the site buildings' and
+//! checkpoints' scans in plaster, concrete and bitumen (`masonry`), and the vehicles' paint and
+//! rust (`hull`). A wreck's look belongs to one instance, so `wreck` draws it through the hull's
+//! material with a lane of its own, outside the shared swap.
 
 mod cordon;
 mod hull;
 mod masonry;
 mod shared;
+mod wreck;
 
 use bevy::pbr::MaterialPlugin;
 use bevy::prelude::*;
@@ -31,6 +34,7 @@ pub(super) use masonry::{Masonry, MasonryMaterial, MasonryScan, SiteLook, Walls}
 #[cfg(test)]
 pub(super) use shared::PlainPaint;
 pub(super) use shared::{Weatherable, Weathered, Weathering, add_family, weatherable};
+pub(crate) use wreck::{WreckLook, WreckLookKind, wreck_lane};
 
 /// Registers the weathered families' materials, swaps and weather.
 pub(super) struct WeatheringPlugin;
@@ -42,6 +46,7 @@ impl Plugin for WeatheringPlugin {
             MaterialPlugin::<MasonryMaterial>::default(),
             MaterialPlugin::<HullMaterial>::default(),
         ));
+        wreck::add_wreck_paint(app);
         add_family::<CordonConcrete>(app);
         add_family::<Masonry>(app);
         add_family::<HullMetal>(app);

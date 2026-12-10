@@ -140,6 +140,34 @@ fn fragment(
 ",
 );
 
+/// A shader that exists only here, for the wrecks' states (`wreck.wesl`): the way `hull.wesl` calls
+/// them, with the surface's fields by value and the sets as the hull binds them. A compile of
+/// `wreck` alone would leave out every function nothing calls.
+const WRECK_CHECK: (&str, &str) = (
+    "shaders/weathering/wreck_check",
+    r"
+import package::shaders::weathering::common::footprint;
+import package::shaders::weathering::wreck::{WreckSurface, burn_of_shade, wreck_layers};
+@group(constants::MATERIAL_BIND_GROUP) @binding(200) var paint_surface: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(201) var rust_surface: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(202) var samp: sampler;
+@fragment
+fn fragment(
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) shade: f32,
+    @location(3) wreck: vec4<f32>,
+) -> @location(0) vec4<f32> {
+    let fp = footprint(world);
+    let burn = burn_of_shade(shade);
+    let slope = fwidth(burn);
+    let hull = WreckSurface(vec3<f32>(0.5), 0.9, 0.0);
+    let lit = wreck_layers(hull, burn, slope, wreck, world, normal, fp, paint_surface, rust_surface, samp);
+    return vec4<f32>(lit.color, lit.roughness + lit.metallic);
+}
+",
+);
+
 struct Registry {
     constants: String,
 }
@@ -198,8 +226,10 @@ impl Resolver for Registry {
         }
         if path.origin == PathOrigin::Absolute {
             let name = path.components.join("/");
-            if name == COMMON_CHECK.0 {
-                return Ok(Cow::Borrowed(COMMON_CHECK.1));
+            for (check, source) in [COMMON_CHECK, WRECK_CHECK] {
+                if name == check {
+                    return Ok(Cow::Borrowed(source));
+                }
             }
             let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
             let file = root.join("assets").join(format!("{name}.wesl"));
@@ -304,6 +334,8 @@ variants! {
     weathering_hull_compiles_unfiltered: "shaders/weathering/hull", "unfiltered", [UNFILTERED, DITHER];
     weathering_common_compiles_every_function: "shaders/weathering/common_check", "forward", [PROCEDURAL];
     weathering_common_compiles_every_function_unfiltered: "shaders/weathering/common_check", "unfiltered", [UNFILTERED];
+    weathering_wreck_compiles_procedural: "shaders/weathering/wreck_check", "procedural", [PROCEDURAL];
+    weathering_wreck_compiles_unfiltered: "shaders/weathering/wreck_check", "unfiltered", [UNFILTERED];
 }
 
 /// The library's module prefix is the one wesl's default mangler gives, so it cannot drift.
@@ -339,7 +371,7 @@ const MATERIALS: [(&str, &str, &[&[&str]]); 11] = [
 
 /// The weathered paints' variants, as the game draws them: a procedural detail only (a classic
 /// cordon keeps its plain material), so no classic variant. Each family's rows go at the end.
-const WEATHERING: [(&str, &str, &[&[&str]]); 9] = [
+const WEATHERING: [(&str, &str, &[&[&str]]); 11] = [
     (
         "shaders/weathering/cordon",
         "procedural",
@@ -386,6 +418,17 @@ const WEATHERING: [(&str, &str, &[&[&str]]); 9] = [
         "shaders/weathering/hull",
         "unfiltered",
         &[UNFILTERED, DITHER],
+    ),
+    // The wrecks' states, through the check shader that calls them (`WRECK_CHECK`).
+    (
+        "shaders/weathering/wreck_check",
+        "procedural",
+        &[PROCEDURAL],
+    ),
+    (
+        "shaders/weathering/wreck_check",
+        "unfiltered",
+        &[UNFILTERED],
     ),
 ];
 

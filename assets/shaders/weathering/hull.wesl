@@ -12,8 +12,8 @@
 // interpolated (the world position, the world normal and the vertex burn); every layer after
 // them is skipped where its weight or its fade is 0 and samples with `textureSampleGrad`.
 //
-// The wreck states (scorch, heat, jelly) have their own whole function, `wreck_layers`, below: an
-// abandoned vehicle's `wreck` lane is 0 and the function returns its surface as it was.
+// The wreck states (scorch, heat, jelly) are `wreck.wesl`'s `wreck_layers`, called through
+// `wreck_on_hull` below: an abandoned vehicle's `wreck` lane is 0 and it is not called at all.
 import bevy_pbr::render::{
     mesh_functions::get_world_from_local,
     pbr_fragment::pbr_input_from_standard_material,
@@ -21,6 +21,7 @@ import bevy_pbr::render::{
 };
 import gt_surface::plugin::filter::{roughen, shows, specular_aa};
 import gt_surface::plugin::noise::fbm;
+import package::shaders::weathering::wreck::{WreckSurface, burn_of_shade, wreck_layers};
 import package::shaders::weathering::common::{
     Footprint, biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, instance_seed,
     modulate, whiteout,
@@ -163,11 +164,11 @@ fn fade_with_distance(in: VertexOutput) {
 fn fade_with_distance(in: VertexOutput) {}
 
 // How burnt a wreck's hull is here, from 0 to 1: `gt_vfx`'s scorch is the vertex colour
-// `shade = 1 - 0.9 * burn`, so the burn is read back from it for no new data. 0 on a mesh
-// without vertex colours.
+// `shade = 1 - 0.9 * burn`, so the burn is read back from it (`burn_of_shade`, which owns the
+// 0.9) for no new data. 0 on a mesh without vertex colours.
 @if(VERTEX_COLORS)
 fn vertex_burn(in: VertexOutput) -> f32 {
-    return saturate((1.0 - in.color.r) / 0.9);
+    return burn_of_shade(in.color.r);
 }
 @else
 fn vertex_burn(in: VertexOutput) -> f32 {
@@ -318,13 +319,22 @@ fn mud_splash(
     return m;
 }
 
-// The wreck states' layer: the scorch and heat of a burnt hull, the jelly's etch. `burn` is how
-// burnt the hull is here (0 to 1, 0 for an abandoned vehicle), `wreck` the lane `wreck_state`, `height`
-// the pixel's height above the hull's ground in meters, `w` the footprint's width. A whole
-// function of its own, so the wreck task replaces this body and nothing else: it
-// returns the surface as it was.
-fn wreck_layers(s: HullSurface, burn: f32, wreck: vec4<f32>, height: f32, w: f32) -> HullSurface {
-    return s;
+// The wreck states on the hull: `wreck.wesl` takes and gives back the colour, roughness and
+// metallic by value, over the same two sets this shader binds. Only a wreck calls it (the lane is
+// uniform, so the branch is too); `burn` and its screen gradient `s.burn_edge` come from the top
+// of the fragment, and the jelly's height above the ground is its own, from the lane's `w`.
+fn wreck_on_hull(s: HullSurface, burn: f32, world: vec3<f32>, normal: vec3<f32>, fp: Footprint) -> HullSurface {
+    var m = s;
+    if wreck_state.x > 0.5 {
+        let r = wreck_layers(
+            WreckSurface(s.color, s.roughness, s.metallic), burn, s.burn_edge, wreck_state, world,
+            normal, fp, paint_surface, rust_surface, set_sampler,
+        );
+        m.color = r.color;
+        m.roughness = r.roughness;
+        m.metallic = r.metallic;
+    }
+    return m;
 }
 
 // What rain does to the hull: it darkens a little, rust more than paint, and glosses on the
@@ -392,7 +402,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var s = blend_layers(painted, rusted, cover.x);
     s = bare_metal(s, fp.width);
     s = mud_splash(s, normal, height, q, wet, fp.width);
-    s = wreck_layers(s, burn * step(0.5, wreck_state.x), wreck_state, height, fp.width);
+    s = wreck_on_hull(s, burn, world, normal, fp);
     s = weather_layer(s, wet);
 
     pbr_input.material.base_color = vec4<f32>(s.color, pbr_input.material.base_color.a);

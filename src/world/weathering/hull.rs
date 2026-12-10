@@ -6,8 +6,8 @@
 //!
 //! The extension is made once for each vehicle look's paint (`shared::PaintCache`): a look's
 //! rows, and its near and far tiers, share it; each car's own rust and tone come from its
-//! position in the shader. The `wreck` lane is 0 for an abandoned vehicle; the wreck states
-//! fill it later.
+//! position in the shader. The `wreck` lane is 0 for an abandoned vehicle; a wreck's materials
+//! (`wreck.rs`) fill it and `wreck.wesl` lays its scorch or jelly on the hull's surface.
 
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
@@ -204,14 +204,16 @@ mod tests {
         assert_eq!(numbers("RUST_COLOR"), RUST.albedo);
     }
 
-    /// B3 replaces the body of `wreck_layers` and nothing else, so its signature is the one the
-    /// two tasks agreed, and the fragment calls it.
+    /// The wreck states are `wreck.wesl`'s one `wreck_layers`: the hull imports it and calls it
+    /// through `wreck_on_hull` over the sets it binds, and keeps no copy or stub of its own.
     #[test]
-    fn the_wreck_states_have_a_whole_function_of_their_own_that_the_fragment_calls() {
+    fn the_wreck_states_are_wreck_wesls_one_function_that_the_fragment_calls() {
         assert!(SHADER.contains(
-            "fn wreck_layers(s: HullSurface, burn: f32, wreck: vec4<f32>, height: f32, w: f32) -> HullSurface {\n    return s;\n}"
+            "import package::shaders::weathering::wreck::{WreckSurface, burn_of_shade, wreck_layers};"
         ));
-        assert!(SHADER.contains("s = wreck_layers(s, "));
+        assert!(!SHADER.contains("fn wreck_layers("), "one implementation, in wreck.wesl");
+        assert!(SHADER.contains("s = wreck_on_hull(s, burn, world, normal, fp);"));
+        assert!(SHADER.contains("paint_surface, rust_surface, set_sampler"));
     }
 
     #[test]

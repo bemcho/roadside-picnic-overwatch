@@ -26,14 +26,16 @@ use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
 use super::footprint::FOOTPRINTS;
 use super::hulls::{HullEffect, HullKind, HullStruck, strands_crew};
-use super::wreck::{Deformation, Encounter, Hull, VertexData, choose};
+use super::wreck::{Deformation, Encounter, Hull, VertexData, choose, mix};
 use super::{AnomalyKind, Condition, Fleet, ZoneRoot};
 use crate::player::vehicle::{
     Carrier, HullModel, Seat, Solids, Vehicle, clear_exit, grounded_idle,
 };
 use crate::player::{Driving, Galosh, Locomotion, Player, Respawn};
 use crate::save::SavedProgress;
-use crate::world::{Collider, Recoverable, Terrain, parked_car};
+use crate::world::{
+    Collider, Recoverable, Terrain, WreckLook, WreckLookKind, parked_car, wreck_lane,
+};
 
 /// The most wrecks the Zone keeps; a new one past it clears the oldest.
 pub(crate) const WRECK_CAP: usize = 16;
@@ -51,6 +53,9 @@ const MORPH_COMPONENTS: usize = 2048 * 2048;
 /// then each keyframe), so the carrier's 209k vertices spread over frames:
 /// about 5 ms a frame (a playtest measured 40k at 6 to 22 ms, median 11).
 const BEND_BUDGET: usize = 20_000;
+/// Mixed into a wreck's seed for its own number in the metal's lane, so that is not the bend's
+/// severity (`choose` draws that from the seed alone).
+const LOOK_SALT: u64 = 0x5eed_1007;
 
 /// A vehicle the anomalies have wrecked: a hidden placeholder without its
 /// seat until a hangar respawn replaces it (the car) or the chapter berths
@@ -462,7 +467,7 @@ fn bend_wreck(
     (parents, children): (Query<&ChildOf>, Query<&Children>),
     nodes: Nodes,
     wrecks: Query<(&Wreck, Has<Fresh>)>,
-    meshes: Res<Assets<Mesh>>,
+    (meshes, terrain): (Res<Assets<Mesh>>, Res<Terrain>),
 ) {
     let model = ready.entity;
     let Ok(&ChildOf(root)) = parents.get(model) else {
@@ -493,6 +498,11 @@ fn bend_wreck(
         seed: record.seed,
     };
     let deformation = choose(record.kind, &encounter).filter(|_| !record.overturned());
+    // A burnt or sunk wreck's metal shows it in a procedural detail (`world::weathering`).
+    let ground = terrain.mesh_height_at(record.at);
+    if let Some(lane) = wreck_look(record, deformation.as_ref(), ground) {
+        commands.entity(model).insert(WreckLook(lane));
+    }
     let top = if record.overturned() {
         middle_top(&placed_points(&pending, &nodes, &meshes), hull)
     } else {
@@ -514,6 +524,24 @@ fn bend_wreck(
         bent: Vec::new(),
         top,
     });
+}
+
+/// The lane the wreck's metal is drawn with (`HullMetal::wreck`): lightning and heat scorch it, the
+/// jelly etches it below the line it settled to, and the other anomalies leave the paint as it
+/// was (`None`). `ground` is the ground's height under the hull; the amount is the bend's own
+/// (`choose`), and the wreck's own number comes from its seed.
+fn wreck_look(
+    record: &WreckRecord,
+    deformation: Option<&Deformation>,
+    ground: f32,
+) -> Option<Vec4> {
+    let (look, amount) = match deformation? {
+        Deformation::Scorch { amount, .. } => (WreckLookKind::Scorch, *amount),
+        Deformation::Sag { depth, .. } => (WreckLookKind::Jelly, *depth),
+        _ => return None,
+    };
+    let own = gt_vfx::unit(mix(record.seed ^ LOOK_SALT));
+    Some(wreck_lane(look, amount, own, ground))
 }
 
 /// `entity`'s placement under `root`: its own and its parents' transforms
@@ -1527,6 +1555,56 @@ mod tests {
                     .all(|(lightning, heat)| lightning[0] < heat[0]),
                 "the saved kind selects the stronger lightning scorch for the {hull}"
             );
+        }
+    }
+
+    /// The look lane the wreck's model got when its scene was ready, if any.
+    fn look_of(app: &mut App) -> Option<WreckLook> {
+        let (root, ..) = ready_visual_mesh(app);
+        let model = app.world().get::<Children>(root).expect("the model")[0];
+        app.world().get::<WreckLook>(model).copied()
+    }
+
+    #[test]
+    fn a_scorched_wreck_carries_its_burn_look() {
+        for (kind, least, span) in [("lightning", 0.7, 0.3), ("heat", 0.4, 0.4)] {
+            let mut app = visual_app();
+            load_wreck(&mut app, &format!("wreck 1 car {kind} 999 7 5 -3 0 6 -3"));
+            let ground = app
+                .world()
+                .resource::<Terrain>()
+                .mesh_height_at(Vec2::new(5.0, -3.0));
+            let lane = look_of(&mut app).expect("a scorched wreck has a look").0;
+            let severity = gt_vfx::unit(mix(7));
+            assert_eq!(lane.x, 1.0, "{kind} scorches");
+            assert!(
+                (lane.y - (least + span * severity)).abs() < 1e-6,
+                "{kind}: the bend's own amount"
+            );
+            assert!(
+                (0.0..1.0).contains(&lane.z),
+                "{kind}: the wreck's own number"
+            );
+            assert_ne!(lane.z, severity, "{kind}: not the bend's severity");
+            assert_eq!(lane.w, ground, "{kind}: the ground under the hull");
+        }
+    }
+
+    #[test]
+    fn a_wreck_in_the_jelly_carries_its_etch_look() {
+        let mut app = visual_app();
+        load_wreck(&mut app, "wreck 1 car jelly 999 7 0 0 0 1 0");
+        let lane = look_of(&mut app).expect("the jelly etches").0;
+        assert_eq!(lane.x, 2.0);
+        assert_eq!(lane.y, 0.5, "the sag the jelly settles a hull by");
+    }
+
+    #[test]
+    fn a_wreck_the_other_anomalies_took_shows_no_look() {
+        for kind in ["bald", "grinder", "ghost"] {
+            let mut app = visual_app();
+            load_wreck(&mut app, &format!("wreck 1 car {kind} 999 7 0 0 0 1 0"));
+            assert_eq!(look_of(&mut app), None, "{kind} leaves the paint as it was");
         }
     }
 
