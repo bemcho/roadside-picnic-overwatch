@@ -68,7 +68,6 @@ const RUST_MEAN_LUMA: f32 = 0.1177;
 const RUST_COLOR: vec3<f32> = vec3<f32>(0.20, 0.10, 0.05);
 
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
-const DEBUG: u32 = 4u;
 
 // How much a layer's weight must be before it is worth its taps.
 const LAYER_CUTOFF: f32 = 0.02;
@@ -238,8 +237,7 @@ fn rust_cover(base: vec3<f32>, rusty: f32, height: f32, q: vec2<f32>, w: f32, wr
     let growth = rusty * mix(BLOOM_HIGH, 1.0, low);
     let blotch = fbm(q + 29.0, PATCH_PERIOD, 2, w).x + 0.5;
     let edge = 0.8 - 0.7 * growth;
-    var patches = smoothstep(edge, edge + PATCH_EDGE, blotch);
-    if DEBUG == 1u { patches = 0.0; }
+    let patches = smoothstep(edge, edge + PATCH_EDGE, blotch);
     let total = saturate(max(own, patches));
     return vec2<f32>(total, max(total - own, 0.0));
 }
@@ -252,8 +250,7 @@ fn paint_layer(s: HullSurface, world: vec3<f32>, normal: vec3<f32>, fp: Footprin
     p.paint = 1.0;
     p.metallic = 0.0;
     p.roughness = PAINT_ROUGHNESS;
-    var fade = shows(PAINT_GRAIN, fp.width);
-    if DEBUG == 4u { fade = 0.0; }
+    let fade = shows(PAINT_GRAIN, fp.width);
     if fade > 0.0 {
         let set_color = biplanar_grad(paint_albedo, set_sampler, world, normal, PAINT_TILE, fp).rgb;
         let set_surface = biplanar_grad(paint_surface, set_sampler, world, normal, PAINT_TILE, fp);
@@ -279,8 +276,7 @@ fn rust_layer(
     r.metallic = 0.0;
     r.roughness = RUST_ROUGHNESS;
     r.color = mix(s.color, RUST_COLOR, recolor);
-    var fade = shows(RUST_GRAIN, fp.width);
-    if DEBUG == 4u { fade = 0.0; }
+    let fade = shows(RUST_GRAIN, fp.width);
     if fade > 0.0 {
         let set_color = biplanar_grad(rust_albedo, set_sampler, world, normal, RUST_TILE, fp).rgb;
         let set_surface = biplanar_grad(rust_surface, set_sampler, world, normal, RUST_TILE, fp);
@@ -340,8 +336,7 @@ fn mud_splash(
     }
     let vertical = 1.0 - smoothstep(0.3, 0.6, abs(normal.y));
     let blotch = smoothstep(-0.1, 0.25, fbm(q + 11.0, 0.35, 2, w).x);
-    var splash = foot_grime(height, wet) * vertical * blotch;
-    if DEBUG == 2u { splash = 0.0; }
+    let splash = foot_grime(height, wet) * vertical * blotch;
     m.color = mix(s.color, s.color * MUD_TINT, MUD_STRENGTH * splash);
     m.roughness = mix(s.roughness, MUD_ROUGHNESS, splash);
     return m;
@@ -401,8 +396,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let seed = instance_seed(in.instance_index);
     let height = world.y - ground_height(in.instance_index);
     let wet = surface_weather.x;
-    var q = face_coords(world, normal, height);
-    if DEBUG == 3u { q = vec2<f32>(world.x, height); }
+    let q = face_coords(world, normal, height);
 
     // The model's own colour, this car's tone on it, and how rusty this car is.
     let base = pbr_input.material.base_color.rgb * (1.0 + INSTANCE_TONE * (seed.y - 0.5));
@@ -429,7 +423,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         rusted = rust_layer(start, cover.y / max(cover.x, 1.0e-3), world, normal, fp);
     }
     var s = blend_layers(painted, rusted, cover.x);
-    if !is_wreck() && DEBUG != 4u {
+    if !is_wreck() {
         s = bare_metal(s, fp.width);
     }
     s = mud_splash(s, normal, height, q, wet, fp.width);
