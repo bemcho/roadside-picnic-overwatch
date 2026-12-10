@@ -47,10 +47,8 @@ mod tests {
 
     /// A settings file with the given lines, in a folder of the test's own.
     fn settings_file(tag: &str, lines: &str) -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!(
-            "roadside-menu-sounds-{tag}-{}",
-            std::process::id()
-        ));
+        let folder =
+            std::env::temp_dir().join(format!("roadside-menu-sounds-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("a scratch folder");
         let file = folder.join("settings.txt");
@@ -87,7 +85,9 @@ mod tests {
         app.update();
         let world = app.world_mut();
         let mut cues = world.query::<(&AudioPlayer<AudioSource>, &VolumeChannel)>();
-        cues.iter(world).map(|(_, channel)| channel.clone()).collect()
+        cues.iter(world)
+            .map(|(_, channel)| channel.clone())
+            .collect()
     }
 
     #[test]
