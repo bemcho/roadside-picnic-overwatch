@@ -25,10 +25,7 @@ pub(in crate::world) type Weathered<E> = ExtendedMaterial<StandardMaterial, E>;
 
 /// The family of weathered paint a mesh belongs to, which says which extension draws it.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "Masonry and Hull are wired by the site and vehicle tasks, on this seam"
-)]
+#[allow(dead_code, reason = "Masonry is wired by the site task, on this seam")]
 pub(in crate::world) enum Weatherable {
     /// The cordon's concrete box.
     Cordon,

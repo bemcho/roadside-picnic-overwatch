@@ -338,7 +338,7 @@ flowchart LR
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur on `gt_npc`'s `Follow`, his orders (X, Z), pace and the trail line (`arthur.rs`, `arthur/look.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
-| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`) |
+| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`, `hull.wesl`) |
 
 ## State and lifecycle
 
@@ -1864,8 +1864,8 @@ baked `concrete` set over them past the door (`apron_concrete`; classic returns
 in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
 shell binds the fallback image.
 
-A model that ships as one atlas on a plain `StandardMaterial` (the cordon's box;
-later site scans, vehicles and wrecks) gets its procedural look through a weathered
+A model that ships as one atlas on a plain `StandardMaterial` (the cordon's box and
+the abandoned vehicles; later site scans and wrecks) gets its procedural look through a weathered
 paint instead (`world/weathering.rs`): an extension of `StandardMaterial` that
 implements `Weathering`, a shader that starts from `pbr_input_from_standard_material`
 (the model's own colour, normal map, vertex colour and parallax stay) and imports
@@ -1876,7 +1876,9 @@ its `StandardMaterial`, the tag and `PlainPaint` (`weatherable(family, &paint)`)
 shared systems swap it to the family's material while the detail is procedural
 and restore the plain paint in classic, so classic is today's pixels by construction
 and costs nothing. Register the family with a `MaterialPlugin`, `add_family::<E>` and
-`sync_weathering_weather::<E>` in `WeatheringPlugin`, and add its variants to
+`sync_weathering_weather::<E>` in `WeatheringPlugin` (and preload the sets it binds, as
+`preload_hull_maps` does; tag the meshes where they spawn: `LookKit::draw` for dressing,
+an observer on `WorldInstanceReady` for a scene, `tag_hull_meshes`), and add its variants to
 `WEATHERING` in `tests/terrain_shader.rs` (never to the stock `MATERIALS`, whose
 fixture is not edited). Take derivatives of the world position only, at the top; never
 `dpdx` a computed value.

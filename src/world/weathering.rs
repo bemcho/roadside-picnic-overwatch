@@ -1,6 +1,6 @@
 //! Weathered paint: the procedural detail's look for the models that ship as one atlas and a plain
-//! `StandardMaterial`: the cordon's concrete now; the site buildings, the vehicles and the wrecks
-//! after it, on the same seam.
+//! `StandardMaterial`: the cordon's concrete and the abandoned vehicles' hulls now; the site
+//! buildings and the wrecks after them, on the same seam.
 //!
 //! A model's own colour stays the base. A baked set, projected on the world, only lightens and
 //! darkens it; the live layers (panels that differ, stains, grime, the weather by the way a face
@@ -11,6 +11,7 @@
 //! and weather sync registered below.
 
 mod cordon;
+mod hull;
 mod shared;
 
 use bevy::pbr::MaterialPlugin;
@@ -21,6 +22,7 @@ use crate::states::AppState;
 use super::surface_sync::sync_weathering_weather;
 
 pub(super) use cordon::{CordonConcrete, CordonMaterial};
+pub(super) use hull::{HullMaterial, HullMetal, tag_hull_meshes};
 #[cfg(test)]
 pub(super) use shared::PlainPaint;
 pub(super) use shared::{Weatherable, Weathered, Weathering, add_family, weatherable};
@@ -30,12 +32,21 @@ pub(super) struct WeatheringPlugin;
 
 impl Plugin for WeatheringPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<CordonMaterial>::default());
+        app.add_plugins((
+            MaterialPlugin::<CordonMaterial>::default(),
+            MaterialPlugin::<HullMaterial>::default(),
+        ));
         add_family::<CordonConcrete>(app);
+        add_family::<HullMetal>(app);
+        app.add_systems(Startup, hull::preload_hull_maps);
         // Paused too: a load while paused changes the clock.
         app.add_systems(
             Update,
-            sync_weathering_weather::<CordonConcrete>.run_if(in_state(AppState::InGame)),
+            (
+                sync_weathering_weather::<CordonConcrete>,
+                sync_weathering_weather::<HullMetal>,
+            )
+                .run_if(in_state(AppState::InGame)),
         );
     }
 }

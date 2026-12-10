@@ -2948,6 +2948,8 @@ the stalker stands still.
   dressed by DressingLab's forced `maze_plug` item: dead groves end to end
   along each plug, flush with its ends, past the caps (152 rows in the
   2026-12-02 bake of 1 207).
+  In a procedural detail the ten vehicle looks draw as weathered paint and rust
+  (`LookKit::draw` tags both tiers; see *Weathered paints*, *Hull metal*).
   Every look but weeds and nuts has a tooltip (`Place::Dressing(Sight)`,
   `text::DRESSING_COPY`). Glassy trees are the dead tree with a clear-coated
   glass paint, nuts of old trails rusted dull, marks the decal atlas's
@@ -4943,13 +4945,13 @@ the stalker stands still.
   puddles draining past the ground's drying; the sync writes only in a
   procedural detail, snaps a lane that should be exactly 0 or 1, and writes the
   hangar shell's uniform the same way (its floor and apron read it).
-  *Weathered paints* (`src/world/weathering.rs`, `weathering/{shared,cordon}.rs`,
-  `assets/shaders/weathering/{common,cordon}.wesl`): the third family of
+  *Weathered paints* (`src/world/weathering.rs`, `weathering/{shared,cordon,hull}.rs`,
+  `assets/shaders/weathering/{common,cordon,hull}.wesl`): the third family of
   procedural-detail materials, for models that ship as one atlas on a plain
-  `StandardMaterial` (the cordon's box now; site buildings, abandoned vehicles and
-  wrecks next). Nothing is swapped in classic, which keeps its pixels and loads
+  `StandardMaterial` (the cordon's box and the abandoned vehicles' hulls now; site
+  buildings and wrecks next). Nothing is swapped in classic, which keeps its pixels and loads
   none of the new maps. A mesh spawns with its `StandardMaterial`, a
-  `Weatherable` tag (`Cordon`; `Masonry` and `Hull` are reserved) and a
+  `Weatherable` tag (`Cordon` and `Hull`; `Masonry` is reserved) and a
   `PlainPaint` (the original handle: `weatherable(family, &paint)`). A family is an
   extension implementing `Weathering` (`FAMILY`, `drawn_at(server, detail)`, the
   detail and water lanes). `weather_new_paint` draws a tagged mesh through the
@@ -4973,10 +4975,38 @@ the stalker stands still.
   `dpdx` a computed value (the hangar's `wall_surface` does, and so runs every
   layer on every fragment); skip a layer where its weight or fade is 0 and sample
   with `textureSampleGrad`; whole functions per `@if/@else`, no statement-level
-  `@if`. `tests/terrain_shader.rs` compiles the cordon's three variants and a
+  `@if`. `tests/terrain_shader.rs` compiles the cordon's and the hull's three variants each and a
   shader that calls every function of `common` (`weathering_common_compiles_*`),
   and its trace is `tests/fixtures/weathering_shader_trace.csv` (the stock fixture is
   never edited).
+  *Hull metal* (`weathering/hull.rs` `HullMetal`, `shaders/weathering/hull.wesl`): the
+  abandoned vehicles in a procedural detail. The ten vehicle props
+  (`ZoneProp::is_vehicle`: sedan, station wagon, quarry truck, crawler, galosh, boxcar,
+  tanker, tank wagon, flatbed, bogie wreck) are tagged `Weatherable::Hull` on both tiers
+  by `LookKit::draw` (one extended material per look, shared by its rows and tiers), and
+  the yard's four vehicles (`YARD_VEHICLES`, scenes) by `tag_hull_meshes` on their
+  `WorldInstanceReady`; classic keeps the plain material. Bindings: 100 `surface_weather`,
+  101 `wreck: Vec4` (zero for an abandoned vehicle: look, amount, seed, ground height; the
+  wreck states fill it), 102-105 the `painted_steel` set, 106-108 the `rust` set (one
+  sampler). The model's colour is the base and the sets only modulate its luminance. Each
+  car draws its own rust and tone from `instance_seed` (its translation): `rusty` 0.3 to 1.
+  The model's own rust is read from its base colour per pixel (hue between red and
+  yellow, saturation and brightness bands, `own_rust`: a texel the fragment has fetched,
+  cheaper than a mask map), and rust that the colour does not have grows as noise patches,
+  thickest on the lower body and on a rustier car, in the rust set's colour. Paint is the
+  `painted_steel` micro-detail with roughness about 0.5 (the catalogue's flat 0.9 made
+  cars clay), rust is the `rust` set's flakes and scale, rough and not metallic; where
+  rust is starting the paint's chip field exposes bare steel (metallic 0.8, roughness at
+  least 0.45, the car's brightness without its hue); a mud splash darkens the lower
+  0.7 m of vertical faces; rain darkens through `facing_wet` (porosity paint 0.1, rust
+  0.6) with no streaks. Shimmer guards: small micro-normals (paint 0.25, rust 0.5), their
+  fade widening the highlight (`roughen`), and `specular_aa` from the world normal's
+  derivatives, taken at the top. `wreck_layers(s, burn, wreck, height, w)` is a whole,
+  identity function the wreck task replaces; `HullSurface` is the struct the layers hand
+  on (colour, roughness, metallic, normal, rust and paint weights, the chip and flake
+  fields, `burn_edge`). The numbers are first values to tune by eye; the compile rows are
+  in `tests/terrain_shader.rs`. A procedural start preloads the two sets
+  (`preload_hull_maps`).
   *The hangar floor* (`floor_surface` in `cutaway.wesl`, two whole functions
   chosen by `SURFACE_PROCEDURAL`; classic is today's code moved there
   unchanged). In the procedural detail the plate bindings (102-107) hold the
@@ -5074,7 +5104,7 @@ the stalker stands still.
   switch to procedural at run time cannot, so `GroundLayers::set_detail` logs
   `Surfaces: loading the ... ground maps` and the ground draws once they are in. Roadside's own three
   sets (`src/surface/sets.rs`, `sets::ROADSIDE`, baked by `bake_surface_maps` after the stock ones,
-  encoded by the same `encode_surface_maps.py`, nothing loads them yet) are `plaster` (2 m tile, 2048
+  encoded by the same `encode_surface_maps.py`; `rust` is read by the hulls, the other two by nothing yet) are `plaster` (2 m tile, 2048
   squared: 0.98 mm; sand grain 1 to 3 mm, trowel swirl, mottle and crazing; A the cracks, 3 mm wide in
   slabs of 0.7 m, with a gentle noise under them, spread evenly so a shader's threshold is the share
   shown; mean albedo 0.42), `bitumen` (2 m, 1024 squared: 1.95 mm; granules 2 to 4 mm, blisters 2 to 6 cm,
