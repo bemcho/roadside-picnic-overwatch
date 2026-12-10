@@ -4936,9 +4936,28 @@ the stalker stands still.
   darkened and glossed by `surface_weather.x` and water stands in the grooves
   by `surface_weather.y` (`wet_surface`, mirror-flat). No ripples there. The
   map's B channel is height, not metallic as in the old swatch: metal comes
-  from the live wear. The shader takes derivatives (the walls', then the floor's
-  own, which come first in `floor_surface`) before any loop or branch; a new
-  layer must keep to that.
+  from the live wear. **One layer per fragment** (H1, 2026-12-10): the procedural
+  shell used to run the floor, the wall and the apron for every pixel and blend
+  them by weight, 3 to 4 times the budget at 4K (`reports/c0-hangar.md`: +11 to
+  +12.6 ms of `opaque_ms` in rain over classic). Now the procedural `fragment`
+  takes every derivative first (the world position's, the lit normal's, the
+  shell UV's, and the marks that take `fwidth`: `floor_paint`, `wall_kick`; a
+  `Screen` struct carries them) and then runs `wall_surface` only where
+  `on_wall` is above 0 and `deck_surface` only where `on_floor` is (the two are
+  exclusive: a roof, a ceiling or a cut edge runs neither). The layers take no
+  derivative, so they sit in branches: maps are read with `textureSampleGrad`;
+  what was a derivative of a computed value is a finite difference (the tread
+  normal and the chip field are read one pixel along x and along y; the edge's
+  slope is the field's turn times the chip smoothstep's slope; the wall's
+  specular variance is the lit normal's turn plus the seam grooves' slopes a
+  pixel along). A new layer must keep to that: derivatives at the top of the
+  fragment, none inside `floor_surface`, `wall_surface` or `apron_concrete`.
+  Cuts that change nothing the eye can see: the plates are skipped where the
+  apron covers them whole (`deck_surface`), the rust's noise is not sampled
+  where there is no damp, a rust streak's gates only where its thin line is,
+  and the oil's Worley search only within 5.5 m (`OIL_FAR`) of the bay and the
+  stand (beyond it at most 0.2 % of the cells held a spot). The classic
+  `fragment` is a separate `@else` twin, text unchanged (the golden trace pins it).
   *Hangar walls* (`Procedural` and `Unfiltered`; `cutaway.wesl`'s `wall_surface`,
   one call from `fragment`; classic keeps the old code in its `@else`
   twin, and `with_wall_detail` and `wall_occlusion` return what the scan had):
