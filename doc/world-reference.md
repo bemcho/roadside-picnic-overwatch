@@ -5164,6 +5164,16 @@ the stalker stands still.
   set's own mean colour (`RUST_COLOR`, pinned to the set's albedo by a test) by the share of
   the rust that is new (`rust_layer`'s `recolor`); the model's own rust, and all paint, stay
   luminance-only.
+  *How much rust grows* (`weathering-fix-5`, N1 and N4 of the round 1 review): the patch field's
+  threshold is `BLOOM_START - BLOOM_REACH * growth` (0.8 and 0.5; the first values, 0.8 and 0.7, were
+  tuned by guess), which covers about 43 % of the lower body of an average car (rusty 0.65) with new
+  rust, 14 % of the cleanest (0.3) and 76 % of the rustiest, and a quarter to a third of that on the
+  upper body (the first values gave 68 %, 22 % and 96 %: flat orange blobs; measured offline on
+  `fbm`'s two octaves, the test mirrors it). The rust set's texel lightens the grown rust by at most
+  twice its mean (`RUST_RATIO_MAX` 2; the library's `RATIO_RANGE` allows 4, which read lighter than
+  the scans' own brown). Not done: the growth cannot start from how rusty the scan already is (the
+  pixel knows only its own colour; the union with the model's own rust keeps a rusty pixel from
+  growing more): a per-model number is queued with the glass flag in `todo-issues.md`.
   *Wreck states* (`world/weathering/wreck.rs`, `shaders/weathering/wreck.wesl`,
   called by `hull.wesl`): a wreck lying in the Zone whose anomaly was lightning, a
   heat patch (scorch, the bend's `Deformation::Scorch`) or the witch's jelly (sag)
