@@ -580,11 +580,16 @@ fn wall_surface(
     let micro_tap = textureSampleGrad(paint_normal, paint_sampler, uv, uv_dx, uv_dy).xyz * 2.0 - 1.0;
     let micro = micro_tap.xy;
     let maps = textureSampleGrad(paint_surface, paint_sampler, uv, uv_dx, uv_dy);
-    // The chip field one pixel along x and along y: its turn over the pixel.
+    // The chip field one pixel along x and along y: its turn over the pixel. Only a pixel the coarse
+    // chips still resolve (`grain`) uses it: past that the chips are the share chipped, `chance`.
     let field = maps.a;
-    let field_x = textureSampleGrad(paint_surface, paint_sampler, uv + uv_dx, uv_dx, uv_dy).a;
-    let field_y = textureSampleGrad(paint_surface, paint_sampler, uv + uv_dy, uv_dx, uv_dy).a;
-    let field_turn = vec2<f32>(field_x - field, field_y - field);
+    let grain = shows(CHIP_GRAIN, w);
+    var field_turn = vec2<f32>(0.0);
+    if grain > 0.0 {
+        let field_x = textureSampleGrad(paint_surface, paint_sampler, uv + uv_dx, uv_dx, uv_dy).a;
+        let field_y = textureSampleGrad(paint_surface, paint_sampler, uv + uv_dy, uv_dx, uv_dy).a;
+        field_turn = vec2<f32>(field_x - field, field_y - field);
+    }
     let field_step = max(abs(field_turn.x) + abs(field_turn.y), CHIP_EDGE_MIN);
 
     // The scan's own tone survives only as a slow grime, plus or minus GRIME_RANGE; the foot of
@@ -608,7 +613,6 @@ fn wall_surface(
     let damp = dampness(q, local.y, 2, w);
     let chance = chip_chance(q, local.y, seam_gap, door, damp, w);
     let excess = chance - field;
-    let grain = shows(CHIP_GRAIN, w);
     let lost = mix(chance, smoothstep(-field_step, field_step, excess), grain);
     let bare = mix(
         saturate(chance - PRIMER_RING),
