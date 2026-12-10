@@ -68,7 +68,7 @@ const RUST_MEAN_LUMA: f32 = 0.1177;
 const RUST_COLOR: vec3<f32> = vec3<f32>(0.20, 0.10, 0.05);
 
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
-const DEBUG: u32 = 3u;
+const DEBUG: u32 = 4u;
 
 // How much a layer's weight must be before it is worth its taps.
 const LAYER_CUTOFF: f32 = 0.02;
