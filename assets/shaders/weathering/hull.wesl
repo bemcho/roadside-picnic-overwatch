@@ -20,13 +20,12 @@ import bevy_pbr::render::{
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
 };
 import gt_surface::plugin::filter::{roughen, shows, specular_aa};
-import gt_surface::plugin::noise::fbm;
 import package::shaders::weathering::wreck::{
     WreckSurface, burn_of_shade, burn_slope_of_shade_edge, wreck_layers,
 };
 import package::shaders::weathering::common::{
-    Footprint, biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, instance_seed,
-    modulate, whiteout,
+    Footprint, biplanar_fbm, biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint,
+    instance_seed, modulate, whiteout,
 };
 
 // A vehicle's near and far tiers crossfade by a dither (`VisibilityRange`); the stock shader does
@@ -200,15 +199,6 @@ fn ground_height(instance_index: u32) -> f32 {
     return select(origin, wreck_state.w, is_wreck());
 }
 
-// Where a pixel is on its hull, in meters, as the noise's coordinates: along the face and up it on
-// a face that stands, across the ground on one that looks up. No derivative is taken here.
-fn face_coords(world: vec3<f32>, normal: vec3<f32>, height: f32) -> vec2<f32> {
-    let side = vec2<f32>(-normal.z, normal.x);
-    let across = dot(world.xz, side) / max(length(side), 1.0e-3);
-    let up = smoothstep(0.5, 0.9, abs(normal.y));
-    return mix(vec2<f32>(across, height), world.xz, up);
-}
-
 // How much of the model's own colour is rust, 0 to 1 (see `RUST_HUE`).
 fn own_rust(base: vec3<f32>) -> f32 {
     let high = max(max(base.r, base.g), base.b);
@@ -227,15 +217,18 @@ fn own_rust(base: vec3<f32>) -> f32 {
 // model's own colour did not have (patches of bloom that grow, thickest on the lower body, more on
 // a rustier car: `rusty`, 0 to 1). A wreck keeps its paint except where it is burnt or etched
 // (spec decision 5): it takes the model's own rust and none that grows. No derivative is taken
-// here.
-fn rust_cover(base: vec3<f32>, rusty: f32, height: f32, q: vec2<f32>, w: f32, wreck: bool) -> vec2<f32> {
+// here. `at` is the position as the noise's coordinates: the world's, with the height above the
+// ground for y.
+fn rust_cover(
+    base: vec3<f32>, rusty: f32, height: f32, at: vec3<f32>, normal: vec3<f32>, w: f32, wreck: bool,
+) -> vec2<f32> {
     let own = own_rust(base) * mix(OWN_RUST_MIN, 1.0, rusty);
     if wreck {
         return vec2<f32>(own, 0.0);
     }
     let low = 1.0 - smoothstep(LOWER_BODY.x, LOWER_BODY.y, height);
     let growth = rusty * mix(BLOOM_HIGH, 1.0, low);
-    let blotch = fbm(q + 29.0, PATCH_PERIOD, 2, w).x + 0.5;
+    let blotch = biplanar_fbm(at, normal, 29.0, PATCH_PERIOD, 2, w) + 0.5;
     let edge = 0.8 - 0.7 * growth;
     let patches = smoothstep(edge, edge + PATCH_EDGE, blotch);
     let total = saturate(max(own, patches));
@@ -328,14 +321,14 @@ fn bare_metal(s: HullSurface, w: f32) -> HullSurface {
 // The mud thrown up on a hull's lower body: blotches, darker and rougher, thickest at the
 // ground and more where it is damp. Vertical faces only.
 fn mud_splash(
-    s: HullSurface, normal: vec3<f32>, height: f32, q: vec2<f32>, wet: f32, w: f32,
+    s: HullSurface, normal: vec3<f32>, height: f32, at: vec3<f32>, wet: f32, w: f32,
 ) -> HullSurface {
     var m = s;
     if height >= SPLASH_REACH {
         return m;
     }
     let vertical = 1.0 - smoothstep(0.3, 0.6, abs(normal.y));
-    let blotch = smoothstep(-0.1, 0.25, fbm(q + 11.0, 0.35, 2, w).x);
+    let blotch = smoothstep(-0.1, 0.25, biplanar_fbm(at, normal, 11.0, 0.35, 2, w));
     let splash = foot_grime(height, wet) * vertical * blotch;
     m.color = mix(s.color, s.color * MUD_TINT, MUD_STRENGTH * splash);
     m.roughness = mix(s.roughness, MUD_ROUGHNESS, splash);
@@ -396,12 +389,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let seed = instance_seed(in.instance_index);
     let height = world.y - ground_height(in.instance_index);
     let wet = surface_weather.x;
-    let q = face_coords(world, normal, height);
+    let at = vec3<f32>(world.x, height, world.z);
 
     // The model's own colour, this car's tone on it, and how rusty this car is.
     let base = pbr_input.material.base_color.rgb * (1.0 + INSTANCE_TONE * (seed.y - 0.5));
     let rusty = mix(RUSTY.x, RUSTY.y, seed.x);
-    let cover = rust_cover(base, rusty, height, q, fp.width, is_wreck());
+    let cover = rust_cover(base, rusty, height, at, normal, fp.width, is_wreck());
 
     let start = HullSurface(
         base,
@@ -426,7 +419,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if !is_wreck() {
         s = bare_metal(s, fp.width);
     }
-    s = mud_splash(s, normal, height, q, wet, fp.width);
+    s = mud_splash(s, normal, height, at, wet, fp.width);
     s = wreck_on_hull(s, burn, world, normal, fp);
     s = weather_layer(s, wet);
 

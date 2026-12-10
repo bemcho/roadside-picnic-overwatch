@@ -116,8 +116,8 @@ const COMMON_CHECK: (&str, &str) = (
     "shaders/weathering/common_check",
     r"
 import package::shaders::weathering::common::{
-    biplanar_grad, biplanar_tilt_grad, biplanar_tilt_toksvig_grad, facing_wet, foot_grime, footprint,
-    instance_floor, instance_seed, modulate, rain_streaks, whiteout,
+    biplanar_fbm, biplanar_grad, biplanar_tilt_grad, biplanar_tilt_toksvig_grad, facing_wet, foot_grime,
+    footprint, instance_floor, instance_seed, modulate, rain_streaks, whiteout,
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(200) var tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(201) var samp: sampler;
@@ -135,7 +135,8 @@ fn fragment(
     let tone = modulate(color.rgb, color.rgb, 0.2, 0.3, 1.0);
     let wetted = facing_wet(tone, 0.9, lit, 1.0, 0.5);
     let seed = instance_seed(instance);
-    let grime = foot_grime(world.y - instance_floor(instance, -0.25), 0.5) + rain_streaks(world, lit, fp.width);
+    let patches = biplanar_fbm(world, lit, 29.0, 0.8, 2, fp.width);
+    let grime = patches + foot_grime(world.y - instance_floor(instance, -0.25), 0.5) + rain_streaks(world, lit, fp.width);
     return vec4<f32>(wetted.albedo * grime, seed.x + seed.y + wetted.roughness + toksvig.w);
 }
 ",

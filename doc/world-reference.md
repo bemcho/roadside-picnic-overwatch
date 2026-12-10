@@ -5052,7 +5052,14 @@ the stalker stands still.
   yellow, saturation and brightness bands, `own_rust`: a texel the fragment has fetched,
   cheaper than a mask map), and rust that the colour does not have grows as noise patches,
   thickest on the lower body and on a rustier car, in the rust set's colour (a departure from
-  spec decision 3, below). A wreck takes the model's own rust and none that grows, and no
+  spec decision 3, below). The patches' and the mud splash's noise is laid on the world's own
+  coordinates on the two planes the surface faces (`biplanar_fbm` in `common.wesl`, the maps'
+  `plane_shares`, a plane under 2 % share not taken), never on an along-the-face coordinate built
+  from the normal: that one moved with the normal's azimuth times the position's size, so at the
+  Zone's distances (x -657, 862) one low-poly facet or a few pixels of a tyre shifted it by more
+  than a patch's 0.8 m, which cut a car into straight-edged chevrons and scattered a stipple
+  (the round 1 walk, fixed in `weathering-fix-3`; `rain_streaks`, which the cordon and the sites
+  use, still builds its coordinate that way). A wreck takes the model's own rust and none that grows, and no
   bare-steel chip: it keeps its paint except where it is burnt or etched (`is_wreck()`, the
   lane's x above 0.5, gates `rust_cover` and `bare_metal`; spec decision 5). Paint is the
   `painted_steel` micro-detail with roughness about 0.5 (the catalogue's flat 0.9 made

@@ -216,16 +216,15 @@ mod tests {
     #[test]
     fn a_wreck_takes_no_grown_rust_and_no_bare_steel_chips() {
         assert!(SHADER.contains("fn is_wreck() -> bool {\n    return wreck_state.x > 0.5;"));
-        assert!(
-            SHADER
-                .contains("let cover = rust_cover(base, rusty, height, q, fp.width, is_wreck());")
-        );
+        assert!(SHADER.contains(
+            "let cover = rust_cover(base, rusty, height, at, normal, fp.width, is_wreck());"
+        ));
         let (_, cover) = SHADER
             .split_once("fn rust_cover(")
             .expect("the shader keeps its rust cover");
         let (cover, _) = cover.split_once("\n}\n").expect("the function ends");
         let early = cover.find("if wreck {\n        return vec2<f32>(own, 0.0);");
-        let grown = cover.find("let blotch = fbm(");
+        let grown = cover.find("let blotch = biplanar_fbm(");
         assert!(
             early.is_some() && early < grown,
             "a wreck returns its own rust before any patch is grown"
@@ -234,6 +233,56 @@ mod tests {
         assert!(
             SHADER.contains("select(origin, wreck_state.w, is_wreck())"),
             "the lane's ground height is chosen by the look, not by w being non-zero"
+        );
+    }
+
+    /// The first version laid its noise on "across the face and up it", the across being the
+    /// position projected on the horizontal perpendicular of the pixel's normal. That moves with the
+    /// normal's azimuth times the position's size: at the Zone's distances (the convoy at x -657, the
+    /// yard at 862) a turn of 0.002 rad, which one facet of a low-poly car or a few pixels of a tyre
+    /// has, moves it by about a patch's period, so each facet drew its own patches (straight-edged
+    /// chevrons) and a curved face scattered them (a stipple). The walk of 2026-12-10 switched
+    /// each layer off in turn (`reports/weathering-fix-3.md`): only the patches' coordinates did it.
+    #[test]
+    fn a_coordinate_built_from_the_normal_jumps_by_more_than_a_patch_at_the_zones_distances() {
+        let across = |at: Vec2, azimuth: f32| {
+            let normal = Vec2::from_angle(azimuth);
+            let side = Vec2::new(-normal.y, normal.x);
+            at.dot(side) / side.length().max(1.0e-3)
+        };
+        let period = shader_numbers(SHADER, "PATCH_PERIOD")[0];
+        for at in [Vec2::new(-657.0, -143.0), Vec2::new(862.0, -156.0)] {
+            let jump = (across(at, 0.5) - across(at, 0.502)).abs();
+            assert!(
+                jump > period,
+                "{jump} m: the old coordinate moved by less than a patch ({period} m) at {at}"
+            );
+        }
+    }
+
+    /// The fix: the noise takes the world's own coordinates on the planes the surface faces
+    /// (`common.wesl`'s `biplanar_fbm`), which no normal turns. Neither layer builds one from the
+    /// normal again.
+    #[test]
+    fn the_hulls_noise_takes_the_worlds_coordinates_and_not_one_built_from_the_normal() {
+        const COMMON: &str = include_str!("../../../assets/shaders/weathering/common.wesl");
+        assert!(
+            !SHADER.contains("dot(world.xz, side)"),
+            "an along-the-face coordinate"
+        );
+        assert!(!SHADER.contains("face_coords"));
+        assert!(SHADER.contains("let at = vec3<f32>(world.x, height, world.z);"));
+        assert!(SHADER.contains("biplanar_fbm(at, normal, 29.0, PATCH_PERIOD, 2, w)"));
+        assert!(SHADER.contains("biplanar_fbm(at, normal, 11.0, 0.35, 2, w)"));
+        let (_, fbm) = COMMON
+            .split_once("fn biplanar_fbm(")
+            .expect("common.wesl keeps biplanar_fbm");
+        let (fbm, _) = fbm.split_once("\n}\n").expect("the function ends");
+        assert!(fbm.contains("plane_shares(normal)") && fbm.contains("PLANE_CUTOFF"));
+        assert_eq!(
+            fbm.matches("fbm(world.").count(),
+            3,
+            "one fbm per plane, none for a plane the surface does not face"
         );
     }
 

@@ -93,6 +93,35 @@ fn biplanar_grad(
     return sum / max(used, 1.0e-6);
 }
 
+// Fractal noise laid on the surface the way the maps are (`plane_shares`: the two world planes the
+// surface faces most, none for a plane under `PLANE_CUTOFF`), 0 around 0.5 as `fbm`'s `x` is. The
+// coordinates are the world's own, so they are continuous across a faceted or curved surface:
+// unlike an "along the face" coordinate built from the normal, nothing in them turns with the
+// normal (the lever of that one is the position's size, hundreds of meters, times a normal's
+// tiny turn, which cuts a car into straight-edged chevrons and scatters a stipple on a tyre).
+// `shift` offsets the lattice, so two layers on one surface differ. No derivative is taken here.
+fn biplanar_fbm(
+    world: vec3<f32>, normal: vec3<f32>, shift: f32, period: f32, octaves: i32, w: f32,
+) -> f32 {
+    let share = plane_shares(normal);
+    let at = vec2<f32>(shift);
+    var sum = 0.0;
+    var used = 0.0;
+    if share.x > PLANE_CUTOFF {
+        sum += share.x * fbm(world.zy + at, period, octaves, w).x;
+        used += share.x;
+    }
+    if share.y > PLANE_CUTOFF {
+        sum += share.y * fbm(world.xz + at, period, octaves, w).x;
+        used += share.y;
+    }
+    if share.z > PLANE_CUTOFF {
+        sum += share.z * fbm(world.xy + at, period, octaves, w).x;
+        used += share.z;
+    }
+    return sum / max(used, 1.0e-6);
+}
+
 // Toksvig's variance of a tangent-space normal texel `n` (not renormalised): what its length lost
 // to filtering, `(1 - l) / l`, with `l` held to at least a half so a near-zero texel stays finite.
 fn toksvig(n: vec3<f32>) -> f32 {
