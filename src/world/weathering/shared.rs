@@ -52,6 +52,14 @@ pub(in crate::world) fn weatherable(
     (family, PlainPaint(paint.clone()))
 }
 
+/// A tagged mesh, its plain paint, and whether the family's extended material draws it now.
+type Painted<E> = (
+    Entity,
+    &'static Weatherable,
+    &'static PlainPaint,
+    Has<MeshMaterial3d<Weathered<E>>>,
+);
+
 /// One family of weathered paint: an extension of `StandardMaterial`, what it draws at a detail and
 /// the two lanes the game writes into it.
 pub(in crate::world) trait Weathering: MaterialExtension + Clone {
@@ -160,12 +168,7 @@ pub(in crate::world) fn restore_paint<E: Weathering>(
 /// without the footprint's fade).
 pub(in crate::world) fn follow_surface_detail<E: Weathering>(
     mut shop: PaintShop<E>,
-    painted: Query<(
-        Entity,
-        &Weatherable,
-        &PlainPaint,
-        Has<MeshMaterial3d<Weathered<E>>>,
-    )>,
+    painted: Query<Painted<E>>,
     mut commands: Commands,
 ) {
     let detail = *shop.detail;
