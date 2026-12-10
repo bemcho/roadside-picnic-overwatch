@@ -19,6 +19,11 @@ import package::shaders::weathering::common::{
     biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, modulate, rain_streaks, whiteout,
 };
 
+// The wall's chunks fade out over a distance by a dither (`VisibilityRange`); the stock shader
+// does the discard, so this one must.
+@if(VISIBILITY_RANGE_DITHER)
+import bevy_pbr::render::pbr_functions::visibility_range_dither;
+
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
     prepass::io::{VertexOutput, FragmentOutput},
@@ -75,6 +80,14 @@ fn wall_lane(in: VertexOutput) -> vec2<f32> {
     return vec2<f32>(0.0);
 }
 
+// Drops the fragments of a chunk in the middle of fading out over its visibility range.
+@if(VISIBILITY_RANGE_DITHER)
+fn fade_with_distance(in: VertexOutput) {
+    visibility_range_dither(in.position, in.visibility_range_dither);
+}
+@else
+fn fade_with_distance(in: VertexOutput) {}
+
 // A water stain hanging from the wall's top at `across` meters along the wall, `below_top` meters
 // down from the top: some columns carry one, of its own width and length, fading toward its end.
 // 0 to 1. No derivative is taken here.
@@ -93,6 +106,7 @@ fn stain_streaks(across: f32, below_top: f32, panel: f32, w: f32) -> f32 {
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     // The derivatives first, in uniform control flow; every layer after this may branch.
     let fp = footprint(in.world_position.xyz);
+    fade_with_distance(in);
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,

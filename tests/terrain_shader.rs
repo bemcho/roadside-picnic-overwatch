@@ -78,6 +78,8 @@ const PROCEDURAL: &[&str] = &["SURFACE_PROCEDURAL"];
 const UNFILTERED: &[&str] = &["SURFACE_PROCEDURAL", "SURFACE_UNFILTERED"];
 /// What Bevy sets for a mesh with a second UV lane: the cordon's panels (`WallModel::batch`).
 const UVS_B: &[&str] = &["VERTEX_UVS_B"];
+/// What Bevy sets for a mesh in a visibility range's fade (the wall's chunks fade out by distance).
+const DITHER: &[&str] = &["VISIBILITY_RANGE_DITHER"];
 
 /// Everything the gt_surface swap rewrites: where the surface library comes from and its mangled module prefix.
 mod adapter {
@@ -290,9 +292,9 @@ variants! {
     cutaway_shader_compiles_procedural: "shaders/cutaway", "procedural", [PROCEDURAL];
     cutaway_shader_compiles_procedural_prepass: "shaders/cutaway", "procedural prepass", [PREPASS, PROCEDURAL];
     cutaway_shader_compiles_unfiltered: "shaders/cutaway", "unfiltered", [UNFILTERED];
-    weathering_cordon_compiles_procedural: "shaders/weathering/cordon", "procedural", [PROCEDURAL, UVS_B];
-    weathering_cordon_compiles_procedural_prepass: "shaders/weathering/cordon", "procedural prepass", [PREPASS, PROCEDURAL, UVS_B];
-    weathering_cordon_compiles_unfiltered: "shaders/weathering/cordon", "unfiltered", [UNFILTERED, UVS_B];
+    weathering_cordon_compiles_procedural: "shaders/weathering/cordon", "procedural", [PROCEDURAL, UVS_B, DITHER];
+    weathering_cordon_compiles_procedural_prepass: "shaders/weathering/cordon", "procedural prepass", [PREPASS, PROCEDURAL, UVS_B, DITHER];
+    weathering_cordon_compiles_unfiltered: "shaders/weathering/cordon", "unfiltered", [UNFILTERED, UVS_B, DITHER];
     weathering_common_compiles_every_function: "shaders/weathering/common_check", "forward", [PROCEDURAL];
     weathering_common_compiles_every_function_unfiltered: "shaders/weathering/common_check", "unfiltered", [UNFILTERED];
 }
@@ -334,17 +336,17 @@ const WEATHERING: [(&str, &str, &[&[&str]]); 3] = [
     (
         "shaders/weathering/cordon",
         "procedural",
-        &[PROCEDURAL, UVS_B],
+        &[PROCEDURAL, UVS_B, DITHER],
     ),
     (
         "shaders/weathering/cordon",
         "procedural prepass",
-        &[PREPASS, PROCEDURAL, UVS_B],
+        &[PREPASS, PROCEDURAL, UVS_B, DITHER],
     ),
     (
         "shaders/weathering/cordon",
         "unfiltered",
-        &[UNFILTERED, UVS_B],
+        &[UNFILTERED, UVS_B, DITHER],
     ),
 ];
 

@@ -93,3 +93,46 @@ impl Weathering for CordonConcrete {
         self.surface_weather = water;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use bevy::asset::AssetPlugin;
+
+    use super::*;
+
+    #[test]
+    fn the_shader_normalises_by_the_baked_concrete_sets_own_numbers() {
+        let shader = include_str!("../../../assets/shaders/weathering/cordon.wesl");
+        let numbers = |name| crate::surface::shader_numbers(shader, name);
+        let concrete = gt_surface::bake::CONCRETE;
+        assert_eq!(numbers("CONCRETE_TILE"), [concrete.tile_m]);
+        let [red, green, blue] = concrete.albedo;
+        let luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        let mean = numbers("CONCRETE_MEAN_LUMA")[0];
+        assert!(
+            (mean - luma).abs() < 5e-4,
+            "the shader divides by {mean}, the set's mean is {luma}"
+        );
+    }
+
+    #[test]
+    fn the_concrete_binds_the_sets_maps_the_apron_is_poured_from() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        let server = app.world().resource::<AssetServer>();
+        let concrete = CordonConcrete::drawn_at(server, SurfaceDetail::Procedural);
+        assert_eq!(concrete.detail(), SurfaceDetail::Procedural);
+        let paths = [&concrete.albedo, &concrete.normal, &concrete.surface]
+            .map(|map| map.path().map(|path| path.path()));
+        let expected = [
+            assets::SURFACE_CONCRETE_ALBEDO,
+            assets::SURFACE_CONCRETE_NORMAL,
+            assets::SURFACE_CONCRETE_SURFACE,
+        ]
+        .map(|path| Some(Path::new(path)));
+        assert_eq!(paths, expected);
+    }
+}
