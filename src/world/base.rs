@@ -21,6 +21,7 @@ use super::WorldRoot;
 use super::collision::{Collider, Pillar};
 use super::footing::{Footing, Underfoot};
 use super::terrain::{BASE, Terrain};
+use super::weathering::tag_hull_meshes;
 
 pub(crate) use artifacts::ArtifactDisplay;
 pub(super) use artifacts::{
@@ -200,14 +201,17 @@ pub(super) fn spawn_base(
 
 fn spawn_yard_vehicles(commands: &mut Commands, server: &AssetServer, terrain: &Terrain) {
     for vehicle in YARD_VEHICLES {
-        commands.spawn((
-            WorldRoot,
-            Name::new(vehicle.name),
-            WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(vehicle.path))),
-            yard_vehicle_pose(terrain, vehicle),
-            Collider(vehicle.pillars),
-            Underfoot(Footing::Metal),
-        ));
+        commands
+            .spawn((
+                WorldRoot,
+                Name::new(vehicle.name),
+                WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(vehicle.path))),
+                yard_vehicle_pose(terrain, vehicle),
+                Collider(vehicle.pillars),
+                Underfoot(Footing::Metal),
+            ))
+            // Weathered paint and rust in a procedural detail (`world::weathering`).
+            .observe(tag_hull_meshes);
     }
 }
 

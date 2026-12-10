@@ -1565,6 +1565,13 @@ model space, or the swap jumps.
   and `follow_surface_detail` (`world/weathering/shared.rs`) swap it to
   `CordonMaterial` (`shaders/weathering/cordon.wesl`) in a procedural detail and
   back in classic. See `doc/world-reference.md` *Cordons* and *Weathered paints*.
+- **Abandoned vehicles' hulls** (procedural detail only). `LookKit::draw`
+  (`world/dressing/kit.rs`) tags both tiers of a vehicle look
+  (`ZoneProp::is_vehicle`) with `Weatherable::Hull` and its `PlainPaint`; the yard's
+  four vehicles (scenes) get the same from `tag_hull_meshes` on `WorldInstanceReady`.
+  `weather_new_paint` and `follow_surface_detail` swap them to `HullMaterial`
+  (`shaders/weathering/hull.wesl`), one extended material per look's paint. See
+  `doc/world-reference.md` *Hull metal*.
 - **Booms** (`lift_booms`, `:665`) open for an `InstitutePass` holder within
   40 m (the Institute gate) or the stalker (the yard gate, or leaving the Zone),
   and swap their collider to an empty slice once lifted past 0.7. The lowered

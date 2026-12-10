@@ -141,6 +141,25 @@ const fn tiered(files: ZoneFiles, scale: f32, origin: Origin) -> ZoneModel {
 }
 
 impl ZoneProp {
+    /// A car, truck, crawler, galosh or piece of rolling stock: what the procedural detail
+    /// draws as weathered paint and rust (`world::weathering`). The aircraft and drones
+    /// of the catalogue are not.
+    pub const fn is_vehicle(self) -> bool {
+        matches!(
+            self,
+            Self::Sedan
+                | Self::StationWagon
+                | Self::QuarryTruck
+                | Self::Crawler
+                | Self::Galosh
+                | Self::Boxcar
+                | Self::Tanker
+                | Self::TankWagon
+                | Self::Flatbed
+                | Self::BogieWreck
+        )
+    }
+
     pub const ALL: [Self; 42] = [
         Self::CandleFigure,
         Self::Boot,
@@ -662,5 +681,27 @@ mod tests {
             }
         }
         assert!(ZoneDecal::ALL.len() <= (DECAL_GRID * DECAL_GRID) as usize);
+    }
+
+    /// The ten kinds the plan names, and no other: the aircraft and drones keep their paint.
+    #[test]
+    fn is_vehicle_names_every_vehicle_prop() {
+        use ZoneProp::*;
+        let vehicles = [
+            Sedan,
+            StationWagon,
+            QuarryTruck,
+            Crawler,
+            Galosh,
+            Boxcar,
+            Tanker,
+            TankWagon,
+            Flatbed,
+            BogieWreck,
+        ];
+        for prop in ZoneProp::ALL {
+            assert_eq!(prop.is_vehicle(), vehicles.contains(&prop), "{prop:?}");
+        }
+        assert_eq!(ZoneProp::ALL.iter().filter(|p| p.is_vehicle()).count(), 10);
     }
 }

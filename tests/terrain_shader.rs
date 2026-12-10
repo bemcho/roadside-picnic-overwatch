@@ -299,6 +299,9 @@ variants! {
     weathering_masonry_compiles_procedural_prepass: "shaders/weathering/masonry", "procedural prepass", [PREPASS, PROCEDURAL, DITHER];
     weathering_masonry_compiles_unfiltered: "shaders/weathering/masonry", "unfiltered", [UNFILTERED, DITHER];
     weathering_masonry_compiles_without_the_dither: "shaders/weathering/masonry", "procedural no dither", [PROCEDURAL];
+    weathering_hull_compiles_procedural: "shaders/weathering/hull", "procedural", [PROCEDURAL, DITHER];
+    weathering_hull_compiles_procedural_prepass: "shaders/weathering/hull", "procedural prepass", [PREPASS, PROCEDURAL, DITHER];
+    weathering_hull_compiles_unfiltered: "shaders/weathering/hull", "unfiltered", [UNFILTERED, DITHER];
     weathering_common_compiles_every_function: "shaders/weathering/common_check", "forward", [PROCEDURAL];
     weathering_common_compiles_every_function_unfiltered: "shaders/weathering/common_check", "unfiltered", [UNFILTERED];
 }
@@ -336,7 +339,7 @@ const MATERIALS: [(&str, &str, &[&[&str]]); 11] = [
 
 /// The weathered paints' variants, as the game draws them: a procedural detail only (a classic
 /// cordon keeps its plain material), so no classic variant. Each family's rows go at the end.
-const WEATHERING: [(&str, &str, &[&[&str]]); 6] = [
+const WEATHERING: [(&str, &str, &[&[&str]]); 9] = [
     (
         "shaders/weathering/cordon",
         "procedural",
@@ -366,6 +369,21 @@ const WEATHERING: [(&str, &str, &[&[&str]]); 6] = [
     ),
     (
         "shaders/weathering/masonry",
+        "unfiltered",
+        &[UNFILTERED, DITHER],
+    ),
+    (
+        "shaders/weathering/hull",
+        "procedural",
+        &[PROCEDURAL, DITHER],
+    ),
+    (
+        "shaders/weathering/hull",
+        "procedural prepass",
+        &[PREPASS, PROCEDURAL, DITHER],
+    ),
+    (
+        "shaders/weathering/hull",
         "unfiltered",
         &[UNFILTERED, DITHER],
     ),
