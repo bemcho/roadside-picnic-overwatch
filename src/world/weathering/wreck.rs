@@ -231,6 +231,8 @@ mod tests {
         settle(&mut app);
         let drawn = wreck_material(&app, meshes[0]).expect("a procedural detail draws the wreck");
         assert_eq!(lane_of(&app, &drawn), scorch_lane());
+        // A strong handle held here would keep the material alive past the swap back.
+        drop(drawn);
         assert_eq!(plain_of(&app, meshes[0]), None);
         assert_eq!(
             app.world()
