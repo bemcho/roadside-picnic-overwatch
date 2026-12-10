@@ -16,7 +16,7 @@
 
 use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackSettings, Volume};
 use bevy::prelude::*;
-use gt_synth::{Family, GustBank, GustScheduler, Gusted};
+use gt_synth::{Family, GustBank, GustScheduler, Gusted, primed};
 
 use crate::player::{Driving, Galosh, Player, PlayerCamera};
 use crate::states::{AppState, InGamePhase};
@@ -87,7 +87,7 @@ pub(super) fn load_wind_sounds(mut commands: Commands, mut assets: ResMut<Assets
     let bank = GustBank::default();
     let mut clip = |samples: Vec<f32>| {
         assets.add(AudioSource {
-            bytes: encode_wav(samples.len(), samples),
+            bytes: primed(&encode_wav(samples.len(), samples)),
         })
     };
     commands.insert_resource(WindSounds {
