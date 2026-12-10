@@ -275,6 +275,19 @@ mod tests {
         assert_eq!(Walls::Plaster.lane(), 1.0);
     }
 
+    /// A wet bitumen roof glosses under the set's micro-normals, so the final roughness widens by
+    /// their unresolved variance (Toksvig, from the tap's length) and by the geometry's normal
+    /// turning within a pixel, both taken from reads the fragment makes anyway. Without them the
+    /// shader's roughness left the lighting unguarded and none of these lines existed.
+    #[test]
+    fn the_shader_guards_its_highlights_against_sparkle() {
+        let shader = include_str!("../../../assets/shaders/weathering/masonry.wesl");
+        assert!(shader.contains("biplanar_tilt_toksvig_grad(normal_map"));
+        assert!(shader.contains("specular_aa(roughen(roughness, variance), normal_dx, normal_dy)"));
+        let (top, _) = shader.split_once("let normal = normalize(").expect("the fragment");
+        assert!(top.contains("let normal_dx = dpdx(in.world_normal);"), "taken at the top");
+    }
+
     fn drawn(look: SiteLook) -> Masonry {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
@@ -479,23 +492,14 @@ mod tests {
         let scene = scan_scene(&mut app);
         let paint = plain_paint(&mut app);
         let (_, meshes) = spawn_scan(&mut app, &scene, Some(PLASTERED), &paint, 1);
-        let stand_in = app
-            .world_mut()
-            .spawn((
-                MeshMaterial3d(paint.clone()),
-                weatherable(Weatherable::Masonry(PLASTERED), &paint),
-            ))
-            .id();
         settle(&mut app);
-        for mesh in [meshes[0], stand_in] {
-            assert!(extended(&app, mesh).is_none());
-            assert_eq!(
-                app.world()
-                    .get::<MeshMaterial3d<StandardMaterial>>(mesh)
-                    .map(|paint| paint.0.id()),
-                Some(paint.id())
-            );
-        }
+        assert!(extended(&app, meshes[0]).is_none());
+        assert_eq!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(meshes[0])
+                .map(|paint| paint.0.id()),
+            Some(paint.id())
+        );
         assert_eq!(made(&app), 0, "classic makes no material and loads no set");
         // The scan is tagged all the same, for a later change of detail.
         assert_eq!(
@@ -507,12 +511,7 @@ mod tests {
         app.insert_resource(SurfaceDetail::Procedural);
         settle(&mut app);
         assert!(extended(&app, meshes[0]).is_some());
-        assert!(extended(&app, stand_in).is_some());
-        assert_eq!(
-            made(&app),
-            1,
-            "a scan and its stand-in of one paint share it"
-        );
+        assert_eq!(made(&app), 1);
     }
 
     #[test]

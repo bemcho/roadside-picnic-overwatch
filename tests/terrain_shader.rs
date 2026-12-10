@@ -116,8 +116,8 @@ const COMMON_CHECK: (&str, &str) = (
     "shaders/weathering/common_check",
     r"
 import package::shaders::weathering::common::{
-    biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, instance_floor,
-    instance_seed, modulate, rain_streaks, whiteout,
+    biplanar_grad, biplanar_tilt_grad, biplanar_tilt_toksvig_grad, facing_wet, foot_grime, footprint,
+    instance_floor, instance_seed, modulate, rain_streaks, whiteout,
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(200) var tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(201) var samp: sampler;
@@ -130,12 +130,13 @@ fn fragment(
     let fp = footprint(world);
     let color = biplanar_grad(tex, samp, world, normal, 4.0, fp);
     let tilt = biplanar_tilt_grad(tex, samp, world, normal, 4.0, fp);
-    let lit = whiteout(normal, tilt, 0.5);
+    let toksvig = biplanar_tilt_toksvig_grad(tex, samp, world, normal, 4.0, fp);
+    let lit = whiteout(normal, tilt + toksvig.xyz, 0.5);
     let tone = modulate(color.rgb, color.rgb, 0.2, 0.3, 1.0);
     let wetted = facing_wet(tone, 0.9, lit, 1.0, 0.5);
     let seed = instance_seed(instance);
     let grime = foot_grime(world.y - instance_floor(instance, -0.25), 0.5) + rain_streaks(world, lit, fp.width);
-    return vec4<f32>(wetted.albedo * grime, seed.x + seed.y + wetted.roughness);
+    return vec4<f32>(wetted.albedo * grime, seed.x + seed.y + wetted.roughness + toksvig.w);
 }
 ",
 );
@@ -147,7 +148,9 @@ const WRECK_CHECK: (&str, &str) = (
     "shaders/weathering/wreck_check",
     r"
 import package::shaders::weathering::common::footprint;
-import package::shaders::weathering::wreck::{WreckSurface, burn_of_shade, wreck_layers};
+import package::shaders::weathering::wreck::{
+    WreckSurface, burn_of_shade, burn_slope_of_shade_edge, wreck_layers,
+};
 @group(constants::MATERIAL_BIND_GROUP) @binding(200) var paint_surface: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(201) var rust_surface: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(202) var samp: sampler;
@@ -160,7 +163,7 @@ fn fragment(
 ) -> @location(0) vec4<f32> {
     let fp = footprint(world);
     let burn = burn_of_shade(shade);
-    let slope = fwidth(burn);
+    let slope = burn_slope_of_shade_edge(fwidth(shade));
     let hull = WreckSurface(vec3<f32>(0.5), 0.9, 0.0);
     let lit = wreck_layers(hull, burn, slope, wreck, world, normal, fp, paint_surface, rust_surface, samp);
     return vec4<f32>(lit.color, lit.roughness + lit.metallic);

@@ -21,7 +21,9 @@ import bevy_pbr::render::{
 };
 import gt_surface::plugin::filter::{roughen, shows, specular_aa};
 import gt_surface::plugin::noise::fbm;
-import package::shaders::weathering::wreck::{WreckSurface, burn_of_shade, wreck_layers};
+import package::shaders::weathering::wreck::{
+    WreckSurface, burn_of_shade, burn_slope_of_shade_edge, wreck_layers,
+};
 import package::shaders::weathering::common::{
     Footprint, biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, instance_seed,
     modulate, whiteout,
@@ -175,11 +177,27 @@ fn vertex_burn(in: VertexOutput) -> f32 {
     return 0.0;
 }
 
+// Whether this hull is a wreck: the lane's look is uniform, so the branches on it are too.
+fn is_wreck() -> bool {
+    return wreck_state.x > 0.5;
+}
+
+// The screen gradient of the burn: a derivative of the vertex colour as it arrives, never of the
+// computed burn. 0 on a mesh without vertex colours.
+@if(VERTEX_COLORS)
+fn burn_edge_of(in: VertexOutput) -> f32 {
+    return burn_slope_of_shade_edge(fwidth(in.color.r));
+}
+@else
+fn burn_edge_of(in: VertexOutput) -> f32 {
+    return 0.0;
+}
+
 // The height of the hull's ground in the world: a wreck's own lane says it, an abandoned vehicle
 // stands on its origin (its models are grounded at y = 0 in their own frame).
 fn ground_height(instance_index: u32) -> f32 {
     let origin = get_world_from_local(instance_index)[3].y;
-    return select(origin, wreck_state.w, wreck_state.w != 0.0);
+    return select(origin, wreck_state.w, is_wreck());
 }
 
 // Where a pixel is on its hull, in meters, as the noise's coordinates: along the face and up it on
@@ -207,9 +225,14 @@ fn own_rust(base: vec3<f32>) -> f32 {
 
 // How rusty a pixel is: x the share of it that is rust, 0 to 1, y how much of that is rust the
 // model's own colour did not have (patches of bloom that grow, thickest on the lower body, more on
-// a rustier car: `rusty`, 0 to 1). No derivative is taken here.
-fn rust_cover(base: vec3<f32>, rusty: f32, height: f32, q: vec2<f32>, w: f32) -> vec2<f32> {
+// a rustier car: `rusty`, 0 to 1). A wreck keeps its paint except where it is burnt or etched
+// (spec decision 5): it takes the model's own rust and none that grows. No derivative is taken
+// here.
+fn rust_cover(base: vec3<f32>, rusty: f32, height: f32, q: vec2<f32>, w: f32, wreck: bool) -> vec2<f32> {
     let own = own_rust(base) * mix(OWN_RUST_MIN, 1.0, rusty);
+    if wreck {
+        return vec2<f32>(own, 0.0);
+    }
     let low = 1.0 - smoothstep(LOWER_BODY.x, LOWER_BODY.y, height);
     let growth = rusty * mix(BLOOM_HIGH, 1.0, low);
     let blotch = fbm(q + 29.0, PATCH_PERIOD, 2, w).x + 0.5;
@@ -325,7 +348,7 @@ fn mud_splash(
 // of the fragment, and the jelly's height above the ground is its own, from the lane's `w`.
 fn wreck_on_hull(s: HullSurface, burn: f32, world: vec3<f32>, normal: vec3<f32>, fp: Footprint) -> HullSurface {
     var m = s;
-    if wreck_state.x > 0.5 {
+    if is_wreck() {
         let r = wreck_layers(
             WreckSurface(s.color, s.roughness, s.metallic), burn, s.burn_edge, wreck_state, world,
             normal, fp, paint_surface, rust_surface, set_sampler,
@@ -359,7 +382,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let normal_dx = dpdx(in.world_normal);
     let normal_dy = dpdy(in.world_normal);
     let burn = vertex_burn(in);
-    let burn_edge = fwidth(burn);
+    let burn_edge = burn_edge_of(in);
     fade_with_distance(in);
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     pbr_input.material.base_color = alpha_discard(
@@ -378,7 +401,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The model's own colour, this car's tone on it, and how rusty this car is.
     let base = pbr_input.material.base_color.rgb * (1.0 + INSTANCE_TONE * (seed.y - 0.5));
     let rusty = mix(RUSTY.x, RUSTY.y, seed.x);
-    let cover = rust_cover(base, rusty, height, q, fp.width);
+    let cover = rust_cover(base, rusty, height, q, fp.width, is_wreck());
 
     let start = HullSurface(
         base,
@@ -400,7 +423,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         rusted = rust_layer(start, cover.y / max(cover.x, 1.0e-3), world, normal, fp);
     }
     var s = blend_layers(painted, rusted, cover.x);
-    s = bare_metal(s, fp.width);
+    if !is_wreck() {
+        s = bare_metal(s, fp.width);
+    }
     s = mud_splash(s, normal, height, q, wet, fp.width);
     s = wreck_on_hull(s, burn, world, normal, fp);
     s = weather_layer(s, wet);

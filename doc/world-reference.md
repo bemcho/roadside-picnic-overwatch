@@ -4997,7 +4997,7 @@ the stalker stands still.
   `assets/shaders/weathering/{common,cordon,masonry,hull}.wesl`): the third family of
   procedural-detail materials, for models that ship as one atlas on a plain
   `StandardMaterial` (the cordon's box, the site buildings' scans and the abandoned vehicles'
-  hulls now; wrecks next). Nothing is swapped in classic, which keeps its pixels and
+  hulls and the wrecks'; the wrecks' own materials are *Wreck states* below). Nothing is swapped in classic, which keeps its pixels and
   loads none of the new maps. A mesh spawns with its `StandardMaterial`, a
   `Weatherable` tag (`Cordon`, `Masonry(SiteLook)` and `Hull`) and a
   `PlainPaint` (the original handle: `weatherable(family, &paint)`). A family is an
@@ -5025,8 +5025,10 @@ the stalker stands still.
   derivatives of the world position only, at the top, in uniform control flow; never
   `dpdx` a computed value (the hangar's `wall_surface` does, and so runs every
   layer on every fragment); skip a layer where its weight or fade is 0 and sample
-  with `textureSampleGrad`; whole functions per `@if/@else`, no statement-level
-  `@if`. `tests/terrain_shader.rs` compiles the cordon's, the masonry's and the hull's three
+  with `textureSampleGrad`; whole functions per `@if/@else`, and no statement-level `@if`
+  but the one block at the end of a fragment that picks the output (`@if(PREPASS_PIPELINE) {
+  deferred_output } @else { lighting }`: it declares nothing, so nothing collides; the cordon's,
+  masonry's and hull's fragments end with it, as the hangar shell's does). `tests/terrain_shader.rs` compiles the cordon's, the masonry's and the hull's three
   variants each (and the masonry's without the visibility-range dither) and a
   shader that calls every function of `common` (`weathering_common_compiles_*`),
   and its trace is `tests/fixtures/weathering_shader_trace.csv` (the stock fixture is
@@ -5045,7 +5047,10 @@ the stalker stands still.
   The model's own rust is read from its base colour per pixel (hue between red and
   yellow, saturation and brightness bands, `own_rust`: a texel the fragment has fetched,
   cheaper than a mask map), and rust that the colour does not have grows as noise patches,
-  thickest on the lower body and on a rustier car, in the rust set's colour. Paint is the
+  thickest on the lower body and on a rustier car, in the rust set's colour (a departure from
+  spec decision 3, below). A wreck takes the model's own rust and none that grows, and no
+  bare-steel chip: it keeps its paint except where it is burnt or etched (`is_wreck()`, the
+  lane's x above 0.5, gates `rust_cover` and `bare_metal`; spec decision 5). Paint is the
   `painted_steel` micro-detail with roughness about 0.5 (the catalogue's flat 0.9 made
   cars clay), rust is the `rust` set's flakes and scale, rough and not metallic; where
   rust is starting the paint's chip field exposes bare steel (metallic 0.8, roughness at
@@ -5058,8 +5063,15 @@ the stalker stands still.
   paint weights, the chip and flake fields, `burn_edge`) to `wreck_layers` of
   `wreck.wesl` (the one implementation: the hull imports it and keeps no copy), only
   where the lane's x is above 0.5. The numbers are first values to tune by eye; the compile rows are
-  in `tests/terrain_shader.rs`. A procedural start preloads the two sets
-  (`preload_hull_maps`).
+  in `tests/terrain_shader.rs`. A procedural start preloads the two sets with the tier's sampler
+  (`preload_game_assets`, with the other procedural maps).
+  *Departure from spec decision 3 (round 1, the user is told and may rule otherwise):* the
+  spec makes each set only the normaliser of the model's own colour (a luminance ratio, so a
+  green car stays green). Rust that grows where the model had none cannot work that way: a
+  luminance change alone cannot make a green car rusty. So grown rust mixes toward the rust
+  set's own mean colour (`RUST_COLOR`, pinned to the set's albedo by a test) by the share of
+  the rust that is new (`rust_layer`'s `recolor`); the model's own rust, and all paint, stay
+  luminance-only.
   *Wreck states* (`world/weathering/wreck.rs`, `shaders/weathering/wreck.wesl`,
   called by `hull.wesl`): a wreck lying in the Zone whose anomaly was lightning, a
   heat patch (scorch, the bend's `Deformation::Scorch`) or the witch's jelly (sag)
@@ -5084,7 +5096,7 @@ the stalker stands still.
   never aliases). The jelly etches the paint below a line 1.6 sags (0.8 m) over the
   ground, wobbling by up to 25 cm: steel pitted by the flake field, a film of roughness
   0.15 with a faint green cast. No derivative is taken in `wreck.wesl`; the caller
-  passes `burn_slope` (`fwidth(burn)` at the top of the fragment); sets are sampled
+  passes `burn_slope` (`burn_slope_of_shade_edge(fwidth(in.color.r))`, the derivative of the raw vertex colour taken at the top of the fragment, never of the computed burn); sets are sampled
   in branches (`biplanar_grad`, taps gone under 2 % share, blisters and pits gone with
   `shows` before a pixel is as wide as half of one). The sets are read in world
   space, so a fresh wreck's pattern slides while it falls and crumples (1 to 4 s).

@@ -52,7 +52,6 @@ impl Plugin for WeatheringPlugin {
         add_family::<HullMetal>(app);
         // A building's scan is drawn the frame its scene is ready, so never plain first.
         app.add_observer(masonry::weather_scan);
-        app.add_systems(Startup, hull::preload_hull_maps);
         // Paused too: a load while paused changes the clock.
         app.add_systems(
             Update,

@@ -530,7 +530,7 @@ pub(crate) fn preload_game_assets(
             ]);
         }
         // The rest of the procedural maps: the asphalt and mud the terrain binds, the buildings'
-        // plaster and bitumen and the hangar walls' paint, each loaded with the tier's sampler and held here so the
+        // plaster and bitumen, the hangar walls' paint and the vehicles' rust, each loaded with the tier's sampler and held here so the
         // splash waits for them (a material with an unloaded image is not drawn at all).
         for [albedo, normal, surface] in [
             [
@@ -553,6 +553,11 @@ pub(crate) fn preload_game_assets(
                 SURFACE_PAINTED_STEEL_ALBEDO,
                 SURFACE_PAINTED_STEEL_NORMAL,
                 SURFACE_PAINTED_STEEL_SURFACE,
+            ],
+            [
+                SURFACE_RUST_ALBEDO,
+                SURFACE_RUST_NORMAL,
+                SURFACE_RUST_SURFACE,
             ],
         ] {
             assets.0.extend([

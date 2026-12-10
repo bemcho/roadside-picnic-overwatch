@@ -92,6 +92,13 @@ fn burn_of_shade(shade: f32) -> f32 {
     return saturate((1.0 - shade) / SOOT);
 }
 
+// The burn's screen gradient from the colour's: `edge` is `fwidth` of the raw red channel, taken
+// where the fragment's flow is uniform (a derivative of the clamped burn would be of a computed
+// value).
+fn burn_slope_of_shade_edge(edge: f32) -> f32 {
+    return edge / SOOT;
+}
+
 // Soot, blistered paint, bare steel and a temper ring on a scorched hull. `amount` is the scorch's
 // (0.4 to 1), `burn` the vertex colour's, `burn_slope` its `fwidth`.
 fn scorch_layers(
