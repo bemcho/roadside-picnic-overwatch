@@ -1398,9 +1398,15 @@ mod tests {
         assert_eq!(swatch_moves(&mut app), [MenuMove::Step], "a click's choice");
         play(&mut app, false, &key(KeyCode::KeyM, "m"));
         assert!(!map_shown(&mut app), "M closed the map");
+        // This app has no input plugin to clear the frame's presses, so M would
+        // still read as just pressed and the next update would open the map again.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
         swatch_moves(&mut app);
         assert!(app.world_mut().resource_mut::<MapPen>().choose(1));
         app.update();
+        assert!(!map_shown(&mut app), "the map stays shut");
         assert!(swatch_moves(&mut app).is_empty(), "the map is shut");
     }
 
