@@ -5248,9 +5248,38 @@ the stalker stands still.
   Cuts that change nothing the eye can see: the plates are skipped where the
   apron covers them whole (`deck_surface`), the rust's noise is not sampled
   where there is no damp, a rust streak's gates only where its thin line is,
-  and the oil's Worley search only within 5.5 m (`OIL_FAR`) of the bay and the
-  stand (beyond it at most 0.2 % of the cells held a spot). The classic
-  `fragment` is a separate `@else` twin, text unchanged (the golden trace pins it).
+  and the oil's Worley search only within 3.8 m (`OIL_FAR` 0.05, was 5.5 m at
+  0.002) of the bay and the stand (beyond it about three tiny spots are lost).
+  The classic `fragment` is a separate `@else` twin, text unchanged (the golden
+  trace pins it).
+  **H2 (2026-12-10, `reports/weathering-h2.md`).** Measured at 4K, procedural
+  minus classic `opaque_ms` (17 s median, interleaved A B A B, 3 reps): rain v0
+  +5.9, rain v1 +5.8, dry v1 +2.6 (budget +3.5 / +3.5 / +3.0; H1 left +8.4 /
+  +7.6 / +3.4). Of that, about +2.9 (v0), +1.9 (v1) and +1.1 (dry v1) stay with
+  the shell layers all off: the procedural terrain and its sets, outside the
+  hall's budget. The shell part is then about 3.0 / 3.9 / 1.5. The layers'
+  worth (shell on vs off, clock-normalised, rain v0 / v1): plates 6.8 / 6.0,
+  walls 6.4 / 3.9, apron 0.9 / 1.1; the marks (`floor_paint`, `wall_kick`) cost
+  nothing measurable. What was cut (each exact unless said): the floor's three
+  noises (`broad`, `fine`, rust) and the wall's damp and chip scatter run one
+  octave, scaled by `ONE_OCTAVE_GAIN` (1.14) to keep the spread of two (the
+  large-scale tone is a little smoother); the floor's two extra tread normal
+  taps are gone (`normal_dx`/`normal_dy` are zero: the specular is Toksvig only,
+  a shimmer risk for the meter to judge); wall rust streaks run only where a
+  pixel is under 4 mm (`w < 0.004`: they vanish at the default 1.5 to 2 cm
+  pixels); a chip's streak is evaluated only below `CHIP_STREAK_TOP` (0.6 m);
+  the wall's seam AA reads and the chip field's extra taps run only where they
+  matter; `wet_surface` runs only where the floor is blown on (`blown`) and the
+  wall's outer face is wet; the apron's `broken` noise, tyres and dirt run only
+  where their weights are above 0. Tried and dropped (no gain): back-face
+  culling (already on), anisotropy 2 on the hangar's own maps or the concrete.
+  Anisotropy 2 on every repeating map took 2 to 5 ms more off the procedural
+  walk, all of it in the terrain's sets (out of scope: a ruling for the user).
+  Not done: classic for a family on Strong, a baked macro-mask texture in place
+  of the floor and wall noises. Debug switches off a layer by folding its
+  constants downstream, so a layer's "off" delta overstates and the deltas are
+  not additive; the GPU clock moves 1000 to 1800 MHz between runs, so compare
+  interleaved runs only.
   *Hangar walls* (`Procedural` and `Unfiltered`; `cutaway.wesl`'s `wall_surface`,
   one call from `fragment`; classic keeps the old code in its `@else`
   twin, and `with_wall_detail` and `wall_occlusion` are classic-only, the procedural fragment not calling them):
@@ -5278,7 +5307,7 @@ the stalker stands still.
   `wet_surface` (`PAINT_POROSITY` 0.2); the hall stays dry. Roughness gets Toksvig
   (`roughen`, `(1 - l) / l` of the paint micro-normal tap's length, `.xyz` of the read the
   lean already makes: first values for the shimmer meter to judge) and `specular_aa` from the
-  final normal. A rust streak's column hash is looked at before its noise gates. Bindings 110-115 of `Cutaway`
+  final normal. A rust streak's column hash is looked at before its noise gates, and streaks run only where a pixel is under 4 mm. Bindings 110-115 of `Cutaway`
   (`paint_albedo/normal/surface`, `shell_grime`) hold the default image in
   classic and load on the first procedural detail (`Cutaway::set_detail`).
   Rebake the mask with `python3 tools/prepare_hangar_textures.py --shell-grime
