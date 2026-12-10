@@ -8,7 +8,7 @@
 
 use bevy::prelude::*;
 use gt_map::FullMapOpen;
-use gt_settings::{MenuKey, menu_keys, step};
+use gt_settings::{MenuKey, MenuMove, MenuMoved, menu_keys, step};
 
 use super::saves::{CHOSEN_COLOR, DIM_COLOR, ROW_COLOR, label};
 use super::{item_title, map_is_open, text};
@@ -25,6 +25,7 @@ impl Plugin for InventoryPlugin {
         app.init_resource::<Chosen>()
             .add_message::<DropItem>()
             .add_message::<ThrowItem>()
+            .add_message::<MenuMoved>()
             .add_systems(
                 OnEnter(InventoryView::Open),
                 (reset_choice, draw_list).chain(),
@@ -79,12 +80,15 @@ fn listed(carried: &Inventory) -> Vec<Collectible> {
 
 /// Down or Tab moves the choice to the next carried thing, Up or Shift+Tab to
 /// the one before, round both ways. Over the open map the arrows are the map's
-/// (they slide it), so only Tab chooses.
+/// (they slide it), so only Tab chooses. A choice that really moved says so
+/// (`MenuMoved`, which ticks); a lone thing, where the step lands on itself, says
+/// nothing.
 fn choose_thing(
     keys: Res<ButtonInput<KeyCode>>,
     open: Option<Res<FullMapOpen>>,
     carried: Res<Inventory>,
     mut chosen: ResMut<Chosen>,
+    mut moved: MessageWriter<MenuMoved>,
 ) {
     let count = carried.carried().len();
     if count == 0 {
@@ -99,7 +103,18 @@ fn choose_thing(
             MenuKey::Up if !map_open => false,
             _ => continue,
         };
-        chosen.0 = step(chosen.0, count, forward);
+        // The list shows a choice past the end as the last thing, so that is
+        // where the step starts and what a move is measured from.
+        let shown = chosen.0.min(count - 1);
+        let next = step(shown, count, forward);
+        if next != chosen.0 {
+            chosen.0 = next;
+        }
+        if next != shown {
+            moved.write(MenuMoved {
+                kind: MenuMove::Step,
+            });
+        }
     }
 }
 
@@ -543,6 +558,90 @@ mod tests {
         assert_eq!(chosen_after(&mut app, KeyCode::ArrowDown), 0);
         assert_eq!(chosen_after(&mut app, KeyCode::ArrowUp), 0);
         assert_eq!(chosen_after(&mut app, KeyCode::Tab), 1);
+    }
+
+    /// The focus moves said since the last call.
+    fn moves(app: &mut App) -> Vec<MenuMove> {
+        app.world_mut()
+            .resource_mut::<Messages<MenuMoved>>()
+            .drain()
+            .map(|moved| moved.kind)
+            .collect()
+    }
+
+    #[test]
+    // One `Step` per real move of the choice (the list wraps, so any key moves
+    // it among two or more things); opening the list says nothing.
+    fn each_real_move_of_the_choice_says_one_step() {
+        let mut app = open_with_three();
+        assert!(moves(&mut app).is_empty(), "opening the list is no move");
+        tap(&mut app, KeyCode::ArrowDown);
+        assert_eq!(moves(&mut app), [MenuMove::Step]);
+        tap(&mut app, KeyCode::Tab);
+        assert_eq!(moves(&mut app), [MenuMove::Step]);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ShiftLeft);
+        tap(&mut app, KeyCode::Tab);
+        assert_eq!(moves(&mut app), [MenuMove::Step], "Shift+Tab goes back");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::ShiftLeft);
+        tap(&mut app, KeyCode::ArrowUp);
+        assert_eq!(moves(&mut app), [MenuMove::Step]);
+    }
+
+    #[test]
+    // Where the choice cannot move nothing is said: over the open map the
+    // arrows are the map's, a lone thing is already chosen, and no thing is
+    // no choice.
+    fn a_step_that_lands_where_it_stood_says_nothing() {
+        let mut app = open_with_three();
+        app.world_mut().insert_resource(FullMapOpen);
+        tap(&mut app, KeyCode::ArrowDown);
+        tap(&mut app, KeyCode::ArrowUp);
+        assert!(moves(&mut app).is_empty(), "the arrows are the map's");
+        tap(&mut app, KeyCode::Tab);
+        assert_eq!(moves(&mut app), [MenuMove::Step], "Tab still chooses");
+
+        let mut lone = app_with(&[ArtifactKind::SoSo]);
+        tap(&mut lone, KeyCode::Tab);
+        tap(&mut lone, KeyCode::ArrowDown);
+        assert!(moves(&mut lone).is_empty(), "one thing, nowhere to go");
+
+        let mut empty = app_with(&[]);
+        tap(&mut empty, KeyCode::Tab);
+        assert!(moves(&mut empty).is_empty(), "nothing carried");
+    }
+
+    #[test]
+    // A choice left past the end by a put-down is shown as the last thing:
+    // a step from there is measured from what the player sees.
+    fn a_choice_left_past_the_end_steps_from_the_last_thing_shown() {
+        let mut app = app_with(&[ArtifactKind::SoSo, ArtifactKind::Bracelet]);
+        app.world_mut().resource_mut::<Chosen>().0 = 5;
+        tap(&mut app, KeyCode::ArrowUp);
+        assert_eq!(app.world().resource::<Chosen>().0, 0, "from the last, back");
+        assert_eq!(moves(&mut app), [MenuMove::Step]);
+        let mut lone = app_with(&[ArtifactKind::SoSo]);
+        lone.world_mut().resource_mut::<Chosen>().0 = 5;
+        tap(&mut lone, KeyCode::ArrowDown);
+        assert!(
+            moves(&mut lone).is_empty(),
+            "the one thing shown stays the one thing shown"
+        );
+    }
+
+    /// The list open over these carried things, nothing pressed yet.
+    fn app_with(kinds: &[ArtifactKind]) -> App {
+        let mut app = app();
+        carry(&mut app, kinds);
+        app.world_mut()
+            .resource_mut::<NextState<InventoryView>>()
+            .set(InventoryView::Open);
+        app.update();
+        moves(&mut app);
+        app
     }
 
     #[test]
