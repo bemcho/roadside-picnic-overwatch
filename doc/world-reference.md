@@ -5063,8 +5063,12 @@ the stalker stands still.
   *The metal mask* (`metal_paint`, from the model's base colour, `weathering-fix-3`): the vehicle
   models are one atlas under one material, so a hull has no material, node or vertex flag that
   names its glass, tyres or plants; the colour is all there is. A texel is "not metal" where it is
-  near black (rubber: brightness from 0.03 to 0.065 in linear, `NOT_RUBBER`), green-led (a plant:
-  green over the larger of red and blue, over 0.25 to 0.4 of the brightness, `LEAFY`) or a cool
+  near black (rubber: brightness from 0.03 to 0.065 in linear, `NOT_RUBBER`), a bright, saturated
+  green or yellow-green (a plant: saturation over 0.65 to 0.78 and green over the larger of red and
+  blue over 0.05 to 0.12 of the brightness, with the brightness over 0.10 to 0.17: `LEAF_SATURATION`,
+  `LEAF_GREEN`, `LEAF_BRIGHT`; the crawler's tufts read 0.8, 0.2 and 0.2, its olive paint under
+  0.6 in saturation; the rule catches 99 % of the tufts' texels in the atlas and flags 1 % of
+  the rest) or a cool
   grey (glass: blue over the larger of red and green over 0.02 to 0.08 of the brightness, and
   saturation under 0.35 to 0.5, `GLASSY`, `GLASS_SATURATION`; paint more saturated than that, such
   as the sedan's own blue-grey, stays metal). Where it is not metal the grown patches are 0 (so no

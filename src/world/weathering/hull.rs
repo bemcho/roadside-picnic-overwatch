@@ -304,7 +304,9 @@ mod tests {
         let green_lead = (green - red.max(blue)) / high.max(1.0e-3);
         let blue_lead = (blue - red.max(green)) / high.max(1.0e-3);
         let rubber = 1.0 - smoothstep(number("NOT_RUBBER"), high);
-        let leaf = smoothstep(number("LEAFY"), green_lead);
+        let leaf = smoothstep(number("LEAF_SATURATION"), saturation)
+            * smoothstep(number("LEAF_GREEN"), green_lead)
+            * smoothstep(number("LEAF_BRIGHT"), high);
         let glass = smoothstep(number("GLASSY"), blue_lead)
             * (1.0 - smoothstep(number("GLASS_SATURATION"), saturation));
         (1.0 - rubber) * (1.0 - leaf) * (1.0 - glass)
@@ -321,7 +323,8 @@ mod tests {
             ("a tyre's sidewall", [0.034, 0.026, 0.019]),
             ("the underbody's black", [0.004, 0.003, 0.001]),
             ("a grass tuft", [0.26, 0.51, 0.03]),
-            ("moss", [0.045, 0.08, 0.02]),
+            ("a yellow-green leaf", [0.30, 0.39, 0.05]),
+            ("a pale yellow-green leaf", [0.51, 0.58, 0.13]),
             ("a pale window", [0.30, 0.35, 0.43]),
             ("a dark, cracked window", [0.10, 0.10, 0.115]),
         ];
@@ -334,6 +337,7 @@ mod tests {
             ("the sedan's blue-grey paint", [0.156, 0.26, 0.305]),
             ("the crawler's pale grey-green paint", [0.58, 0.61, 0.49]),
             ("an olive paint", [0.10, 0.127, 0.06]),
+            ("the crawler's olive-yellow hull", [0.20, 0.25, 0.10]),
             ("white paint", [0.70, 0.70, 0.68]),
             ("a neutral grey paint", [0.20, 0.20, 0.20]),
         ];

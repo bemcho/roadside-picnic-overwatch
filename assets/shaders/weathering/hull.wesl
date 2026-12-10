@@ -88,13 +88,17 @@ const RUST_SATURATION: vec2<f32> = vec2<f32>(0.30, 0.60);
 const RUST_BRIGHTNESS: vec4<f32> = vec4<f32>(0.02, 0.06, 0.35, 0.60);
 // What is not painted metal, read from the same base colour (the models are one atlas under one
 // material, so there is no material, node or vertex flag to ask): rubber is near black (its
-// brightness is under `NOT_RUBBER`, from all of it to none of it), a plant is green-led (green over
-// the larger of red and blue, as a share of the brightness, over `LEAFY`) and glass is a cool grey
+// brightness is under `NOT_RUBBER`, from all of it to none of it), a plant is a bright, strongly
+// saturated green or yellow-green (the saturation over `LEAF_SATURATION`, green over the larger of
+// red and blue as a share of the brightness over `LEAF_GREEN`, brightness over `LEAF_BRIGHT`: the
+// crawler's grass tufts read 0.8, 0.2 and 0.2, where its olive paint reads 0.5 and less) and glass is a cool grey
 // (blue over the larger of red and green over `GLASSY`, and less saturated than a car's own blue
 // paint: under `GLASS_SATURATION`). Rubber, plants and glass take no grown rust and no chips, and
 // no wreck state.
 const NOT_RUBBER: vec2<f32> = vec2<f32>(0.03, 0.065);
-const LEAFY: vec2<f32> = vec2<f32>(0.25, 0.40);
+const LEAF_SATURATION: vec2<f32> = vec2<f32>(0.65, 0.78);
+const LEAF_GREEN: vec2<f32> = vec2<f32>(0.05, 0.12);
+const LEAF_BRIGHT: vec2<f32> = vec2<f32>(0.10, 0.17);
 const GLASSY: vec2<f32> = vec2<f32>(0.02, 0.08);
 const GLASS_SATURATION: vec2<f32> = vec2<f32>(0.35, 0.50);
 // The share of its own rust a clean car keeps (the seed's low end).
@@ -233,7 +237,9 @@ fn metal_paint(base: vec3<f32>) -> f32 {
     let green = (base.g - max(base.r, base.b)) / max(high, 1.0e-3);
     let blue = (base.b - max(base.r, base.g)) / max(high, 1.0e-3);
     let rubber = 1.0 - smoothstep(NOT_RUBBER.x, NOT_RUBBER.y, high);
-    let leaf = smoothstep(LEAFY.x, LEAFY.y, green);
+    let leaf = smoothstep(LEAF_SATURATION.x, LEAF_SATURATION.y, saturation)
+        * smoothstep(LEAF_GREEN.x, LEAF_GREEN.y, green)
+        * smoothstep(LEAF_BRIGHT.x, LEAF_BRIGHT.y, high);
     let glass = smoothstep(GLASSY.x, GLASSY.y, blue)
         * (1.0 - smoothstep(GLASS_SATURATION.x, GLASS_SATURATION.y, saturation));
     return (1.0 - rubber) * (1.0 - leaf) * (1.0 - glass);
