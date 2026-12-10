@@ -1,0 +1,12 @@
+shader,variant,declarations,fnv64
+weathering/cordon,procedural,230,c5cf95a3c54d98f7
+weathering/cordon,procedural prepass,126,99e42a0eb726b7e8
+weathering/cordon,unfiltered,230,dad01447f4dd8422
+weathering/masonry,procedural,246,43f232c4eb20ae04
+weathering/masonry,procedural prepass,142,4be9135e0fcbde27
+weathering/masonry,unfiltered,246,8c4c779b87d6de09
+weathering/hull,procedural,313,7ddaaa836525fd74
+weathering/hull,procedural prepass,209,c1e12581ae2655a5
+weathering/hull,unfiltered,313,2218a61e708c6f65
+weathering/wreck_check,procedural,54,a9a733c2293eaace
+weathering/wreck_check,unfiltered,54,909082f984e3a68d
