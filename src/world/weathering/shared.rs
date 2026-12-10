@@ -252,6 +252,158 @@ mod tests {
         rest.split_once("\n}\n").expect("the function ends").0
     }
 
+    /// `plane_shares` before `weathering-fix-5`, in Rust: the weakest axis is dropped by a
+    /// comparison and a plane's share is kept whole above the cutoff.
+    fn old_plane_shares(normal: Vec3) -> Vec3 {
+        let power = normal
+            .abs()
+            .powf(shader_numbers(COMMON, "PLANE_SHARPNESS")[0]);
+        let drop_x = power.x <= power.y && power.x <= power.z;
+        let drop_y = !drop_x && power.y <= power.z;
+        let kept = power
+            * Vec3::new(
+                if drop_x { 0.0 } else { 1.0 },
+                if drop_y { 0.0 } else { 1.0 },
+                if drop_x || drop_y { 1.0 } else { 0.0 },
+            );
+        kept / kept.element_sum().max(1.0e-6)
+    }
+
+    /// `plane_shares` as the shader has it now, in Rust (the same constants, read from it).
+    fn plane_shares(normal: Vec3) -> Vec3 {
+        let power = normal
+            .abs()
+            .powf(shader_numbers(COMMON, "PLANE_SHARPNESS")[0]);
+        let weight = power - Vec3::splat(power.min_element()) + Vec3::splat(1.0e-6);
+        let cutoff = shader_numbers(COMMON, "PLANE_CUTOFF")[0];
+        let share = (weight / weight.element_sum() - Vec3::splat(cutoff)).max(Vec3::ZERO);
+        share / share.element_sum()
+    }
+
+    /// What a surface taking `value[i]` from plane i reads where the planes' shares are `share`:
+    /// `biplanar_fbm`'s sum over the planes it taps (the callers' `used` divides by the shares' sum
+    /// of the planes with a share above `above`: the old form's cutoff, 0 for the new one).
+    fn blended(share: Vec3, value: Vec3, above: f32) -> f32 {
+        let taken = Vec3::select(share.cmpgt(Vec3::splat(above)), share, Vec3::ZERO);
+        taken.dot(value) / taken.element_sum().max(1.0e-6)
+    }
+
+    /// The largest step of `blended` between two neighbouring normals on an arc from `from` to
+    /// `to`, and the arc's angle between neighbours, in radians.
+    fn largest_step(shares: fn(Vec3) -> Vec3, above: f32, from: Vec3, to: Vec3) -> (f32, f32) {
+        const STEPS: usize = 40_000;
+        // Planes that read very differently, so a share handed to the wrong plane shows.
+        let value = Vec3::new(0.1, 0.9, 0.5);
+        let at = |t: f32| shares(from.normalize().lerp(to.normalize(), t).normalize());
+        let mut step: f32 = 0.0;
+        let mut last = blended(at(0.0), value, above);
+        for i in 1..=STEPS {
+            let now = blended(at(i as f32 / STEPS as f32), value, above);
+            step = step.max((now - last).abs());
+            last = now;
+        }
+        (step, from.angle_between(to) / STEPS as f32)
+    }
+
+    /// The arcs of normals that cross a plane's cutoff and the tie of the two smaller components
+    /// (the plane picked changes there in the old form), away from the cube's diagonal where the
+    /// three planes tie and any blend is steep: a face across a tilted facet, the corner of a
+    /// rounded body, a vehicle yawed 45 degrees.
+    const ARCS: [(Vec3, Vec3); 5] = [
+        // the cutoff of the weakest plane: x grows from 0 on a face that looks along z
+        (Vec3::new(0.0, 0.45, 1.0), Vec3::new(0.9, 0.45, 1.0)),
+        // the tie of the two smaller components, at a wide and at a narrow margin from the diagonal
+        (Vec3::new(0.2, 0.9, 1.0), Vec3::new(0.9, 0.2, 1.0)),
+        (Vec3::new(0.6, 0.85, 1.0), Vec3::new(0.85, 0.6, 1.0)),
+        // a vertical face turning from looking along x to looking along z (the streaks' input)
+        (Vec3::new(1.0, 0.0, 0.2), Vec3::new(0.2, 0.0, 1.0)),
+        (Vec3::new(0.0, 1.0, 0.3), Vec3::new(0.7, 1.0, 0.3)),
+    ];
+
+    /// B1 of the round 1 review: the plane blend must be continuous in the normal. The old form had
+    /// two steps: a plane holding 0.02 of the weight was dropped whole at the cutoff (a step of
+    /// 0.02 times the planes' difference), and where the two smaller components tie the middle
+    /// plane's whole share went to the other one (a step of that share times the difference: 0.12
+    /// at 0.8 of the largest component, 0.32 near the diagonal), which is seam lines on a rounded
+    /// corner and a stipple on a car yawed 45 degrees. Fails with the old `plane_shares`.
+    #[test]
+    fn the_plane_blend_has_no_step_at_the_cutoff_or_at_the_tie_of_the_smaller_components() {
+        // A smooth blend moves by its slope times the arc's step: the new form's steepest slope on
+        // these arcs is under 2 (measured offline), the old form's is 270 to 9,000 (the steps).
+        for (from, to) in ARCS {
+            let (step, angle) = largest_step(plane_shares, 0.0, from, to);
+            assert!(
+                step < 10.0 * angle,
+                "{step} per {angle} rad from {from} to {to}"
+            );
+        }
+        let worst = ARCS
+            .iter()
+            .map(|&(from, to)| {
+                let (step, angle) = largest_step(
+                    old_plane_shares,
+                    shader_numbers(COMMON, "PLANE_CUTOFF")[0],
+                    from,
+                    to,
+                );
+                step / angle
+            })
+            .fold(0.0, f32::max);
+        assert!(worst > 100.0, "the old form's steepest slope {worst}");
+    }
+
+    /// The look of a flat face does not change: a face that looks along one axis takes only that
+    /// plane, whole, as before, and a face a little off an axis (a plane under the cutoff) too.
+    #[test]
+    fn a_face_on_an_axis_takes_that_plane_whole_as_before() {
+        for normal in [Vec3::X, Vec3::Y, Vec3::Z, -Vec3::X, -Vec3::Z] {
+            assert_eq!(plane_shares(normal), normal.abs());
+            assert_eq!(plane_shares(normal), old_plane_shares(normal));
+        }
+        for normal in [
+            Vec3::new(0.1, 0.0, 1.0),
+            Vec3::new(0.05, 0.2, 1.0),
+            Vec3::new(0.0, 0.1, 1.0),
+        ] {
+            let normal = normal.normalize();
+            assert!(
+                (plane_shares(normal) - Vec3::Z).abs().max_element() < 1.0e-6,
+                "{normal}"
+            );
+        }
+        // And where they tie, nothing is NaN: the three planes a third each.
+        let diagonal = plane_shares(Vec3::ONE.normalize());
+        assert!(
+            (diagonal - Vec3::splat(1.0 / 3.0)).abs().max_element() < 1.0e-5,
+            "{diagonal}"
+        );
+    }
+
+    /// The form of the continuous blend, pinned in the shader: the weakest axis's power is taken off
+    /// all three (no comparison picks a plane) and the cutoff is taken off every share, and the
+    /// callers tap a plane whose share is above 0.
+    #[test]
+    fn plane_shares_take_off_the_weakest_power_and_the_cutoff_and_the_callers_tap_what_is_left() {
+        let shares = function("plane_shares");
+        assert!(shares.contains("min(power.x, min(power.y, power.z))"));
+        assert!(shares.contains("- vec3<f32>(PLANE_CUTOFF)"));
+        assert!(
+            !shares.contains("<=") && !shares.contains("select("),
+            "a plane picked by comparison"
+        );
+        assert!(
+            !COMMON.contains("> PLANE_CUTOFF"),
+            "a plane dropped whole at the cutoff"
+        );
+        for name in [
+            "biplanar_grad",
+            "biplanar_fbm",
+            "biplanar_tilt_toksvig_grad",
+        ] {
+            assert!(function(name).contains("if share.x > 0.0 {"), "{name}");
+        }
+    }
+
     /// The old streak coordinate in Rust: the position along the face, built from the normal's
     /// azimuth, as `rain_streaks` first drew it. Documents the cause; it describes the old code.
     fn across_from_the_normal(at: Vec2, azimuth: f32) -> f32 {
@@ -291,7 +443,7 @@ mod tests {
             "an along-the-face coordinate"
         );
         assert!(streaks.contains("plane_shares(vec3<f32>(normal.x, 0.0, normal.z))"));
-        assert!(streaks.contains("PLANE_CUTOFF"));
+        assert!(streaks.contains("if share.x > 0.0 {") && streaks.contains("if share.z > 0.0 {"));
         // A face looking along x runs its streaks across z, one looking along z across x; both
         // stretch along the height, and the octaves fade early as before.
         assert!(streaks.contains("fbm(vec2<f32>(world.z, up), STREAK_WIDTH, 2, 2.0 * w)"));

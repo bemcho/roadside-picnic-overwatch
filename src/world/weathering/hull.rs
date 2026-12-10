@@ -278,7 +278,7 @@ mod tests {
             .split_once("fn biplanar_fbm(")
             .expect("common.wesl keeps biplanar_fbm");
         let (fbm, _) = fbm.split_once("\n}\n").expect("the function ends");
-        assert!(fbm.contains("plane_shares(normal)") && fbm.contains("PLANE_CUTOFF"));
+        assert!(fbm.contains("plane_shares(normal)") && fbm.contains("if share.x > 0.0 {"));
         assert_eq!(
             fbm.matches("fbm(world.").count(),
             3,
