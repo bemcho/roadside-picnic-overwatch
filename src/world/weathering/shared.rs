@@ -20,20 +20,19 @@ use bevy::prelude::*;
 use crate::render::SurfaceDetail;
 use crate::world::surface_sync::update_where;
 
+use super::masonry::SiteLook;
+
 /// A family's material: the plain paint's base with the family's extension on it.
 pub(in crate::world) type Weathered<E> = ExtendedMaterial<StandardMaterial, E>;
 
 /// The family of weathered paint a mesh belongs to, which says which extension draws it.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "Masonry and Hull are wired by the site and vehicle tasks, on this seam"
-)]
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[allow(dead_code, reason = "Hull is wired by the vehicle task, on this seam")]
 pub(in crate::world) enum Weatherable {
     /// The cordon's concrete box.
     Cordon,
-    /// A building's scan: plaster, concrete and roofing.
-    Masonry,
+    /// A building's scan: plaster or concrete walls and bitumen roofs, as the look says.
+    Masonry(SiteLook),
     /// A vehicle's hull and a wreck's.
     Hull,
 }
@@ -63,11 +62,23 @@ type Painted<E> = (
 /// One family of weathered paint: an extension of `StandardMaterial`, what it draws at a detail and
 /// the two lanes the game writes into it.
 pub(in crate::world) trait Weathering: MaterialExtension + Clone {
-    /// The tag of the meshes this family draws.
+    /// The tag of the meshes this family draws (a family whose tag carries data names it by any
+    /// value of it).
     const FAMILY: Weatherable;
 
     /// The extension drawing a paint at `detail`, with its maps loading.
     fn drawn_at(server: &AssetServer, detail: SurfaceDetail) -> Self;
+
+    /// The extension drawing a paint at `detail` for a mesh wearing `tag`, which a family that
+    /// differs from mesh to mesh by its data (the buildings' walls) reads.
+    fn drawn_for(server: &AssetServer, detail: SurfaceDetail, _tag: Weatherable) -> Self {
+        Self::drawn_at(server, detail)
+    }
+
+    /// Whether this family draws the meshes wearing `tag`.
+    fn draws(tag: Weatherable) -> bool {
+        std::mem::discriminant(&tag) == std::mem::discriminant(&Self::FAMILY)
+    }
 
     fn detail(&self) -> SurfaceDetail;
 
@@ -109,8 +120,8 @@ pub(in crate::world) struct PaintShop<'w, E: Weathering> {
 
 impl<E: Weathering> PaintShop<'_, E> {
     /// The extended material drawing `plain`: the one made for it that is still alive, else a new
-    /// one. `None` while the plain paint is not loaded.
-    fn paint_for(&mut self, plain: &PlainPaint) -> Option<Handle<Weathered<E>>> {
+    /// one for a mesh wearing `tag`. `None` while the plain paint is not loaded.
+    fn paint_for(&mut self, plain: &PlainPaint, tag: Weatherable) -> Option<Handle<Weathered<E>>> {
         let source = plain.0.id();
         if let Some(&made) = self.cache.made.get(&source)
             && let Some(paint) = self.paints.get_strong_handle(made)
@@ -118,7 +129,7 @@ impl<E: Weathering> PaintShop<'_, E> {
             return Some(paint);
         }
         let base = self.plain.get(&plain.0)?.clone();
-        let extension = E::drawn_at(&self.server, *self.detail);
+        let extension = E::drawn_for(&self.server, *self.detail, tag);
         let paint = self.paints.add(ExtendedMaterial { base, extension });
         let paints = &self.paints;
         self.cache.made.retain(|_, made| paints.contains(*made));
@@ -126,14 +137,22 @@ impl<E: Weathering> PaintShop<'_, E> {
         Some(paint)
     }
 
-    /// Draws one tagged mesh as the detail says: through the extended material in a procedural
-    /// detail, as its plain paint in classic. `drawn` is whether it wears the extended one now.
-    fn settle(&mut self, commands: &mut Commands, entity: Entity, plain: &PlainPaint, drawn: bool) {
+    /// Draws one mesh tagged `tag` as the detail says: through the extended material in a
+    /// procedural detail, as its plain paint in classic. `drawn` is whether it wears the extended
+    /// one now.
+    pub(in crate::world) fn settle(
+        &mut self,
+        commands: &mut Commands,
+        entity: Entity,
+        tag: Weatherable,
+        plain: &PlainPaint,
+        drawn: bool,
+    ) {
         if *self.detail == SurfaceDetail::Classic {
             if drawn {
                 restore_paint::<E>(commands, entity, plain);
             }
-        } else if !drawn && let Some(paint) = self.paint_for(plain) {
+        } else if !drawn && let Some(paint) = self.paint_for(plain, tag) {
             swap_paint::<E>(commands, entity, paint);
         }
     }
@@ -179,23 +198,24 @@ pub(in crate::world) fn follow_surface_detail<E: Weathering>(
             |paint| paint.extension.set_detail(detail),
         );
     }
-    for (entity, &family, plain, drawn) in &painted {
-        if family == E::FAMILY {
-            shop.settle(&mut commands, entity, plain, drawn);
+    for (entity, &tag, plain, drawn) in &painted {
+        if E::draws(tag) {
+            shop.settle(&mut commands, entity, tag, plain, drawn);
         }
     }
 }
 
 /// Draws a mesh of the family at the detail in force the frame it appears, so a wall chunk or a
-/// scan that streams in is not drawn plain first.
+/// scan that streams in is not drawn plain first. A mesh a family's own observer has drawn
+/// already is left as it is.
 pub(in crate::world) fn weather_new_paint<E: Weathering>(
     mut shop: PaintShop<E>,
-    new: Query<(Entity, &Weatherable, &PlainPaint), Added<Weatherable>>,
+    new: Query<Painted<E>, Added<Weatherable>>,
     mut commands: Commands,
 ) {
-    for (entity, &family, plain) in &new {
-        if family == E::FAMILY {
-            shop.settle(&mut commands, entity, plain, false);
+    for (entity, &tag, plain, drawn) in &new {
+        if E::draws(tag) {
+            shop.settle(&mut commands, entity, tag, plain, drawn);
         }
     }
 }

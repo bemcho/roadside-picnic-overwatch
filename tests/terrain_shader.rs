@@ -116,8 +116,8 @@ const COMMON_CHECK: (&str, &str) = (
     "shaders/weathering/common_check",
     r"
 import package::shaders::weathering::common::{
-    biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, instance_seed, modulate,
-    rain_streaks, whiteout,
+    biplanar_grad, biplanar_tilt_grad, facing_wet, foot_grime, footprint, instance_floor,
+    instance_seed, modulate, rain_streaks, whiteout,
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(200) var tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(201) var samp: sampler;
@@ -134,7 +134,7 @@ fn fragment(
     let tone = modulate(color.rgb, color.rgb, 0.2, 0.3, 1.0);
     let wetted = facing_wet(tone, 0.9, lit, 1.0, 0.5);
     let seed = instance_seed(instance);
-    let grime = foot_grime(world.y, 0.5) + rain_streaks(world, lit, fp.width);
+    let grime = foot_grime(world.y - instance_floor(instance, -0.25), 0.5) + rain_streaks(world, lit, fp.width);
     return vec4<f32>(wetted.albedo * grime, seed.x + seed.y + wetted.roughness);
 }
 ",
@@ -295,6 +295,10 @@ variants! {
     weathering_cordon_compiles_procedural: "shaders/weathering/cordon", "procedural", [PROCEDURAL, UVS_B, DITHER];
     weathering_cordon_compiles_procedural_prepass: "shaders/weathering/cordon", "procedural prepass", [PREPASS, PROCEDURAL, UVS_B, DITHER];
     weathering_cordon_compiles_unfiltered: "shaders/weathering/cordon", "unfiltered", [UNFILTERED, UVS_B, DITHER];
+    weathering_masonry_compiles_procedural: "shaders/weathering/masonry", "procedural", [PROCEDURAL, DITHER];
+    weathering_masonry_compiles_procedural_prepass: "shaders/weathering/masonry", "procedural prepass", [PREPASS, PROCEDURAL, DITHER];
+    weathering_masonry_compiles_unfiltered: "shaders/weathering/masonry", "unfiltered", [UNFILTERED, DITHER];
+    weathering_masonry_compiles_without_the_dither: "shaders/weathering/masonry", "procedural no dither", [PROCEDURAL];
     weathering_common_compiles_every_function: "shaders/weathering/common_check", "forward", [PROCEDURAL];
     weathering_common_compiles_every_function_unfiltered: "shaders/weathering/common_check", "unfiltered", [UNFILTERED];
 }
@@ -332,7 +336,7 @@ const MATERIALS: [(&str, &str, &[&[&str]]); 11] = [
 
 /// The weathered paints' variants, as the game draws them: a procedural detail only (a classic
 /// cordon keeps its plain material), so no classic variant. Each family's rows go at the end.
-const WEATHERING: [(&str, &str, &[&[&str]]); 3] = [
+const WEATHERING: [(&str, &str, &[&[&str]]); 6] = [
     (
         "shaders/weathering/cordon",
         "procedural",
@@ -347,6 +351,23 @@ const WEATHERING: [(&str, &str, &[&[&str]]); 3] = [
         "shaders/weathering/cordon",
         "unfiltered",
         &[UNFILTERED, UVS_B, DITHER],
+    ),
+    // The buildings' scans: no second UV lane; the dither is the checkpoints' (the sites' own
+    // meshes have none, which is the variant without it, covered by the compile tests).
+    (
+        "shaders/weathering/masonry",
+        "procedural",
+        &[PROCEDURAL, DITHER],
+    ),
+    (
+        "shaders/weathering/masonry",
+        "procedural prepass",
+        &[PREPASS, PROCEDURAL, DITHER],
+    ),
+    (
+        "shaders/weathering/masonry",
+        "unfiltered",
+        &[UNFILTERED, DITHER],
     ),
 ];
 

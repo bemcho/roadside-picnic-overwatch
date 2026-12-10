@@ -926,6 +926,50 @@ the stalker stands still.
   raycast for the glass's depth, posed with `sites::borscht_pose`. Their glow
   is `1 - daylight` (`light_borscht_windows`, touching the shared material
   only when it moves).
+  *The weathered buildings* (a procedural detail only; classic keeps each scan's
+  `StandardMaterial` and swaps nothing): the 14 `Ground::Level` kinds (Institute,
+  the two Borschts, the evacuated houses, the school, the cemetery, the Old and the
+  Brick factory, the silos, both substations, the Garage, the motor pool and the
+  roundhouse's locomotive) and both checkpoints are drawn through `Masonry`
+  (`world/weathering/masonry.rs`, `shaders/weathering/masonry.wesl`), an
+  `ExtendedMaterial` over the scan's own material, which keeps its atlas colour (the
+  Institute's metallic-roughness map too) and starts from
+  `pbr_input_from_standard_material`. The dioramas (`Ground::Relief`) are ground, not
+  buildings, and are never swapped (`Kind::masonry` is `None` for them; a test).
+  The scans already carry their bricks, courses and windows, so the new sets are
+  courseless and only lighten and darken the colour the scan has (`modulate`, 0.35 of
+  the luminance ratio), lean its normal (`whiteout`, 0.5) and mix their roughness in
+  35 %, all faded by `shows(0.02 m, w)` (none sampled past about 30 m). **Walls
+  versus roof is decided by facing and height, per fragment:** a face is roof by
+  `smoothstep(0.55, 0.8, n.y)` times `smoothstep(1, 2 m, height above the floor)`, so a
+  scan's pad and its steps keep the wall set and the two sets meet in a ramp, not a
+  step. The wall set is `plaster` (2 m tile) for the Institute, the Borschts, the
+  houses, the school and the cemetery, and `concrete` (4 m, the hangar apron's maps)
+  for the rest and the checkpoints; the Old and the Brick factory use `concrete` (no
+  `fired_clay`); the roofs take `bitumen` (2 m). Each set is sampled only where it
+  holds a share of the face above 0.02. The floor is the kind's `Ground::Level`
+  datum in the scan's own units; the shader takes it through the mesh's transform
+  (`instance_floor`: `get_world_from_local(instance_index) * (0, datum, 0, 1)`, so
+  one material serves every placement of a kind; it assumes the scene's nodes carry
+  no rotation about a horizontal axis, and the checkpoints' floor is `CHECKPOINT_DATUM`).
+  Layers on top: a tone of its own per building (plus or minus 3 %, from the hashed
+  translation of the mesh's instance: the four evacuated houses differ), dirt in
+  columns 0.35 m wide down vertical faces (stretched 1:10 noise from 0.6 m above the
+  floor; a scan has no top edge in its data to hang them from, so they are not under
+  the roof edge), grime within 0.6 m of the foot (darker, and a hair greener the
+  damper), moss on faces that look up in the damp, and the weather (`facing_wet`,
+  porosity concrete 1, plaster 0.8, bitumen 0.3, with rain streaks while it falls).
+  A kind's `SiteLook` (walls, floor) is part of the mesh's `Weatherable::Masonry` tag,
+  so each kind gets its own material (`PaintCache`, keyed by the scan's source
+  material: two placements and a re-stream share it). A full scan's root carries
+  `MasonryScan(look)`; the global observer `weather_scan` (on `WorldInstanceReady`)
+  tags every mesh under it and draws it through the shop that frame; a stand-in is
+  tagged where `spawn_sites` spawns it, one material per kind; the checkpoints carry
+  `MasonryScan(CHECKPOINT_LOOK)` from `spawn_checkpoints`. `Masonry` binds
+  `surface_weather` at 100, `site` (x the floor, y 1 for plaster) at 101, the wall set
+  at 102-105 (the sampler at 103) and `bitumen` at 106-108 (the same sampler);
+  a procedural start preloads plaster and bitumen with the tier's sampler
+  (`preload_game_assets`) and concrete by `preload_concrete`.
 - **Quarry ramp** (`src/world/{quarry_ramp,ramp_cut}.rs`, `roads.rs`, `terrain.rs`,
   `sites.rs`, `assets/shaders/ramp_cut.wesl`, `tools/plan_quarry_ramp.py`): a haul
   road winds down the Quarry rim diorama's pit (48 m deep) to its floor, walkable
@@ -4943,16 +4987,18 @@ the stalker stands still.
   puddles draining past the ground's drying; the sync writes only in a
   procedural detail, snaps a lane that should be exactly 0 or 1, and writes the
   hangar shell's uniform the same way (its floor and apron read it).
-  *Weathered paints* (`src/world/weathering.rs`, `weathering/{shared,cordon}.rs`,
-  `assets/shaders/weathering/{common,cordon}.wesl`): the third family of
+  *Weathered paints* (`src/world/weathering.rs`, `weathering/{shared,cordon,masonry}.rs`,
+  `assets/shaders/weathering/{common,cordon,masonry}.wesl`): the third family of
   procedural-detail materials, for models that ship as one atlas on a plain
-  `StandardMaterial` (the cordon's box now; site buildings, abandoned vehicles and
-  wrecks next). Nothing is swapped in classic, which keeps its pixels and loads
-  none of the new maps. A mesh spawns with its `StandardMaterial`, a
-  `Weatherable` tag (`Cordon`; `Masonry` and `Hull` are reserved) and a
+  `StandardMaterial` (the cordon's box and the site buildings' scans now; abandoned
+  vehicles and wrecks next). Nothing is swapped in classic, which keeps its pixels and
+  loads none of the new maps. A mesh spawns with its `StandardMaterial`, a
+  `Weatherable` tag (`Cordon`, `Masonry(SiteLook)`; `Hull` is reserved) and a
   `PlainPaint` (the original handle: `weatherable(family, &paint)`). A family is an
   extension implementing `Weathering` (`FAMILY`, `drawn_at(server, detail)`, the
-  detail and water lanes). `weather_new_paint` draws a tagged mesh through the
+  detail and water lanes; `draws(tag)` says which tags it owns, by variant, and
+  `drawn_for(server, detail, tag)` makes the extension for a mesh whose tag carries
+  data: both default to the plain forms). `weather_new_paint` draws a tagged mesh through the
   extended material the frame it appears, and `follow_surface_detail` restores
   every `PlainPaint` mesh when the detail turns classic and swaps them again in a
   procedural one (and a change between `Procedural` and `Unfiltered` reaches the
@@ -4967,13 +5013,15 @@ the stalker stands still.
   `biplanar_grad` and `biplanar_tilt_grad` (a world-projected set on its two
   dominant planes, none under share 0.02), `modulate` (luminance ratio only, so
   the model's colour stays), `whiteout`, `facing_wet`, `rain_streaks`,
-  `foot_grime` and `instance_seed(instance_index)` (the instance's translation,
-  hashed, through `get_world_from_local`). The rules are the cost rules: take
+  `foot_grime`, `instance_seed(instance_index)` (the instance's translation,
+  hashed, through `get_world_from_local`) and `instance_floor(instance_index, y)` (a
+  model-space height as the instance's transform puts it in the world). The rules are the cost rules: take
   derivatives of the world position only, at the top, in uniform control flow; never
   `dpdx` a computed value (the hangar's `wall_surface` does, and so runs every
   layer on every fragment); skip a layer where its weight or fade is 0 and sample
   with `textureSampleGrad`; whole functions per `@if/@else`, no statement-level
-  `@if`. `tests/terrain_shader.rs` compiles the cordon's three variants and a
+  `@if`. `tests/terrain_shader.rs` compiles the cordon's and the masonry's three
+  variants (and the masonry's without the visibility-range dither) and a
   shader that calls every function of `common` (`weathering_common_compiles_*`),
   and its trace is `tests/fixtures/weathering_shader_trace.csv` (the stock fixture is
   never edited).
@@ -5074,7 +5122,7 @@ the stalker stands still.
   switch to procedural at run time cannot, so `GroundLayers::set_detail` logs
   `Surfaces: loading the ... ground maps` and the ground draws once they are in. Roadside's own three
   sets (`src/surface/sets.rs`, `sets::ROADSIDE`, baked by `bake_surface_maps` after the stock ones,
-  encoded by the same `encode_surface_maps.py`, nothing loads them yet) are `plaster` (2 m tile, 2048
+  encoded by the same `encode_surface_maps.py`; `Masonry` loads plaster and bitumen, nothing loads rust yet) are `plaster` (2 m tile, 2048
   squared: 0.98 mm; sand grain 1 to 3 mm, trowel swirl, mottle and crazing; A the cracks, 3 mm wide in
   slabs of 0.7 m, with a gentle noise under them, spread evenly so a shader's threshold is the share
   shown; mean albedo 0.42), `bitumen` (2 m, 1024 squared: 1.95 mm; granules 2 to 4 mm, blisters 2 to 6 cm,

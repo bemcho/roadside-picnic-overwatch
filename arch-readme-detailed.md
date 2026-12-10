@@ -1520,6 +1520,19 @@ FULL_SCAN_RANGE 150`:
   because "dropping the instance releases its hold on the scan's GPU copy, which
   an evicted scan frees only then" (`:1049-1050`).
 
+In a procedural detail a building's scan is also weathered: `stream_full_sites` puts
+`MasonryScan(look)` (`Kind::masonry`, from the kind's `Ground::Level` datum and
+wall set) on the `FullSite`, and the global observer `weather_scan`
+(`world/weathering/masonry.rs`, `WeatheringPlugin`) runs on the same
+`WorldInstanceReady` as `reveal_full_site`: it tags every mesh under the root
+`Weatherable::Masonry(look)` + `PlainPaint` and draws it through `PaintShop::settle`
+that frame, so the reveal never shows the scan plain. The look rides in the tag, so
+`PaintCache` (keyed by the scan's source material) gives each kind its own
+`Masonry` material and a second placement or a re-stream makes none. The stand-ins
+are tagged in `spawn_sites` (their material is one per kind) and drawn by
+`weather_new_paint` on the next `Update`. The material holds ids only, so a scan that
+streams out frees its textures. Classic tags the meshes and swaps nothing.
+
 Sites sharing one scan spawn their own instances; `want` keeps the smallest
 distance (`StreamedModels::want`). Site colliders belong to the tile holding the
 site's centre (`sites.rs:1086`).

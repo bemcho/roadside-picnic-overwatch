@@ -9,8 +9,12 @@
 //! family: an extension of `StandardMaterial` implementing `Weathering`, a shader importing
 //! `common`, a `Weatherable` tag on the meshes it draws, and its `MaterialPlugin`, `add_family`
 //! and weather sync registered below.
+//!
+//! The families so far: the cordon's concrete box (`cordon`), and the site buildings' and
+//! checkpoints' scans in plaster, concrete and bitumen (`masonry`).
 
 mod cordon;
+mod masonry;
 mod shared;
 
 use bevy::pbr::MaterialPlugin;
@@ -21,6 +25,7 @@ use crate::states::AppState;
 use super::surface_sync::sync_weathering_weather;
 
 pub(super) use cordon::{CordonConcrete, CordonMaterial};
+pub(super) use masonry::{Masonry, MasonryMaterial, MasonryScan, SiteLook, Walls};
 #[cfg(test)]
 pub(super) use shared::PlainPaint;
 pub(super) use shared::{Weatherable, Weathered, Weathering, add_family, weatherable};
@@ -30,12 +35,22 @@ pub(super) struct WeatheringPlugin;
 
 impl Plugin for WeatheringPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<CordonMaterial>::default());
+        app.add_plugins((
+            MaterialPlugin::<CordonMaterial>::default(),
+            MaterialPlugin::<MasonryMaterial>::default(),
+        ));
         add_family::<CordonConcrete>(app);
+        add_family::<Masonry>(app);
+        // A building's scan is drawn the frame its scene is ready, so never plain first.
+        app.add_observer(masonry::weather_scan);
         // Paused too: a load while paused changes the clock.
         app.add_systems(
             Update,
-            sync_weathering_weather::<CordonConcrete>.run_if(in_state(AppState::InGame)),
+            (
+                sync_weathering_weather::<CordonConcrete>,
+                sync_weathering_weather::<Masonry>,
+            )
+                .run_if(in_state(AppState::InGame)),
         );
     }
 }
@@ -219,9 +234,9 @@ mod tests {
     fn a_mesh_of_another_family_is_left_to_it() {
         let mut app = app(SurfaceDetail::Procedural);
         let paint = plain_paint(&mut app);
-        let mesh = spawn_mesh(&mut app, Weatherable::Masonry, &paint);
+        let mesh = spawn_mesh(&mut app, Weatherable::Hull, &paint);
         settle(&mut app);
-        assert_eq!(drawn_by(&app, mesh), None, "no cordon concrete on masonry");
+        assert_eq!(drawn_by(&app, mesh), None, "no cordon concrete on a hull");
         assert_eq!(
             plain_of(&app, mesh).map(|plain| plain.id()),
             Some(paint.id())

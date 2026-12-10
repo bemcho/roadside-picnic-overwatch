@@ -30,6 +30,7 @@ pub const WATER_SHADER: &str = "shaders/water.wesl";
 pub const COLLOID_SHADER: &str = "shaders/colloid.wesl";
 pub const CUTAWAY_SHADER: &str = "shaders/cutaway.wesl";
 pub const CORDON_CONCRETE_SHADER: &str = "shaders/weathering/cordon.wesl";
+pub const MASONRY_SHADER: &str = "shaders/weathering/masonry.wesl";
 pub const RAMP_CUT_SHADER: &str = "shaders/ramp_cut.wesl";
 pub const GROUND_FOG_SHADER: &str = "shaders/ground_fog.wesl";
 pub const LEAF_FALL_SHADER: &str = "shaders/leaf_fall.wesl";
@@ -133,19 +134,14 @@ pub const SURFACE_MUD_SURFACE: &str = "textures/surface/mud_surface.ktx2";
 pub const SURFACE_ASPHALT_ALBEDO: &str = "textures/surface/asphalt_albedo.ktx2";
 pub const SURFACE_ASPHALT_NORMAL: &str = "textures/surface/asphalt_normal.ktx2";
 pub const SURFACE_ASPHALT_SURFACE: &str = "textures/surface/asphalt_surface.ktx2";
-/// Roadside's own sets (`src/surface/sets.rs`; the bake writes them after the stock ones). Nothing
-/// loads them yet: the weathering materials will, and each constant then loses its marker.
-#[expect(dead_code)]
+/// Roadside's own sets (`src/surface/sets.rs`; the bake writes them after the stock ones). The
+/// buildings' weathering loads plaster and bitumen; nothing loads rust yet, and each constant
+/// loses its marker when something does.
 pub const SURFACE_PLASTER_ALBEDO: &str = "textures/surface/plaster_albedo.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_PLASTER_NORMAL: &str = "textures/surface/plaster_normal.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_PLASTER_SURFACE: &str = "textures/surface/plaster_surface.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_BITUMEN_ALBEDO: &str = "textures/surface/bitumen_albedo.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_BITUMEN_NORMAL: &str = "textures/surface/bitumen_normal.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_BITUMEN_SURFACE: &str = "textures/surface/bitumen_surface.ktx2";
 #[expect(dead_code)]
 pub const SURFACE_RUST_ALBEDO: &str = "textures/surface/rust_albedo.ktx2";
@@ -536,8 +532,8 @@ pub(crate) fn preload_game_assets(
                 load_repeating_with_tier(&server, surface, false, level).untyped(),
             ]);
         }
-        // The rest of the procedural maps: the asphalt and mud the terrain binds and the
-        // hangar walls' paint, each loaded with the tier's sampler and held here so the
+        // The rest of the procedural maps: the asphalt and mud the terrain binds, the buildings'
+        // plaster and bitumen and the hangar walls' paint, each loaded with the tier's sampler and held here so the
         // splash waits for them (a material with an unloaded image is not drawn at all).
         for [albedo, normal, surface] in [
             [
@@ -546,6 +542,16 @@ pub(crate) fn preload_game_assets(
                 SURFACE_ASPHALT_SURFACE,
             ],
             [SURFACE_MUD_ALBEDO, SURFACE_MUD_NORMAL, SURFACE_MUD_SURFACE],
+            [
+                SURFACE_PLASTER_ALBEDO,
+                SURFACE_PLASTER_NORMAL,
+                SURFACE_PLASTER_SURFACE,
+            ],
+            [
+                SURFACE_BITUMEN_ALBEDO,
+                SURFACE_BITUMEN_NORMAL,
+                SURFACE_BITUMEN_SURFACE,
+            ],
             [
                 SURFACE_PAINTED_STEEL_ALBEDO,
                 SURFACE_PAINTED_STEEL_NORMAL,

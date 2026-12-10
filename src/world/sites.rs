@@ -27,6 +27,7 @@ use super::ramp_cut::{RampCutMaterial, RampCutScan, RampCuts, cut_scan_stone};
 use super::roads;
 use super::terrain::{BASE, TILE_SIZE, landform_height, lerp, smoothstep};
 use super::town;
+use super::weathering::{MasonryScan, SiteLook, Walls, Weatherable, weatherable};
 use super::{StreamAnchor, WorldRoot, detail_range};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,6 +62,43 @@ impl Kind {
     /// A place named on the Harmont map, as opposed to the sites around them.
     pub(crate) fn is_landmark(self) -> bool {
         MODELS[self as usize].landmark
+    }
+
+    /// How this building's scan is weathered in a procedural detail: the set its walls take their
+    /// grain from, and its floor. `None` for a diorama, which is ground and not a building.
+    fn masonry(self) -> Option<SiteLook> {
+        let Ground::Level(floor) = MODELS[self as usize].ground else {
+            return None;
+        };
+        let walls = match self {
+            Self::Institute
+            | Self::Borscht
+            | Self::OldBorscht
+            | Self::SuburbanHouse
+            | Self::Schoolhouse
+            | Self::Cemetery => Walls::Plaster,
+            // Brick has no set of its own: the scans carry their courses, and the concrete's
+            // grain is courseless.
+            Self::OldFactory
+            | Self::BrickFactory
+            | Self::Silos
+            | Self::Substation
+            | Self::AbandonedSubstation
+            | Self::Garage
+            | Self::MotorPool
+            | Self::Locomotive => Walls::Concrete,
+            Self::PlagueQuarter
+            | Self::AbandonedSuburbs
+            | Self::Highway
+            | Self::Railway
+            | Self::Marsh
+            | Self::SwampFlats
+            | Self::Ridge
+            | Self::Crater
+            | Self::QuarryRim
+            | Self::GoldenSphere => return None,
+        };
+        Some(SiteLook { walls, floor })
     }
 }
 
@@ -1074,6 +1112,14 @@ pub(super) fn spawn_sites(
                 .expect("the stand-in's material was just added");
             let paint = cut_materials.add(cuts.material(scan, paint.clone()));
             display.with_child((FarSite, Mesh3d(mesh.clone()), MeshMaterial3d(paint)));
+        } else if let Some(look) = site.kind.masonry() {
+            // A building's stand-in is weathered as its scan is (one paint a kind).
+            display.with_child((
+                FarSite,
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(paint.clone()),
+                weatherable(Weatherable::Masonry(look), paint),
+            ));
         } else {
             display.with_child((FarSite, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone())));
         }
@@ -1152,6 +1198,10 @@ pub(super) fn stream_full_sites(
                     full.observe(reveal_full_site);
                     if let Some(scan) = landmark.cut() {
                         full.insert(RampCutScan(scan)).observe(cut_scan_stone);
+                    }
+                    // A building's scan is drawn as its look says the frame it is ready.
+                    if let Some(look) = landmark.kind.masonry() {
+                        full.insert(MasonryScan(look));
                     }
                 }
             }
@@ -1951,5 +2001,58 @@ mod tests {
             flattest.1,
             flattest.0
         );
+    }
+    #[test]
+    fn every_level_kind_has_a_wall_set_and_no_relief_kind_does() {
+        // Every kind is placed at least once, so the placements name them all.
+        let mut seen = 0;
+        for site in LANDMARKS {
+            seen += 1;
+            let model = site.model();
+            match model.ground {
+                Ground::Level(datum) => {
+                    let look = site
+                        .kind
+                        .masonry()
+                        .unwrap_or_else(|| panic!("{} is a building and has no look", model.name));
+                    assert_eq!(look.floor, datum, "{}'s floor is its datum", model.name);
+                }
+                Ground::Relief(_) => assert_eq!(
+                    site.kind.masonry(),
+                    None,
+                    "{} is a diorama of ground and is never swapped",
+                    model.name
+                ),
+            }
+        }
+        assert_eq!(seen, LANDMARKS.len());
+    }
+
+    #[test]
+    fn the_rendered_buildings_are_plaster_and_the_rest_concrete() {
+        let plaster = [
+            Kind::Institute,
+            Kind::Borscht,
+            Kind::OldBorscht,
+            Kind::SuburbanHouse,
+            Kind::Schoolhouse,
+            Kind::Cemetery,
+        ];
+        let concrete = [
+            Kind::OldFactory,
+            Kind::BrickFactory,
+            Kind::Silos,
+            Kind::Substation,
+            Kind::AbandonedSubstation,
+            Kind::Garage,
+            Kind::MotorPool,
+            Kind::Locomotive,
+        ];
+        for kind in plaster {
+            assert_eq!(kind.masonry().map(|look| look.walls), Some(Walls::Plaster));
+        }
+        for kind in concrete {
+            assert_eq!(kind.masonry().map(|look| look.walls), Some(Walls::Concrete));
+        }
     }
 }

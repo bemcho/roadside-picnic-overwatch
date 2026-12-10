@@ -182,3 +182,12 @@ fn instance_seed(instance_index: u32) -> vec2<f32> {
     let at = get_world_from_local(instance_index)[3].xyz;
     return hash2(round(at.xz * 8.0));
 }
+
+// The height in the world of a model-space height `floor_y` (a building's floor, in the units of
+// its scan) for the instance the fragment belongs to: its transform's scale and translation say
+// where that floor stands wherever the instance was put, so one material serves every placement of
+// a kind. Assumes the mesh's own transform carries no rotation about a horizontal axis. Needs
+// `VERTEX_OUTPUT_INSTANCE_INDEX`; pass `in.instance_index`.
+fn instance_floor(instance_index: u32, floor_y: f32) -> f32 {
+    return (get_world_from_local(instance_index) * vec4<f32>(0.0, floor_y, 0.0, 1.0)).y;
+}

@@ -27,7 +27,7 @@ use super::collision::{Collider, Pillar, Unclimbable};
 use super::hydrology::{WATER_LEVEL, Wetlands};
 use super::places::{Describe, Place};
 use super::terrain::{BASE, HALF_SIZE, SPACING, TILE_SIZE, Terrain, lerp, smoothstep};
-use super::weathering::{Weatherable, weatherable};
+use super::weathering::{MasonryScan, SiteLook, Walls, Weatherable, weatherable};
 use super::{
     StreamAnchor, Streamed, WorldRoot, anchor_distance, anchor_tiles, detail_range, near_anchor,
     neighborhoods,
@@ -543,6 +543,39 @@ fn checkpoint_pose(terrain: &Terrain, at: Vec2, yaw: f32) -> Transform {
     .with_scale(Vec3::splat(CHECKPOINT_SCALE))
 }
 
+/// How a checkpoint's scan is weathered in a procedural detail: concrete walls, bitumen on its roof,
+/// its floor at the datum it stands on.
+const CHECKPOINT_LOOK: SiteLook = SiteLook {
+    walls: Walls::Concrete,
+    floor: CHECKPOINT_DATUM,
+};
+
+/// The two checkpoints, under `root`.
+fn spawn_checkpoints(
+    commands: &mut Commands,
+    server: &AssetServer,
+    terrain: &Terrain,
+    root: Entity,
+) {
+    for (name, at, yaw) in [
+        ("Hangar checkpoint", CHECKPOINT, CHECKPOINT_YAW),
+        ("Perimeter checkpoint", PERIMETER_CHECKPOINT, 0.0),
+    ] {
+        commands.spawn((
+            ChildOf(root),
+            Name::new(name),
+            WorldAssetRoot(
+                server.load(GltfAssetLabel::Scene(0).from_asset(assets::SITE_CHECKPOINT)),
+            ),
+            checkpoint_pose(terrain, at, yaw),
+            Collider(CHECKPOINT_PILLARS),
+            Unclimbable,
+            detail_range(400.0, 40.0),
+            MasonryScan(CHECKPOINT_LOOK),
+        ));
+    }
+}
+
 pub(super) fn prepare_cordon(
     mut commands: Commands,
     server: Res<AssetServer>,
@@ -554,22 +587,7 @@ pub(super) fn prepare_cordon(
     let root = commands
         .spawn((WorldRoot, Transform::IDENTITY, Visibility::default()))
         .id();
-    for (name, at, yaw) in [
-        ("Hangar checkpoint", CHECKPOINT, CHECKPOINT_YAW),
-        ("Perimeter checkpoint", PERIMETER_CHECKPOINT, 0.0),
-    ] {
-        commands.spawn((
-            ChildOf(root),
-            Name::new(name),
-            WorldAssetRoot(
-                server.load(GltfAssetLabel::Scene(0).from_asset(assets::SITE_CHECKPOINT)),
-            ),
-            checkpoint_pose(&terrain, at, yaw),
-            Collider(CHECKPOINT_PILLARS),
-            Unclimbable,
-            detail_range(400.0, 40.0),
-        ));
-    }
+    spawn_checkpoints(&mut commands, &server, &terrain, root);
     let (wall, mut concrete) =
         wall_part(&server, &meshes, &gltf_materials, assets::CORDON_WALL_BOX);
     // Relief mapping shifts the blocks and joints with the view, along the baked tangents.
@@ -1349,6 +1367,7 @@ mod tests {
 
     use bevy::mesh::MeshVertexAttribute;
     use bevy::time::TimeUpdateStrategy;
+    use bevy::world_serialization::WorldSerializationPlugin;
 
     use super::*;
     use crate::player::Player;
@@ -1667,6 +1686,36 @@ mod tests {
         assert_eq!(overlays.len(), 2);
         for &overlay in overlays {
             assert!(world.get::<Weatherable>(overlay).is_none());
+        }
+    }
+
+    #[test]
+    fn both_checkpoints_are_weathered_as_concrete_scans_standing_on_their_datum() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            WorldSerializationPlugin,
+        ));
+        let root = app.world_mut().spawn_empty().id();
+        let server = app.world().resource::<AssetServer>().clone();
+        spawn_checkpoints(
+            &mut app.world_mut().commands(),
+            &server,
+            &Terrain::new(),
+            root,
+        );
+        app.update();
+        let mut scans = app.world_mut().query::<(&Name, &MasonryScan)>();
+        let scans: Vec<_> = scans
+            .iter(app.world())
+            .map(|(name, scan)| (name.as_str().to_owned(), scan.0))
+            .collect();
+        assert_eq!(scans.len(), 2, "{scans:?}");
+        for (name, look) in scans {
+            assert!(name.ends_with("checkpoint"), "{name}");
+            assert_eq!(look.walls, Walls::Concrete);
+            assert_eq!(look.floor, CHECKPOINT_DATUM, "{name} floor");
         }
     }
 
