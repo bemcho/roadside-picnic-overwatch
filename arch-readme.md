@@ -189,7 +189,7 @@ helpers, the footsteps by `Surface` and `Tread`, the step, door, engine, ready c
 fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; Roadside keeps its creature, anomaly,
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events (plus the menu's `menu_tick` and
-`menu_confirm`, appended at the end of its fixture). `gt_settings` also writes `MenuMoved` when a menu's focus moves and
+`menu_confirm`, appended at the end of its fixture; re-recorded once, on purpose, when the one-shots were primed). `gt_settings` also writes `MenuMoved` when a menu's focus moves and
 `MenuSoundPlugin` plays `MenuSounds` for it (see **Audio**). `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
@@ -1416,7 +1416,13 @@ the WAV encoder (`audio/mod.rs`'s `encode_wav` is a wrapper at the game's
 rate), `XorShift64`, `render`, `once` and `seamless`, the footsteps (a
 `Footing` sounds as a stock `Surface`, `audio/footsteps.rs`), the step, door,
 engine, ready chime and call voice, the blast, the bursts of fire, the rotor
-loop and the wind's one-shots and `GustScheduler`. The content is Roadside's:
+loop and the wind's one-shots and `GustScheduler`. **One-shots are primed:** every one-shot clip starts with
+`gt_synth::PRIME_SAMPLES` (512) silent samples (`primed(&bytes)`; the crate's own one-shots, `once` and Roadside's nuts,
+`wing_rustle` and wind gusts), because `bevy_audio` makes the rodio player on the mixer and only then appends the
+decoder, so the converter is set up on an empty queue at the output's rate and the first 512 samples of a 22 050 Hz clip
+play unconverted, too fast. Loops are not primed (`seamless`, `engine`, `rotor_loop`, the ambience stems: a lead would
+break the loop and a loop hides the fast head). The prime goes once Bevy appends before the mixer add. Evidence:
+`~/Projects/Hobby/rp-wt/reports/audio-rate-investigation.md`. The content is Roadside's:
 creature calls (`effects.rs`), anomaly hums and cues, nut sounds and the
 ambience stems, built on those helpers. So are all the playback rules.
 `audio/clip_trace.rs` pins every clip's bytes and the scheduler's events

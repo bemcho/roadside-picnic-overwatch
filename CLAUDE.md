@@ -800,7 +800,10 @@ fire, the rotor loop, the wind's gust one-shots with their `GustScheduler` and t
 `menu_confirm`; Roadside keeps its creature, anomaly,
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events (the menu's two clips
-are rows appended at the end of its fixture).
+are rows appended at the end of its fixture). Every one-shot clip leads with `gt_synth::primed`'s 512 silent samples
+(`PRIME_SAMPLES`; the crate's one-shots carry it, Roadside primes its own: the nuts, `wing_rustle` and the wind's gusts),
+so Bevy/rodio plays all of it at the right pitch; loops (`seamless`, `engine`, `rotor_loop`, the ambience stems) are never
+primed.
 `gt_settings` also says when a menu's focus moved (`MenuMoved`, from its dialogs and its settings screen) and plays it
 (`MenuSounds`, `MenuSoundPlugin`, `MenuSoundSystems`): `audio/menu.rs` registers the two clips, puts the plugin on the
 effects channel and holds `MenuSoundSystems` while `AudioMode` is `Muted`; the lists that do not use the crate's
