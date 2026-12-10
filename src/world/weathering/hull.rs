@@ -378,7 +378,8 @@ mod tests {
             * smoothstep(number("LEAF_GREEN"), green_lead)
             * smoothstep(number("LEAF_BRIGHT"), high);
         let glass = smoothstep(number("GLASSY"), blue_lead)
-            * (1.0 - smoothstep(number("GLASS_SATURATION"), saturation));
+            * (1.0 - smoothstep(number("GLASS_SATURATION"), saturation))
+            * (1.0 - smoothstep(number("GLASS_BRIGHT"), high));
         (1.0 - rubber) * (1.0 - leaf) * (1.0 - glass)
     }
 
@@ -395,7 +396,14 @@ mod tests {
             ("a grass tuft", [0.26, 0.51, 0.03]),
             ("a yellow-green leaf", [0.30, 0.39, 0.05]),
             ("a pale yellow-green leaf", [0.51, 0.58, 0.13]),
-            ("a pale window", [0.30, 0.35, 0.43]),
+            (
+                "a window of the sedan's atlas (the median)",
+                [0.078, 0.091, 0.102],
+            ),
+            (
+                "a brighter window (its 90th percentile)",
+                [0.15, 0.17, 0.19],
+            ),
             ("a dark, cracked window", [0.10, 0.10, 0.115]),
         ];
         for (what, colour) in not_metal {
@@ -410,6 +418,11 @@ mod tests {
             ("the crawler's olive-yellow hull", [0.20, 0.25, 0.10]),
             ("white paint", [0.70, 0.70, 0.68]),
             ("a neutral grey paint", [0.20, 0.20, 0.20]),
+            // The review's pale blue-grey paints (the galosh's deck, the sedan's pale panels): a
+            // cool grey like a window, but bright. 41 % of the galosh's pale texels read as glass
+            // before `GLASS_BRIGHT` (the table in `doc/world-reference.md`).
+            ("the galosh's pale deck", [0.43, 0.51, 0.58]),
+            ("a pale blue-white panel", [0.40, 0.49, 0.61]),
         ];
         for (what, colour) in metal {
             let metal = metal_paint(colour);

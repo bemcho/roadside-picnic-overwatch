@@ -101,6 +101,10 @@ const LEAF_GREEN: vec2<f32> = vec2<f32>(0.05, 0.12);
 const LEAF_BRIGHT: vec2<f32> = vec2<f32>(0.10, 0.17);
 const GLASSY: vec2<f32> = vec2<f32>(0.02, 0.08);
 const GLASS_SATURATION: vec2<f32> = vec2<f32>(0.35, 0.50);
+// Glass is dark: the sedan's windows read 0.11 at the median and 0.21 at the 95th percentile, while the
+// galosh's pale blue-grey deck is the same cool grey at 0.25 and up (41 % of its pale texels read as
+// glass without this bound). Over the first number it fades to paint, by the second it is paint.
+const GLASS_BRIGHT: vec2<f32> = vec2<f32>(0.20, 0.30);
 // The share of its own rust a clean car keeps (the seed's low end).
 const OWN_RUST_MIN: f32 = 0.55;
 // Rust that grows where the model had none: bloom patches on the lower body (the first number
@@ -250,7 +254,8 @@ fn metal_paint(base: vec3<f32>) -> f32 {
         * smoothstep(LEAF_GREEN.x, LEAF_GREEN.y, green)
         * smoothstep(LEAF_BRIGHT.x, LEAF_BRIGHT.y, high);
     let glass = smoothstep(GLASSY.x, GLASSY.y, blue)
-        * (1.0 - smoothstep(GLASS_SATURATION.x, GLASS_SATURATION.y, saturation));
+        * (1.0 - smoothstep(GLASS_SATURATION.x, GLASS_SATURATION.y, saturation))
+        * (1.0 - smoothstep(GLASS_BRIGHT.x, GLASS_BRIGHT.y, high));
     return (1.0 - rubber) * (1.0 - leaf) * (1.0 - glass);
 }
 
