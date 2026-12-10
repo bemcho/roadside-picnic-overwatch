@@ -170,6 +170,13 @@ line of its own under it).
   G, WASD, Q, N and M too, is a note letter while it is open, never a game
   key), right click on a pin rubs it out, and a left drag on one moves it. Up
   to 64 pins and 64 strokes, saved with the game, never revealing anything
+- **A menu tick** — a short tick (and a soft ping for Enter or a click that picks) plays when
+  the focus moves in any list: the splash, save, load and pause lists, the settings screen's
+  rows and tabs, the carried list on I (Tab, Up, Down, Shift+Tab) and the map's colour swatches
+  (keys 1-5 or a click). Only a real move ticks: a clamped step at the end of a row of buttons,
+  the same swatch again or a lone carried thing say nothing, and nothing ticks as a menu opens.
+  It plays on the Effects channel (Master and Effects volume apply) and is silent while **N** has
+  muted the game
 - **N** — mute / unmute game audio
 - **O** — toggle the stalker's head lamp on and off (automatic night lighting
   is the default; the choice holds until the next press). Only a genuine
@@ -397,7 +404,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders`; the stalker's on-foot motion (`gt_collision`'s walker) | `world/{collision,crush}.rs` (pillar model and queries: `gt_collision`), `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors), `player/{mod,actions}.rs` (`STALKER_WALK`, the keys, the bodies, the pickup) |
-| Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies, the insects only in the Zone; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the listener's ear swap: `listener`; the clips on `gt_synth`: the `Footing` → `Surface` map in `audio/footsteps.rs`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff}.rs`, `world/footing.rs`, `zone/senses.rs` |
+| Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies, the insects only in the Zone; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the listener's ear swap: `listener`; the clips on `gt_synth`: the `Footing` → `Surface` map in `audio/footsteps.rs`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff,menu}.rs`, `world/footing.rs`, `zone/senses.rs` |
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
@@ -788,9 +795,15 @@ live height function; Roadside keeps the height function, water, colours, stream
 `terrain.wesl`; `world/terrain/trace.rs` is the golden trace that proves the swap bit for bit).
 `gt_synth` (std only) owns the sound clips made in code: the WAV encoder, the seeded noise, the render
 helpers, the footsteps by `Surface` and `Tread`, the step, door, engine, ready chime, call voice, blast, bursts of
-fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; Roadside keeps its creature, anomaly,
+fire, the rotor loop, the wind's gust one-shots with their `GustScheduler` and the menu's `menu_tick` and
+`menu_confirm`; Roadside keeps its creature, anomaly,
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
-`audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events. `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
+`audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events (the menu's two clips
+are rows appended at the end of its fixture).
+`gt_settings` also says when a menu's focus moved (`MenuMoved`, from its dialogs and its settings screen) and plays it
+(`MenuSounds`, `MenuSoundPlugin`, `MenuSoundSystems`): `audio/menu.rs` registers the two clips, puts the plugin on the
+effects channel and holds `MenuSoundSystems` while `AudioMode` is `Muted`; the lists that do not use the crate's
+key scheme write `MenuMoved` themselves (`ui/inventory.rs`' `choose_thing`, `ui/map_input.rs`' `tick_pen_colour`). `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all twenty `rev`s together, run

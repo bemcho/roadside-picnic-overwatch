@@ -14,7 +14,8 @@ is [`src/main.rs`](./src/main.rs). It installs Bevy's default plugins, the
 state machine, shared asset preloading, and seven project plugins:
 
 - `GameAudioPlugin`: synthesized audio, footsteps by the ground underfoot
-  (`world::footing_under`), engine, mute, and creature cues.
+  (`world::footing_under`), engine, mute, creature cues, and the menu's tick
+  (`gt_settings`' `MenuSoundPlugin`, `audio/menu.rs`).
 - `WorldPlugin`: terrain, water, roads, scenery, base, sites, wildlife, and lighting.
 - `PlayerPlugin`: stalker, animation, camera, input, collision, and armored vehicle.
 - `ZonePlugin`: the novel's anomalies (`AnomalyKind`, one pure `effect` rule,
@@ -187,7 +188,9 @@ live height function; Roadside keeps the height function, water, colours, stream
 helpers, the footsteps by `Surface` and `Tread`, the step, door, engine, ready chime, call voice, blast, bursts of
 fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; Roadside keeps its creature, anomaly,
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
-`audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events. `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
+`audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events (plus the menu's `menu_tick` and
+`menu_confirm`, appended at the end of its fixture). `gt_settings` also writes `MenuMoved` when a menu's focus moves and
+`MenuSoundPlugin` plays `MenuSounds` for it (see **Audio**). `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all twenty `rev`s together, run
@@ -329,7 +332,7 @@ flowchart LR
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
 | Collision | `src/world/collision.rs`, `world/pillars/` | `gt_collision`'s pillar colliders and queries under Roadside's names, `STEP_HEIGHT`/`PILLARS`, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
-| Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind`; the clips are made by `gt_synth` (the `Footing` to `Surface` map is `footsteps.rs`); every sound carries `gt_settings`' `BaseVolume` on the `effects` channel, or `ManualVolume` for the loops the game re-sets each frame on `effects` and on the undeclared `ambience` channel (master only), and `report_unvolumed_sounds` (last in `Last`) logs an ERROR for one that carries neither |
+| Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `menu.rs` hands `gt_settings` the menu's tick and confirm clips and gates its cue system behind N; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind`; the clips are made by `gt_synth` (the `Footing` to `Surface` map is `footsteps.rs`); every sound carries `gt_settings`' `BaseVolume` on the `effects` channel, or `ManualVolume` for the loops the game re-sets each frame on `effects` and on the undeclared `ambience` channel (master only), and `report_unvolumed_sounds` (last in `Last`) logs an ERROR for one that carries neither |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD (one bottom-centre flex column for vehicle/rescue prompts and Saved/Taken notices, collapsing hidden boxes), FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
 | Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); `tells::shows_tell` (one in three of the pale kinds keeps a tell) and the brief reveal of an interacted anomaly's limits (`reveal.rs`: `Reveal`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87-152 are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`; rows 153 on the saturation wave, tests only in `saturation.rs`; a ghost's or shimmer's size sets its tell, whirl or drift, sound: `Anomaly::variety`, `whirl_pace`, `drift_pace`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring; `nuts/aim.rs`: the aim marker, the thrown thing itself at the landing point), the marked road (`markers.rs`), Garage spots (`garage.rs`), which bend each `AnomalyKind` gives a vehicle wreck (`wreck.rs`: `choose`, `Encounter`; the bends themselves are `gt_vfx`'s), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`, which also lays rows 168 on by the Zone's sites, wrecks, buildings and stashes: `sited`, `lie_by`, `ArtifactRow::sited`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; `dropped.rs`: U's `DropItem`, `Dropped`, `Grace`, `Home`, `place_dropped`; `thrown.rs`: J's `ThrowItem`, `ThrowAt`, `Thrown`, `ThrowRefused`, `Flight` (cleared by `clear_flights` on `SaveRestored`), landing by `nuts::landing_on`, the nut's rule for what a landing gives away; `locker.rs`: F's `use_locker`, `Stored`; the list on I in `ui/inventory.rs`), props carried off as markers (`carry.rs`: R's `carry_props`, `PlacedProps`, `MAX_PLACED`, `Hoard::Prop`; drawn by `world/dressing/moved.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
@@ -1447,6 +1450,17 @@ Important paths:
   tests pin both the direction and rodio's swap),
 - `N` mutes live `AudioSink`/`SpatialAudioSink` values and pending playback
   settings,
+- the menu's tick: a game's lists say `MenuMoved` when their focus really moves
+  (the crate's dialogs and settings screen write it themselves; Roadside's own
+  lists write it: `ui/inventory.rs`' `choose_thing`, `ui/map_input.rs`'
+  `tick_pen_colour` for the map's swatches, keys 1-5 or a click), and the
+  crate's `MenuSoundPlugin` plays `MenuSounds` (`gt_synth::menu_tick`, and
+  `menu_confirm` for a choice taken, registered by `audio/menu.rs`'
+  `load_menu_sounds`) on the `effects` channel, one cue at a time. The plugin's
+  `MenuSoundSystems` set runs only while `AudioMode` is `Audible` (and
+  `Settings` exist), so a game muted with N ticks nothing. Add a new list to
+  the tick by writing `MenuMoved` on a real change of its choice, never in the
+  frame it opens,
 - one-shot sounds are despawned through `DespawnOnExit(AppState::InGame)`.
 
 ## Common coupling points and pitfalls

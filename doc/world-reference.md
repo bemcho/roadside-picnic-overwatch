@@ -4068,6 +4068,22 @@ the stalker stands still.
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
   have their own voices (see Rescue helicopter and Machines); a landing nut
   clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
+  *Menu tick* (`audio/menu.rs`): a tick (`gt_synth::menu_tick`, 35 ms, a short
+  low-passed click, 1,586 bytes) plays whenever the focus moves in a list, and a
+  soft two-note ping (`menu_confirm`, 0.22 s, 9,746 bytes) for Enter or a click
+  that picks. `gt_settings` writes `MenuMoved` from the dialogs (the splash, save,
+  load and pause lists and their questions: a step is `Step`, the pointer
+  entering another row `Hover`, Enter or a click that picks `Confirm`, Esc or a no
+  `Back`) and from the settings screen (a row `Step`, a tab `Tab`); Roadside's own
+  lists write `Step` themselves: the carried list on I (`choose_thing`: Tab, Up,
+  Down and Shift+Tab, one per real move; the list wraps, so only a lone thing
+  says nothing) and the map's colour swatches (`tick_pen_colour`: keys 1-5 and a
+  click, only when the pen's colour changes while the map is open). Nothing
+  ticks as a menu opens, on a clamped step, or for the same swatch again. The
+  crate's `MenuSoundPlugin` plays the clip on the `effects` channel (so Master
+  and Effects volume apply), one cue at a time (a new one cuts the old), and
+  `MenuSoundSystems` runs only while the game is not N-muted. A failed splash
+  (Enter or Esc quits) has no list, so no tick.
   *Ambience stems* (`audio/{ambience,stems}.rs`): the base (drone, the far
   moans and pings; 150 s), the birds (the old loop's chirps alone, 150 s)
   and the insects
