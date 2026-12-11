@@ -210,7 +210,18 @@ fn add_map_keys(app: &mut App) {
 /// What is drawn on the sheet, and what ends a stroke.
 fn add_map_drawing(app: &mut App) {
     // The crate's undo and drawing of the marks run in the running game only.
+    if !app.is_plugin_added::<gt_settings::HoverPlugin>() {
+        app.add_plugins(gt_settings::HoverPlugin);
+    }
     app.add_message::<MenuMoved>()
+        .add_observer(map_input::make_swatch_hoverable)
+        .add_systems(
+            Update,
+            map_input::light_swatches
+                .after(gt_settings::HoverSystems::Track)
+                .after(gt_map::MapSystems::Marks)
+                .run_if(in_state(InGamePhase::Running)),
+        )
         .configure_sets(
             Update,
             MapSystems::Marks.run_if(in_state(InGamePhase::Running)),
@@ -313,7 +324,6 @@ pub(super) const NOTE_FILL: [u8; 3] = [245, 243, 235];
 pub(super) const PIN_FILL: [u8; 3] = [86, 180, 233];
 
 /// An sRGB triple as a UI colour.
-#[cfg(test)]
 pub(super) fn ink(rgb: [u8; 3]) -> Color {
     Color::srgb_u8(rgb[0], rgb[1], rgb[2])
 }

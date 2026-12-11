@@ -9,6 +9,8 @@ mod creatures;
 mod effects;
 mod falloff;
 mod footsteps;
+#[cfg(test)]
+mod gain_trace;
 mod guns;
 mod menu;
 mod nuts;

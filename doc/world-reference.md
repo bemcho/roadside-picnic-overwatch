@@ -4155,13 +4155,34 @@ the stalker stands still.
   soft two-note ping (`menu_confirm`, 0.22 s, 10,770 bytes) for Enter or a click
   that picks. `gt_settings` writes `MenuMoved` from the dialogs (the splash, save,
   load and pause lists and their questions: a step is `Step`, the pointer
-  entering another row `Hover`, Enter or a click that picks `Confirm`, Esc or a no
-  `Back`) and from the settings screen (a row `Step`, a tab `Tab`); Roadside's own
+  moving onto another row or answer `Hover`, Enter or a click that picks `Confirm`,
+  Esc or a no `Back`) and from the settings screen (a row `Step`, a tab `Tab`, the
+  pointer moving onto another row, a tab or a value's arrow `Hover`); Roadside's own
   lists write `Step` themselves: the carried list on I (`choose_thing`: Tab, Up,
   Down and Shift+Tab, one per real move; the list wraps, so only a lone thing
   says nothing) and the map's colour swatches (`tick_pen_colour`: keys 1-5 and a
   click, only when the pen's colour changes while the map is open). Nothing
-  ticks as a menu opens, on a clamped step, or for the same swatch again. The
+  ticks as a menu opens, on a clamped step, or for the same swatch again.
+  *Hover* (every clickable item lights and ticks): the pointer **moving** onto
+  (not resting under: a list drawn again under a still pointer must not take the
+  light from the keys) a dialog's row or answer button moves that list's cursor,
+  so exactly one item of a list is lit; a settings row (or the arrow or Reset in
+  it) takes the selection and its band; the settings tabs, the arrows, the Resets,
+  the save list's Delete button and the map's colour swatches have no cursor and
+  are lit only while the pointer is over them (`gt_settings::HoverItem`, read each
+  frame from picking's hover map: a layer above hides what is under it): the
+  tabs and arrows in the selected amber, the Delete button in the lit row
+  background, a swatch other than the pen's with a 2 px ring in the note's
+  bright fill (`ui/map_input.rs`' `make_swatch_hoverable`, `light_swatches`). The
+  shown tab and the pen's own swatch are lit already: they are not `live`, so
+  they neither light more nor tick (`light_swatches` follows the pen).
+  Each says `Hover` once per item entered (the pointer going on over it says
+  nothing), nothing while the settings screen awaits a key or a question is
+  asked of the rows under it, and nothing from a menu under a covering layer. Not
+  clickable, so not hovered: the carried list on I (keys only), the death splash,
+  the cut scenes, the HUD and the hover box. The map's pins and strokes (a drag
+  moves a pin, a right click rubs one out) are not lit under the pointer yet
+  (`todo-issues.md`). The
   crate's `MenuSoundPlugin` plays the clip on the `effects` channel (so Master
   and Effects volume apply), one cue at a time (a new one cuts the old), and
   `MenuSoundSystems` runs only while the game is not N-muted. A failed splash

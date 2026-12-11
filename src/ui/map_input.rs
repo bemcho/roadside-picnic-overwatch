@@ -19,12 +19,12 @@ use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use gt_map::{
-    FullMapFrame, FullMapOpen, FullMapView, MapDraft, MapPen, MapPins, MapStrokes, NoteKey,
-    PEN_COLOURS,
+    FullMapFrame, FullMapOpen, FullMapView, MapDraft, MapPen, MapPins, MapStrokes, MapSwatch,
+    NoteKey, PEN_COLOURS,
 };
-use gt_settings::{MenuMove, MenuMoved};
+use gt_settings::{HoverItem, Hoverable, MenuMove, MenuMoved};
 
-use super::map::{MAP_AREA, MapHint, map_is_open};
+use super::map::{MAP_AREA, MapHint, NOTE_FILL, map_is_open};
 use super::text;
 use crate::states::InGamePhase;
 
@@ -229,6 +229,51 @@ pub(super) fn tick_pen_colour(
         moved.write(MenuMoved {
             kind: MenuMove::Step,
         });
+    }
+}
+
+/// A colour swatch is a button: the shared hover ticks it (`Hover`, once per
+/// swatch the pointer moves onto) and `light_swatches` rings it. The swatches
+/// are the map frame's, built again whenever the map opens, so each is marked
+/// as it appears; they are one set, so no menu owns them.
+pub(super) fn make_swatch_hoverable(
+    added: On<Add<MapSwatch>>,
+    swatches: Query<&MapSwatch>,
+    mut commands: Commands,
+) {
+    if let Ok(swatch) = swatches.get(added.entity) {
+        let item = Hoverable::new(Entity::PLACEHOLDER, u32::from(swatch.0));
+        commands.entity(added.entity).insert(item);
+    }
+}
+
+/// The pointer over a swatch that is not the pen's colour rings it in the note's
+/// bright fill. The chosen swatch wears the crate's own ring, which hover leaves
+/// alone: it is not live, so it neither rings nor ticks under the pointer (its
+/// light is already on). Every frame, after the hover is read: the crate redraws
+/// the rings only when the pen changes, and a swatch it just let go of takes
+/// hover's ring at once if the pointer is there.
+pub(super) fn light_swatches(
+    hover: Res<HoverItem>,
+    pen: Res<MapPen>,
+    mut swatches: Query<(&MapSwatch, &mut Hoverable, &mut Outline)>,
+) {
+    for (swatch, mut item, mut outline) in &mut swatches {
+        let chosen = swatch.0 == pen.colour();
+        let live = Hoverable {
+            live: !chosen,
+            ..*item
+        };
+        item.set_if_neq(live);
+        if chosen {
+            continue;
+        }
+        let ring = if hover.is_over(*item) {
+            Outline::new(px(2), Val::ZERO, super::map::ink(NOTE_FILL))
+        } else {
+            Outline::new(Val::ZERO, Val::ZERO, Color::NONE)
+        };
+        outline.set_if_neq(ring);
     }
 }
 
@@ -1784,5 +1829,114 @@ mod tests {
             .and_then(|image| image.data.clone())
             .expect("the pin's pixels");
         assert_eq!(data, old_pin_bytes());
+    }
+
+    /// The swatch with this colour index.
+    fn swatch(app: &mut App, colour: u8) -> Entity {
+        let world = app.world_mut();
+        let mut swatches = world.query::<(Entity, &MapSwatch)>();
+        swatches
+            .iter(world)
+            .find_map(|(entity, swatch)| (swatch.0 == colour).then_some(entity))
+            .expect("a swatch")
+    }
+
+    /// The hover map says the pointer rests on `entity`, or on nothing.
+    fn rest_on(app: &mut App, entity: Option<Entity>) {
+        use bevy::picking::backend::HitData;
+        use bevy::picking::pointer::PointerId;
+        let mut map = app
+            .world_mut()
+            .resource_mut::<bevy::picking::hover::HoverMap>();
+        map.clear();
+        if let Some(entity) = entity {
+            let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+            map.entry(PointerId::Mouse).or_default().insert(entity, hit);
+        }
+        app.update();
+    }
+
+    fn ring(app: &App, swatch: Entity) -> Outline {
+        *app.world().get::<Outline>(swatch).expect("an outline")
+    }
+
+    // Fails without the change: a swatch carried no `Hoverable`.
+    #[test]
+    fn every_swatch_is_hoverable_by_its_colour() {
+        let mut app = ui_app();
+        let mut slots: Vec<u32> = {
+            let world = app.world_mut();
+            let mut swatches = world.query::<(&MapSwatch, &Hoverable)>();
+            swatches
+                .iter(world)
+                .map(|(swatch, item)| {
+                    assert_eq!(item.slot, u32::from(swatch.0));
+                    item.slot
+                })
+                .collect()
+        };
+        slots.sort_unstable();
+        assert_eq!(slots, [0, 1, 2, 3, 4]);
+    }
+
+    // Fails without the change: nothing rang a swatch the pointer rested on.
+    #[test]
+    fn the_pointer_over_a_swatch_rings_it_unless_it_is_the_pens_colour() {
+        let mut app = ui_app();
+        let (chosen, other) = (swatch(&mut app, 0), swatch(&mut app, 3));
+        let own = ring(&app, chosen);
+        let lit = Outline::new(px(2), Val::ZERO, crate::ui::map::ink(NOTE_FILL));
+        let plain = Outline::new(Val::ZERO, Val::ZERO, Color::NONE);
+        assert_eq!(ring(&app, other), plain);
+        rest_on(&mut app, Some(other));
+        assert_eq!(ring(&app, other), lit);
+        // The pen's own swatch keeps the crate's ring, hovered or not.
+        rest_on(&mut app, Some(chosen));
+        assert_eq!(ring(&app, chosen), own);
+        assert_eq!(ring(&app, other), plain, "one lit swatch at a time");
+        rest_on(&mut app, None);
+        assert_eq!(ring(&app, other), plain);
+        assert_eq!(ring(&app, chosen), own);
+    }
+
+    // Fails without the change: the pen's own swatch, lit already, ticked.
+    #[test]
+    fn the_pens_own_swatch_neither_rings_nor_ticks_and_follows_the_pen() {
+        let mut app = ui_app();
+        swatch_moves(&mut app);
+        let (chosen, other) = (swatch(&mut app, 0), swatch(&mut app, 3));
+        crate::ui::pointer_test::hover(app.world_mut(), chosen);
+        rest_on(&mut app, Some(chosen));
+        assert!(swatch_moves(&mut app).is_empty(), "already lit");
+        // Choosing another colour hands it over: the old one is live again.
+        app.world_mut().resource_mut::<MapPen>().choose(3);
+        rest_on(&mut app, None);
+        // (The new colour's own `Step`, from the pen's tick, is not the hover.)
+        swatch_moves(&mut app);
+        crate::ui::pointer_test::hover(app.world_mut(), chosen);
+        rest_on(&mut app, Some(chosen));
+        assert_eq!(swatch_moves(&mut app), [MenuMove::Hover]);
+        crate::ui::pointer_test::hover(app.world_mut(), other);
+        rest_on(&mut app, Some(other));
+        assert!(swatch_moves(&mut app).is_empty(), "the pen's own now");
+    }
+
+    // Fails without the change: a swatch the pointer moved onto said nothing.
+    #[test]
+    fn the_pointer_moving_onto_a_swatch_ticks_hover_once_per_swatch() {
+        let mut app = ui_app();
+        swatch_moves(&mut app);
+        let (one, two) = (swatch(&mut app, 1), swatch(&mut app, 2));
+        // Picking moves the pointer in `PreUpdate`, before the frame's tracking.
+        crate::ui::pointer_test::hover(app.world_mut(), one);
+        crate::ui::pointer_test::hover(app.world_mut(), one);
+        rest_on(&mut app, Some(one));
+        assert_eq!(swatch_moves(&mut app), [MenuMove::Hover]);
+        crate::ui::pointer_test::hover(app.world_mut(), two);
+        rest_on(&mut app, Some(two));
+        assert_eq!(swatch_moves(&mut app), [MenuMove::Hover]);
+        // Resting on it, and the map drawn under a resting pointer, say nothing.
+        rest_on(&mut app, Some(two));
+        assert!(swatch_moves(&mut app).is_empty());
     }
 }

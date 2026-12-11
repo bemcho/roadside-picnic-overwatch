@@ -200,7 +200,12 @@ pub(super) fn update_tooltip(
 /// each axis until it meets the original coordinate, a screen edge, or an
 /// occupied rectangle's edge. Try those coordinates in both axes, including
 /// side pockets and spaces between notices, before giving up.
-fn clear_of_notices(panel: Rect, occupied: &[Rect], screen: Vec2, gap: f32) -> Option<Rect> {
+pub(super) fn clear_of_notices(
+    panel: Rect,
+    occupied: &[Rect],
+    screen: Vec2,
+    gap: f32,
+) -> Option<Rect> {
     let size = panel.size();
     let limit = screen - size;
     if limit.cmplt(Vec2::ZERO).any() {

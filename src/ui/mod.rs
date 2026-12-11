@@ -15,6 +15,8 @@ mod map_trace;
 mod menu_trace;
 pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::map_is_open;
+#[cfg(test)]
+mod keep_clear_trace;
 mod pause;
 #[cfg(test)]
 mod pointer_test;

@@ -398,9 +398,7 @@ impl Plugin for WorldPlugin {
             Update,
             (
                 (
-                    townsfolk::watch_the_way,
-                    townsfolk::walk_townsfolk,
-                    townsfolk::show_townsfolk,
+                    townsfolk::walk_systems(),
                     townsfolk::animate_townsfolk,
                     townsfolk::follow_near_animators,
                 )

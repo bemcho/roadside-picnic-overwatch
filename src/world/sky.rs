@@ -67,6 +67,8 @@ pub(crate) fn atmos() -> Atmos {
             glow: [1.0, 0.74, 0.38, 0.18],
             density: HAZE,
         },
+        // The crate's default law is Roadside's own numbers (its `the_default_law_is_roadsides_numbers`).
+        fog: gt_atmos::FogLaw::default(),
     }
 }
 

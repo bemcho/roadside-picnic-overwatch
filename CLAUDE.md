@@ -115,7 +115,7 @@ line of its own under it).
   **Audio** (Master and Effects volume; the ambience beds follow Master alone),
   **Graphics** (the preset: Auto, Low, Medium and High, each capping the shadow
   ladder at once, Auto leaving the card's own limits). **Tab/Shift+Tab** switch
-  tabs, **Up/Down** move, **Left/Right** change a value, **Enter** picks **Apply**
+  tabs (the mouse lights and ticks every row, tab, arrow and Reset it moves onto), **Up/Down** move, **Left/Right** change a value, **Enter** picks **Apply**
   (a display change asks **Keep** within 10 s, else it reverts) or **Back**, and
   **Esc** closes the screen without resuming the game. While it is up the pause list
   (or the start screen's list) is hidden under it from the frame the screen opens and
@@ -176,6 +176,14 @@ line of its own under it).
   (keys 1-5 or a click). Only a real move ticks: a clamped step at the end of a row of buttons,
   the same swatch again or a lone carried thing say nothing, and nothing ticks as a menu opens.
   Esc or a "No" ticks too (the list's `Back`; closing the settings screen with Esc does not).
+  Every clickable item (not yet the map's pins) lights under the pointer and ticks once when
+  the pointer *moves* onto it: a list's rows and its Yes/No buttons take the list's one lit item, the settings
+  screen's rows (and the arrow or Reset in one) take the selection, and the settings tabs,
+  the arrows, the Resets, the save list's Delete button and the map's colour swatches (a
+  ring) are lit while the pointer is over them, except the shown tab and the pen's own
+  swatch, which are lit already and neither light nor tick. Nothing ticks for a menu drawn under a
+  resting pointer, while the settings screen awaits a key, or while a question is asked of
+  the rows under it.
   It plays on the Effects channel (Master and Effects volume apply) and is silent while **N** has
   muted the game
 - **N** — mute / unmute game audio
@@ -728,7 +736,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
-`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-10-2`).
+`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-11-2`).
 The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
 native-only); Roadside has adopted all four, each proved bit for bit by a golden trace.
 `gt_anim` owns the stalker's leg IK (`solve_two_link`, the joint turns), the stride curves and phase,
@@ -752,7 +760,9 @@ running), the ground (a clone of `Terrain`, its drawn surface), which bend each 
 (`zone/wreck.rs` `choose`) and the wreck lifecycle; `world/blast_trace.rs` and `zone/wreck_trace.rs` are
 the golden traces.
 `gt_settings` owns the
-settings file, the window, the volume channels, the settings screen
+settings file, the window, the volume channels, the pointer's hover (`Hoverable`: a
+clickable node with no cursor, `HoverItem`: which one the pointer is over,
+`HoverPlugin`, `HoverSystems::Track`; Roadside's map swatches wear it), the settings screen
 (`ui/settings.rs` declares Roadside's), the dialogs (`Dialog`, `DialogPlugin`: a
 list of rows, the question a row asks, the cursor, the one menu key scheme and
 the pointer) and the menu keys (`MenuKey`, `menu_keys`, `step`); the save and
