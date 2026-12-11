@@ -768,7 +768,11 @@ mod tests {
             .add_systems(Update, toggle_mute);
         let ambient = app
             .world_mut()
-            .spawn(PlaybackSettings::LOOP.with_volume(Volume::Linear(0.6)))
+            // The settings plugin owns the volume of any sound but a manual one.
+            .spawn((
+                PlaybackSettings::LOOP.with_volume(Volume::Linear(0.6)),
+                gt_settings::ManualVolume,
+            ))
             .id();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -782,14 +786,12 @@ mod tests {
                 .expect("loop")
                 .muted
         );
-        // Actions see edges between frames: release for one, then press again.
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::KeyN);
-        app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyN);
+        // No input plugin here to clear the edges each frame, so a second
+        // press is a release, a clear and a press.
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::KeyN);
+        keys.clear();
+        keys.press(KeyCode::KeyN);
         app.update();
         let settings = app.world().get::<PlaybackSettings>(ambient).expect("loop");
         assert!(!settings.muted);
