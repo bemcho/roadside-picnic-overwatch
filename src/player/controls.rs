@@ -7,7 +7,8 @@
 //! digits (the map's swatches and the rescue menu), a map note's typed keys,
 //! the menus' keys (Esc, Enter, Tab, the arrows, Backspace, Delete) and the
 //! keys of the dev aids and of Chapter 4's orders, as well as the main mouse
-//! buttons. [`RESERVED`] keeps an action off these fixed controls.
+//! buttons. [`declare`] keeps actions off these fixed controls (except each
+//! roll's own digit, 2 or 3).
 
 use bevy::prelude::*;
 use gt_settings::{Actions, Binding, Bindings, SettingsPlugin, SettingsSystems};
@@ -126,8 +127,8 @@ const TABLE: [Row; 27] = [
     row(text::CONTROLS_CAR, "brake", text::ACTION_BRAKE, Brake, KeyCode::Space),
 ];
 
-/// Fixed keyboard controls. The digits 2 and 3 are the existing roll
-/// defaults, so they cannot be reserved unconditionally.
+/// Unconditionally fixed keyboard controls. The roll digits 2 and 3 are
+/// reserved separately, with an exemption for each respective roll.
 const RESERVED: [KeyCode; 39] = [
     KeyCode::Escape,
     KeyCode::Enter,
@@ -188,6 +189,8 @@ pub(crate) fn declare(plugin: SettingsPlugin<GameAction>) -> SettingsPlugin<Game
     plugin
         .reserve(&RESERVED.map(Binding::Key))
         .reserve(&FIXED_MOUSE.map(Binding::Mouse))
+        .reserve_except(Binding::Key(KeyCode::Digit2), &[RollForward])
+        .reserve_except(Binding::Key(KeyCode::Digit3), &[RollBack])
 }
 
 /// Whether a key that walks the stalker is held.
@@ -460,6 +463,8 @@ mod tests {
             Backspace,
             Delete,
             Digit1,
+            Digit2,
+            Digit3,
             Digit4,
             Digit5,
             Digit6,
@@ -483,12 +488,40 @@ mod tests {
     }
 
     #[test]
+    fn only_the_respective_rolls_may_use_two_and_three() {
+        let (mut app, file) = app();
+        for (action, default) in TODAYS {
+            for (roll, digit) in [(RollForward, KeyCode::Digit2), (RollBack, KeyCode::Digit3)] {
+                if action != roll {
+                    rebind(&mut app, action, digit);
+                    assert_eq!(binding(&app, action), Binding::Key(default), "{action:?}");
+                }
+            }
+        }
+        // A swap must not move the reserved digit to the other action.
+        rebind(&mut app, RollForward, KeyCode::Space);
+        assert_eq!(binding(&app, RollForward), Binding::Key(KeyCode::Digit2));
+        assert_eq!(binding(&app, Jump), Binding::Key(KeyCode::Space));
+        // The exemption still lets the player move a roll to a free key,
+        // then restore its own digit.
+        for (roll, digit) in [(RollForward, KeyCode::Digit2), (RollBack, KeyCode::Digit3)] {
+            rebind(&mut app, roll, KeyCode::KeyB);
+            assert_eq!(binding(&app, roll), Binding::Key(KeyCode::KeyB));
+            rebind(&mut app, roll, digit);
+            assert_eq!(binding(&app, roll), Binding::Key(digit));
+        }
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
     fn stored_fixed_controls_fall_back_to_the_defaults() {
         let plugin = test_actions();
         let file = plugin.file().to_owned();
         std::fs::write(
             &file,
-            "keys.nut = KeyX\nkeys.jump = ShiftLeft\nkeys.map = Mouse:Right\nkeys.mute = KeyB\n",
+            "keys.nut = KeyX\nkeys.jump = ShiftLeft\nkeys.map = Mouse:Right\nkeys.mute = KeyB\n\
+             keys.roll_forward = Digit2\nkeys.roll_back = Digit3\n\
+             keys.drive_forward = Digit2\nkeys.roll_left = Digit3\n",
         )
         .expect("write stored bindings");
         let mut app = App::new();
@@ -498,6 +531,10 @@ mod tests {
         assert_eq!(binding(&app, Jump), Binding::Key(KeyCode::Space));
         assert_eq!(binding(&app, Map), Binding::Key(KeyCode::KeyM));
         assert_eq!(binding(&app, Mute), Binding::Key(KeyCode::KeyB));
+        assert_eq!(binding(&app, RollForward), Binding::Key(KeyCode::Digit2));
+        assert_eq!(binding(&app, RollBack), Binding::Key(KeyCode::Digit3));
+        assert_eq!(binding(&app, DriveForward), Binding::Key(KeyCode::KeyW));
+        assert_eq!(binding(&app, RollLeft), Binding::Key(KeyCode::KeyQ));
         let _ = std::fs::remove_file(file);
     }
 

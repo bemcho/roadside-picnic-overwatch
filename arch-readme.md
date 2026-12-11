@@ -2008,7 +2008,7 @@ and its tiles are seamless (tested in the crate).
 ## How to add a key
 
 A key the player may rebind is an action: add a `GameAction` variant and one row of `TABLE` in `player/controls.rs`
-(group, file name, label from `ui/text.rs`, today's key; a default may not be a reserved key). Use `row` for
+(group, file name, label from `ui/text.rs`, today's key; a default may not be a key reserved for that action). Use `row` for
 mode-specific movement and `concurrent` for actions that must not share a key with either mode. The latter
 adds both movement groups as conflict scopes with `also_conflicts_with`, without changing its screen heading.
 A swap is refused if more than one conflicting holder exists or the exchanged key is invalid. Then read it in the system with `Res<Actions<GameAction>>` (`just_pressed`, `pressed`). A system that
@@ -2019,8 +2019,8 @@ cut scene that takes the keyboard hides the keys from them too. The cut scene
 keeps the current Mute binding, after `SettingsSystems::Apply`. A cut scene entering after `PreUpdate`
 resets the cached actions as well in `begin_cutscene`, before gameplay reads them. A system that reads a `KeyboardInput` event orders
 itself `.after(SettingsSystems::Actions)`. A headless test app that runs a system reading actions adds
-`controls::test_actions()`. Fixed keyboard and pointer controls must be reserved in `controls.rs` (the roll defaults
-2 and 3 also serve the map and rescue menu).
+`controls::test_actions()`. Fixed keyboard and pointer controls must be reserved in `controls.rs`. The map and rescue menu own the digits;
+`reserve_except` lets only forward roll use 2 and only back roll use 3.
 Name it in `controls_hint` (`ui/text.rs`), which still spells the default keys.
 
 ## How to add gameplay events
