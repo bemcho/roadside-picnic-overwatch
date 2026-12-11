@@ -140,35 +140,65 @@ mod adapter {
     pub(super) const LIBRARY_PREFIX: &str = "_1gt_surface_plugin_";
 
     /// The fog library's modules' mangled prefix (`gt_atmos`'s: wesl's escape mangler writes a
-    /// declaration of module `bend` as `_1gt_atmos_plugin_fog_bend_<name>`) and the modules the
-    /// game's shaders import from so far, written into the trace as nothing: a moved declaration
-    /// reads as it did in the single file.
+    /// declaration of module `layer` as `_1gt_atmos_plugin_fog_layer_<name>`, with `_<n>` in
+    /// front of a name that holds `n` underscores) and its modules, written into the trace as
+    /// nothing: a moved declaration reads as it did in the single file.
     pub(super) const FOG_PREFIX: &str = "_1gt_atmos_plugin_fog_";
-    pub(super) const FOG_MODULES: &[&str] = &["bend"];
+    pub(super) const FOG_MODULES: &[&str] = &[
+        "types", "noise", "sample", "light", "layer", "clouds", "bend",
+    ];
 
     /// The reviewed renames of the swap, (today's name, the library's name), each a whole
-    /// identifier. So far the uniform's lanes only, as the fragment reads them (`ground.` and
-    /// the lane): the crate's order and names, and the game's four lanes in `extra`. The
-    /// library's own names join the table with the library.
+    /// identifier: the library's neutral names, the overlay's, and the uniform's lanes as the
+    /// fragment reads them (`ground.` and the lane): the game's four lanes are `extra`'s.
     pub(super) const RENAMES: &[(&str, &str)] = &[
-        ("ground.harmont", "ground.settled"),
-        ("ground.vapor_look", "ground.source_look"),
-        ("ground.vapor", "ground.sources"),
+        ("harmont", "settled"),
+        ("vapor", "sources"),
+        ("vapor_look", "source_look"),
+        ("vapor_over_patches", "dense_over_sources"),
+        ("vapor_on", "sources_on"),
+        ("outside_hall", "outside_clear_box"),
+        ("shroud_mask", "overlay"),
+        ("shroud_sampler", "overlay_sampler"),
         ("ground.shroud", "ground.extra[0]"),
         ("ground.mist", "ground.extra[1]"),
         ("ground.mist_shown", "ground.extra[2]"),
         ("ground.mist_clear", "ground.extra[3]"),
     ];
 
-    /// Writes a declaration of the composed shader as the trace records it: the library's prefix
-    /// off, then each renamed identifier back to today's name.
-    pub(super) fn normalise(text: &str) -> String {
-        let text = FOG_MODULES.iter().fold(text.to_string(), |text, module| {
-            text.replace(&format!("{FOG_PREFIX}{module}_"), "")
-        });
-        RENAMES.iter().fold(text, |text, (old, new)| {
-            super::replace_identifier(&text, new, old)
+    /// `text` of the composed shader with the library's mangled prefix off.
+    pub(super) fn without_library(text: &str) -> String {
+        FOG_MODULES.iter().fold(text.to_string(), |text, module| {
+            strip_prefix(&text, &format!("{FOG_PREFIX}{module}_"))
         })
+    }
+
+    /// Writes a declaration of the composed shader as the trace records it: the library's
+    /// prefix off, then each renamed identifier back to today's name.
+    pub(super) fn normalise(text: &str) -> String {
+        RENAMES
+            .iter()
+            .fold(without_library(text), |text, (old, new)| {
+                super::replace_identifier(&text, new, old)
+            })
+    }
+
+    /// `text` without `prefix` wherever it stands, and the `_<n>` the mangler puts after it.
+    fn strip_prefix(text: &str, prefix: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.find(prefix) {
+            out.push_str(&rest[..at]);
+            rest = &rest[at + prefix.len()..];
+            if let Some(escaped) = rest.strip_prefix('_') {
+                let digits = escaped.chars().take_while(char::is_ascii_digit).count();
+                if digits > 0 {
+                    rest = &escaped[digits..];
+                }
+            }
+        }
+        out.push_str(rest);
+        out
     }
 
     /// Whether the trace leaves the declaration (as `normalise` wrote it) out: the uniform's
@@ -956,7 +986,7 @@ fn the_struct_filter_and_the_renames_are_sound() {
             .count();
         let expected = usize::from(shader.ends_with("ground_fog"));
         assert_eq!(structs, expected, "{shader} {variant}: dropped structs");
-        text.push_str(&composed.to_string());
+        text.push_str(&adapter::without_library(&composed.to_string()));
     }
     let problems = unsound(adapter::RENAMES, &text);
     assert!(problems.is_empty(), "the rename table: {problems:?}");

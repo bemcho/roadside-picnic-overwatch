@@ -3,14 +3,13 @@
 //! humid or rainy days, thickest over water and in the woods, with clear
 //! patches between its banks. Harmont, the hangar and the Institute get a
 //! thinner fog whose top rises and falls between a man's height and a house's
-//! ([`render`] raymarches both over the fog [`field`]). The same pass marches
-//! three layers of cloud at different
-//! heights, whose cover follows the weather, and a tall mist bank along the
+//! (`gt_atmos`'s pass raymarches both over the fog [`field`], with this game's
+//! fragment, `shaders/ground_fog.wesl`). The same pass marches three layers of
+//! cloud at different heights, whose cover follows the weather, and a tall mist bank along the
 //! Zone's edges of the map, where the stalker's way ends. Bevy's distance fog
 //! adds a cloud shelf over the far lowlands.
 
 mod field;
-mod render;
 #[cfg(test)]
 mod trace;
 
@@ -31,7 +30,6 @@ use super::{LandscapeMaterials, ViewFocus, Weather};
 
 pub(super) use field::FogField;
 pub(crate) use gt_atmos::{DenseFog as VaporFog, FOG_SOURCES as VAPOR_SOURCES, GroundFog};
-pub(super) use render::GroundFogRenderPlugin;
 
 pub(crate) const CAMERA_FAR: f32 = 16.0 * 128.0;
 const MIN_VISIBILITY: f32 = 10.0 * 128.0;

@@ -57,8 +57,11 @@ mod adapter {
     use bevy::shader::Shader;
     use bevy::state::app::StatesPlugin;
     use bevy::time::TimeUpdateStrategy;
-    use gt_atmos::{AtmosPlugin, AtmosSystems, SkyCamera, ViewGround, WindBend, WindBuffer};
+    use gt_atmos::{
+        AtmosPlugin, AtmosSystems, FogFragment, FogPass, SkyCamera, WindBend, WindBuffer,
+    };
 
+    use crate::assets::GROUND_FOG_SHADER;
     use crate::player::PlayerCamera;
     use crate::states::{AppState, InGamePhase};
 
@@ -67,7 +70,7 @@ mod adapter {
     use super::super::super::{ViewFocus, Weather, Wind, WorldClock, indoors};
     use super::super::{
         GroundFog, VaporFog, camera_distance_fog, camera_fog, feed_zone_fog, fog_tendency,
-        update_distance_fog,
+        look as fog_look, update_distance_fog,
     };
     use super::{FRAME, Falloff, Snapshot};
 
@@ -163,8 +166,6 @@ mod adapter {
             .init_asset::<Shader>()
             .init_asset::<ShaderBuffer>()
             .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<VaporFog>()
-            .init_resource::<ViewGround>()
             .init_resource::<ScriptedWind>()
             .insert_resource(Terrain::new())
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
@@ -172,6 +173,10 @@ mod adapter {
             .add_sub_state::<InGamePhase>()
             .add_plugins(AtmosPlugin {
                 plant_wind: Some(WindBend::default()),
+                fog: Some(FogPass {
+                    fragment: FogFragment::Path(GROUND_FOG_SHADER),
+                    look: fog_look(),
+                }),
                 ..AtmosPlugin::new(atmos())
             })
             .add_observer(indoors::go_indoors)
@@ -180,13 +185,10 @@ mod adapter {
                 Update,
                 AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
             )
-            // The fog's feed, after the sky, while the game runs.
+            // The fog's feed, while the game runs.
             .configure_sets(
                 Update,
-                AtmosSystems::Fog
-                    .after(AtmosSystems::Sky)
-                    .run_if(resource_exists::<WorldClock>)
-                    .run_if(in_state(InGamePhase::Running)),
+                AtmosSystems::Fog.run_if(in_state(InGamePhase::Running)),
             )
             // Paused too: the plants' motion vectors settle with the wind.
             .configure_sets(
@@ -209,11 +211,7 @@ mod adapter {
             )
             .add_systems(
                 Update,
-                (
-                    feed_zone_fog.before(AtmosSystems::Fog),
-                    gt_atmos::feed_ground_fog.in_set(AtmosSystems::Fog),
-                    update_distance_fog,
-                )
+                (feed_zone_fog.before(AtmosSystems::Fog), update_distance_fog)
                     .after(AtmosSystems::Sky)
                     .run_if(in_state(InGamePhase::Running)),
             );

@@ -182,9 +182,12 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<wildlife::ColloidMaterial>::default(),
             gt_atmos::AtmosPlugin {
                 plant_wind: Some(gt_atmos::WindBend::default()),
+                fog: Some(gt_atmos::FogPass {
+                    fragment: gt_atmos::FogFragment::Path(crate::assets::GROUND_FOG_SHADER),
+                    look: ground_fog::look(),
+                }),
                 ..gt_atmos::AtmosPlugin::new(sky::atmos())
             },
-            ground_fog::GroundFogRenderPlugin,
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
             golden_sphere::GoldenSpherePlugin,
@@ -201,7 +204,6 @@ impl Plugin for WorldPlugin {
         }))
         .init_resource::<crush::Trampled>()
         .init_resource::<PlantsGrowing>()
-        .init_resource::<VaporFog>()
         .init_resource::<RescueMenu>()
         .insert_resource(UhdFiles(uhd_files()))
         .add_message::<tree_fall::TreeBreak>()
@@ -291,23 +293,18 @@ impl Plugin for WorldPlugin {
             Update,
             gt_atmos::AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
         )
-        // The ground fog's feed, after the sky, while the game runs: the game gives it the
-        // ground under the view and fills the mist's lanes first.
-        .init_resource::<gt_atmos::ViewGround>()
+        // The ground fog's feed (the crate's, `AtmosSystems::Fog`) runs after the sky while
+        // the game does; the game gives it the ground under the view and fills the mist's
+        // lanes first.
         .configure_sets(
             Update,
-            gt_atmos::AtmosSystems::Fog
-                .after(gt_atmos::AtmosSystems::Sky)
-                .run_if(resource_exists::<WorldClock>)
-                .run_if(in_state(InGamePhase::Running)),
+            gt_atmos::AtmosSystems::Fog.run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
             Update,
-            (
-                ground_fog::feed_zone_fog.before(gt_atmos::AtmosSystems::Fog),
-                gt_atmos::feed_ground_fog.in_set(gt_atmos::AtmosSystems::Fog),
-            )
+            ground_fog::feed_zone_fog
                 .after(gt_atmos::AtmosSystems::Sky)
+                .before(gt_atmos::AtmosSystems::Fog)
                 .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
@@ -593,7 +590,7 @@ fn load_landscape_materials(
     mut standard: ResMut<Assets<StandardMaterial>>,
     (mut images, detail): (ResMut<Assets<Image>>, Res<SurfaceDetail>),
 ) {
-    commands.insert_resource(shroud::ShroudMask(shroud::new_mask(&mut images)));
+    commands.insert_resource(gt_atmos::FogOverlay(shroud::new_mask(&mut images)));
     let influence = crate::zone::influence::GroundInfluence::new(&terrain, &mut images);
     commands.insert_resource(LandscapeMaterials {
         terrain: materials.add(load_terrain_material(
