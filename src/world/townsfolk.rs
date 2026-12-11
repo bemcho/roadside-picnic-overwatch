@@ -8,6 +8,8 @@
 use std::time::Duration;
 
 use bevy::camera::visibility::VisibilityRange;
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::ScheduleSystem;
 use bevy::gltf::GltfMaterial;
 use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::prelude::*;
@@ -480,26 +482,8 @@ pub(super) fn spawn_townsfolk(
         start_margin: near.end_margin.clone(),
         ..detail_range(150.0, 20.0)
     };
-    for (i, (role, walk, fraction, up)) in WALKERS.into_iter().enumerate() {
-        let (pedestrian, at) = Pedestrian::new(i, role, walk, fraction, up);
-        let facing = heading(pedestrian.target() - at);
-        let root = commands
-            .spawn((
-                Name::new("Townsperson"),
-                Transform::from_xyz(at.x, terrain.mesh_height_at(at), at.y)
-                    .with_rotation(facing)
-                    .with_scale(Vec3::splat(MODEL_SCALE)),
-                Visibility::default(),
-                Collider(BODY),
-                Describe {
-                    place: Place::Townsfolk(role),
-                    radius: 0.5,
-                    height: 1.9,
-                },
-                pedestrian,
-                WorldRoot,
-            ))
-            .id();
+    let roots = spawn_pedestrians(&mut commands, &terrain);
+    for (root, (role, ..)) in roots.into_iter().zip(WALKERS) {
         let model = |path: &'static str, range: &VisibilityRange| {
             (
                 ChildOf(root),
@@ -519,6 +503,37 @@ pub(super) fn spawn_townsfolk(
             .observe(attach_townsfolk_animator)
             .observe(share_near_paint);
     }
+}
+
+/// Spawns the 15 pedestrians' roots, in `WALKERS` order, with everything the
+/// walk reads and no model: the seam the golden trace (`townsfolk_trace.rs`)
+/// shares with `spawn_townsfolk`, which dresses each root in its models.
+fn spawn_pedestrians(commands: &mut Commands, terrain: &Terrain) -> Vec<Entity> {
+    WALKERS
+        .into_iter()
+        .enumerate()
+        .map(|(i, (role, walk, fraction, up))| {
+            let (pedestrian, at) = Pedestrian::new(i, role, walk, fraction, up);
+            let facing = heading(pedestrian.target() - at);
+            commands
+                .spawn((
+                    Name::new("Townsperson"),
+                    Transform::from_xyz(at.x, terrain.mesh_height_at(at), at.y)
+                        .with_rotation(facing)
+                        .with_scale(Vec3::splat(MODEL_SCALE)),
+                    Visibility::default(),
+                    Collider(BODY),
+                    Describe {
+                        place: Place::Townsfolk(role),
+                        radius: 0.5,
+                        height: 1.9,
+                    },
+                    pedestrian,
+                    WorldRoot,
+                ))
+                .id()
+        })
+        .collect()
 }
 
 /// Hooks a pedestrian's rig up to its animation graph once either of its
@@ -669,6 +684,13 @@ pub(super) fn show_townsfolk(
             commands.entity(entity).insert(Collider(BODY));
         }
     }
+}
+
+/// The walk itself, in the order it needs: who is held up, each step, who is
+/// hidden. The animators follow it (`world/mod.rs`); the golden trace runs it
+/// alone.
+pub(super) fn walk_systems() -> ScheduleConfigs<ScheduleSystem> {
+    (watch_the_way, walk_townsfolk, show_townsfolk).chain()
 }
 
 /// Cross-fades each pedestrian between standing and walking, at a stride
