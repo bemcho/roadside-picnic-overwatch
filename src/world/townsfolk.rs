@@ -970,6 +970,54 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_rounds_their_block_pausing_at_some_corners() {
+        let mut app = walker_app();
+        // More than ten minutes of walking, with a coarser frame than the
+        // golden trace. Run the actual town's systems, route and seed.
+        let frame = Duration::from_millis(200);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(frame));
+        let walker = spawn_one(&mut app, 5);
+        let start = place_of(&app, walker);
+        let route = app.world().get::<WalkRoute>(walker).expect("a town route");
+        let points = route.route().points().len();
+        let seconds = 2.0 * route.route().length() / PACE.0 + 2.0 * points as f32 * PAUSE.1 + 10.0;
+        let frames = (seconds / frame.as_secs_f32()).ceil() as usize;
+
+        let mut left_start = false;
+        let mut laps = 0;
+        let mut paused = false;
+        let mut resumed = false;
+        let mut previous = start;
+        for _ in 0..frames {
+            app.update();
+            let at = place_of(&app, walker);
+            let pedestrian = app.world().get::<Pedestrian>(walker).expect("a worker");
+            assert!(!pedestrian.inside);
+            if state_of(&app, walker) == NpcState::Resting {
+                assert!(pedestrian.pausing, "resting at a corner");
+                assert_eq!(at, previous, "stood still during the pause");
+                paused = true;
+            } else if paused && at != previous {
+                resumed = true;
+            }
+            previous = at;
+
+            let distance = at.xz().distance(start.xz());
+            left_start |= distance > 50.0;
+            if left_start && distance < 30.0 {
+                laps += 1;
+                assert!(pedestrian.corners as usize >= laps * points);
+                left_start = false;
+                if laps == 2 {
+                    break;
+                }
+            }
+        }
+        assert!(paused && resumed, "never paused and walked on");
+        assert_eq!(laps, 2, "did not come round the block twice");
+    }
+
+    #[test]
     fn the_mirror_gives_every_described_thing_and_the_player_a_body() {
         let mut world = World::new();
         let described = |radius| Describe {
