@@ -5,9 +5,13 @@ mod carrier;
 mod carrier_track;
 mod contact;
 #[cfg(test)]
+mod drive_trace;
+#[cfg(test)]
 mod dump;
 mod galosh;
 mod patrol;
+#[cfg(test)]
+mod seat_trace;
 mod track_loop;
 mod traffic;
 
