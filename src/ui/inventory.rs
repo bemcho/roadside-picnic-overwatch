@@ -8,10 +8,11 @@
 
 use bevy::prelude::*;
 use gt_map::FullMapOpen;
-use gt_settings::{MenuKey, MenuMove, MenuMoved, menu_keys, step};
+use gt_settings::{Actions, MenuKey, MenuMove, MenuMoved, menu_keys, step};
 
 use super::saves::{CHOSEN_COLOR, DIM_COLOR, ROW_COLOR, label};
 use super::{item_title, map_is_open, text};
+use crate::player::controls::GameAction;
 use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
 use crate::zone::collect::Collectible;
 use crate::zone::dropped::DropItem;
@@ -152,13 +153,13 @@ pub(crate) fn thing_to_throw(
 /// U puts down, and J throws, the picked thing. The Zone's `drop_carried`
 /// and `throw_carried` do it if the stalker is able to.
 fn put_down_or_throw_thing(
-    keys: Res<ButtonInput<KeyCode>>,
+    actions: Res<Actions<GameAction>>,
     (phase, view): (Res<State<InGamePhase>>, Res<State<InventoryView>>),
     (carried, chosen): (Res<Inventory>, Res<Chosen>),
     (mut drops, mut throws): (MessageWriter<DropItem>, MessageWriter<ThrowItem>),
 ) {
-    let dropping = keys.just_pressed(KeyCode::KeyU);
-    if !dropping && !keys.just_pressed(KeyCode::KeyJ) {
+    let dropping = actions.just_pressed(GameAction::Drop);
+    if !dropping && !actions.just_pressed(GameAction::Throw) {
         return;
     }
     let Some(item) = picked_thing(&phase, &view, &carried, &chosen) else {
@@ -174,18 +175,21 @@ fn put_down_or_throw_thing(
 /// I opens the list while the Zone runs and no scene plays; I or Esc closes
 /// it at any time.
 fn toggle_list(
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, actions): (Res<ButtonInput<KeyCode>>, Res<Actions<GameAction>>),
     phase: Res<State<InGamePhase>>,
     scene: Res<State<CutScene>>,
     view: Res<State<InventoryView>>,
     mut next: ResMut<NextState<InventoryView>>,
 ) {
     match view.get() {
-        InventoryView::Open if keys.any_just_pressed([KeyCode::KeyI, KeyCode::Escape]) => {
+        InventoryView::Open
+            if actions.just_pressed(GameAction::Inventory)
+                || keys.just_pressed(KeyCode::Escape) =>
+        {
             next.set(InventoryView::Closed);
         }
         InventoryView::Closed
-            if keys.just_pressed(KeyCode::KeyI)
+            if actions.just_pressed(GameAction::Inventory)
                 && *phase.get() == InGamePhase::Running
                 && *scene.get() == CutScene::Off =>
         {
@@ -340,7 +344,7 @@ mod tests {
             .init_resource::<Inventory>()
             .add_message::<DropItem>()
             .add_message::<ThrowItem>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .add_plugins(InventoryPlugin);
         app.world_mut()
             .resource_mut::<NextState<AppState>>()

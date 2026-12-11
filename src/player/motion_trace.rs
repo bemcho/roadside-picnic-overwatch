@@ -165,7 +165,7 @@ impl Scene {
         let mut app = App::new();
         app.init_resource::<Time>()
             .insert_resource(terrain)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(Update, move_player);
         let world = app.world_mut();
         world.spawn((Transform::default(), stalker_orbit(yaw, Vec3::ZERO)));

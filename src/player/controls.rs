@@ -10,7 +10,7 @@
 //! off the keys the menus read as they are.
 
 use bevy::prelude::*;
-use gt_settings::{Binding, SettingsPlugin, SettingsSystems};
+use gt_settings::{Actions, Binding, Bindings, SettingsPlugin, SettingsSystems};
 
 use crate::states::InputCapture;
 use crate::ui::text;
@@ -144,6 +144,30 @@ pub(crate) fn declare(plugin: SettingsPlugin<GameAction>) -> SettingsPlugin<Game
     plugin.reserve(&RESERVED.map(Binding::Key))
 }
 
+/// Whether a key that walks the stalker is held.
+pub(crate) fn walk_held(actions: &Actions<GameAction>) -> bool {
+    [Forward, Left, Back, Right]
+        .into_iter()
+        .any(|action| actions.pressed(action))
+}
+
+/// Hides this frame's press of `key` from the actions bound to it, as
+/// `ButtonInput::clear_just_pressed` hid it from whoever read the raw key
+/// after. For a system that takes a key the actions already hold (the rescue
+/// menu's digits, which are also the rolls').
+pub(crate) fn consume_key(
+    actions: &mut Actions<GameAction>,
+    bindings: &Bindings<GameAction>,
+    key: KeyCode,
+) {
+    for bound in bindings
+        .iter()
+        .filter(|bound| bound.binding == Binding::Key(key))
+    {
+        actions.consume(bound.action);
+    }
+}
+
 /// Orders the read of the actions after the systems that take the keyboard
 /// from the game (a map note's keys, a cut scene), so an action sees the keys
 /// as they left them.
@@ -162,6 +186,14 @@ impl Plugin for ControlsPlugin {
 #[cfg(test)]
 pub(crate) struct TestActions {
     file: std::path::PathBuf,
+}
+
+#[cfg(test)]
+impl TestActions {
+    /// The settings file a test that rebinds leaves behind, to remove.
+    pub(crate) fn file(&self) -> &std::path::Path {
+        &self.file
+    }
 }
 
 #[cfg(test)]
@@ -195,7 +227,7 @@ impl Plugin for TestActions {
 
 #[cfg(test)]
 mod tests {
-    use gt_settings::{Actions, Bindings, Rebind};
+    use gt_settings::{Bindings, Rebind};
 
     use super::*;
 

@@ -1502,6 +1502,7 @@ mod tests {
 
         let mut world = restorable();
         world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<gt_settings::Actions<crate::player::controls::GameAction>>();
         world.init_resource::<Messages<Respawn>>();
         let stalker = world
             .query_filtered::<Entity, With<Player>>()
@@ -1585,6 +1586,7 @@ mod tests {
         assert_eq!(saved.stalker, Vec3::new(620.0, 1.0, 92.0));
         let mut world = restorable();
         world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<gt_settings::Actions<crate::player::controls::GameAction>>();
         world.init_resource::<Messages<Respawn>>();
         let stalker = world
             .query_filtered::<Entity, With<Player>>()

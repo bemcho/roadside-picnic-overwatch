@@ -16,8 +16,10 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use gt_atmos::Atmos;
 use gt_map::MapDraft;
+use gt_settings::{Actions, Binding, Bindings};
 
 use super::Player;
+use super::controls::GameAction;
 use super::vehicle::{Driving, Galosh};
 use crate::states::{CutScene, InGamePhase};
 use crate::world::WorldClock;
@@ -84,13 +86,13 @@ impl HeadLampMode {
 #[derive(Resource, Default, Debug)]
 pub(crate) struct HeadLampPress(bool);
 
-/// Whether an input message is a genuine press of the toggle key: a fresh
-/// key-down, never the keyboard repeating a key that is already held. A
-/// repeat is not a new press, so a held O stays one toggle however long it is
-/// held: across a note or a cut scene that had taken the first press, and
-/// after either has ended.
-fn toggles_lamp(input: &KeyboardInput) -> bool {
-    input.state == ButtonState::Pressed && !input.repeat && input.key_code == KeyCode::KeyO
+/// Whether an input message is a genuine press of the toggle key (`bound`,
+/// the key the lamp action is on): a fresh key-down, never the keyboard
+/// repeating a key that is already held. A repeat is not a new press, so a
+/// held key stays one toggle however long it is held: across a note or a cut
+/// scene that had taken the first press, and after either has ended.
+fn toggles_lamp(input: &KeyboardInput, bound: Binding) -> bool {
+    input.state == ButtonState::Pressed && !input.repeat && bound == Binding::Key(input.key_code)
 }
 
 /// Whether the frame allows a press to be recorded, before the state
@@ -166,30 +168,32 @@ pub(super) fn bow_lamp(deck: f32, bow: f32) -> impl Bundle {
 ///
 /// It runs in `PreUpdate`, after `InputSystems` and after the `InputCapture`
 /// set (the map note's `capture_note_keys` and the cut scene's
-/// `swallow_input`), so it reads the keys and the states exactly as they left
-/// them; `StateTransition` runs after `PreUpdate`, so a press made on the
+/// `swallow_input`), and after the actions are read (which wait for that set
+/// too), so it reads the keys and the states exactly as they left them; `StateTransition` runs after `PreUpdate`, so a press made on the
 /// frame a pause, a death or a load ends is still the old phase's and is
 /// refused.
 ///
 /// The press needs both halves of one real key-down. The `KeyboardInput`
 /// messages say the window sent a fresh one (never its repeat of a held key),
-/// and `ButtonInput::just_pressed` says the game still owned it: a note or a
+/// and the action's `just_pressed` says the game still owned it: a note or a
 /// cut scene clears the key while it has the keyboard. The messages are read
 /// to the end every frame, in every phase, so a press refused here cannot wait
 /// and act after the pause, scene or note that refused it ended, and `.any()`
 /// would stop at the first match and leave the rest.
 pub(crate) fn capture_head_lamp_press(
     mut typed: MessageReader<KeyboardInput>,
-    keys: Res<ButtonInput<KeyCode>>,
+    (actions, bindings): (Res<Actions<GameAction>>, Res<Bindings<GameAction>>),
     phase: Option<Res<State<InGamePhase>>>,
     scene: Option<Res<State<CutScene>>>,
     draft: Option<Res<MapDraft>>,
     mut press: ResMut<HeadLampPress>,
 ) {
     // Drain the frame's messages first, whatever comes next.
-    let mut fresh_down = false;
+    let bound = bindings.binding(GameAction::Lamp);
+    // A mouse button has no repeat to tell from a press.
+    let mut fresh_down = matches!(bound, Binding::Mouse(_));
     for input in typed.read() {
-        fresh_down |= toggles_lamp(input);
+        fresh_down |= toggles_lamp(input, bound);
     }
     // A toggle needs a running game: in the loading splash there is no phase.
     if !phase.is_some_and(|phase| *phase.get() == InGamePhase::Running) {
@@ -198,7 +202,7 @@ pub(crate) fn capture_head_lamp_press(
     let typing_note = draft.is_some_and(|draft| draft.typing());
     let in_scene = scene.is_some_and(|scene| *scene.get() == CutScene::Playing);
     if press_taken(
-        keys.just_pressed(KeyCode::KeyO) && fresh_down,
+        actions.just_pressed(GameAction::Lamp) && fresh_down,
         typing_note,
         in_scene,
     ) {
@@ -341,6 +345,9 @@ mod tests {
         assert!(!press_acts(false, false, true), "at the wheel");
     }
 
+    /// The lamp's default key.
+    const LAMP: Binding = Binding::Key(KeyCode::KeyO);
+
     /// The message the keyboard would send for `state` of a key.
     fn input(key_code: KeyCode, state: ButtonState, repeat: bool) -> KeyboardInput {
         KeyboardInput {
@@ -356,19 +363,19 @@ mod tests {
     #[test]
     fn only_a_fresh_key_down_is_a_toggle() {
         assert!(
-            toggles_lamp(&input(KeyCode::KeyO, ButtonState::Pressed, false)),
+            toggles_lamp(&input(KeyCode::KeyO, ButtonState::Pressed, false), LAMP),
             "a fresh key-down toggles"
         );
         assert!(
-            !toggles_lamp(&input(KeyCode::KeyO, ButtonState::Pressed, true)),
+            !toggles_lamp(&input(KeyCode::KeyO, ButtonState::Pressed, true), LAMP),
             "the keyboard repeating a held key is not a new press"
         );
         assert!(
-            !toggles_lamp(&input(KeyCode::KeyO, ButtonState::Released, false)),
+            !toggles_lamp(&input(KeyCode::KeyO, ButtonState::Released, false), LAMP),
             "letting go is not a press"
         );
         assert!(
-            !toggles_lamp(&input(KeyCode::KeyN, ButtonState::Pressed, false)),
+            !toggles_lamp(&input(KeyCode::KeyN, ButtonState::Pressed, false), LAMP),
             "another key is not the toggle"
         );
     }
@@ -383,8 +390,13 @@ mod tests {
     /// The window's messages for a tap of O: the key-down (fresh or repeated)
     /// and, in the same frame, letting go, so the next tap starts unpressed.
     fn press_o(app: &mut App, repeat: bool) {
+        press_key(app, KeyCode::KeyO, repeat);
+    }
+
+    /// [`press_o`] for any key.
+    fn press_key(app: &mut App, key_code: KeyCode, repeat: bool) {
         app.world_mut().write_message(KeyboardInput {
-            key_code: KeyCode::KeyO,
+            key_code,
             logical_key: Key::Character("o".into()),
             state: ButtonState::Pressed,
             text: Some("o".into()),
@@ -392,7 +404,7 @@ mod tests {
             window: Entity::PLACEHOLDER,
         });
         app.world_mut().write_message(KeyboardInput {
-            key_code: KeyCode::KeyO,
+            key_code,
             logical_key: Key::Character("o".into()),
             state: ButtonState::Released,
             text: None,
@@ -416,9 +428,14 @@ mod tests {
     /// `ButtonInput` in `PreUpdate`, the capture records a press there, and
     /// `Update` takes it and shows the mode.
     fn lamp_app() -> (App, Entity, Entity) {
+        lamp_app_with(crate::player::controls::test_actions())
+    }
+
+    /// [`lamp_app`] on these actions.
+    fn lamp_app_with(actions: crate::player::controls::TestActions) -> (App, Entity, Entity) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(actions)
             .init_resource::<ButtonInput<Key>>()
             .init_resource::<OwnedPress>()
             .init_resource::<HeadLampPress>()
@@ -430,9 +447,9 @@ mod tests {
             .add_systems(
                 PreUpdate,
                 (
-                    keyboard_input_system,
+                    keyboard_input_system.in_set(bevy::input::InputSystems),
                     mark_owned_press,
-                    capture_head_lamp_press,
+                    capture_head_lamp_press.after(gt_settings::SettingsSystems::Actions),
                 )
                     .chain(),
             )
@@ -478,6 +495,34 @@ mod tests {
     }
 
     #[test]
+    fn the_lamp_event_compares_the_bound_key() {
+        let actions = crate::player::controls::test_actions();
+        let file = actions.file().to_path_buf();
+        let (mut app, _, lamp) = lamp_app_with(actions);
+        app.update();
+        app.world_mut().write_message(gt_settings::Rebind {
+            action: GameAction::Lamp,
+            binding: Binding::Key(KeyCode::KeyB),
+        });
+        app.update();
+        press_o(&mut app, false);
+        app.update();
+        assert_eq!(
+            lamp_mode(&app, lamp),
+            HeadLampMode::Auto,
+            "the old key no longer toggles"
+        );
+        press_key(&mut app, KeyCode::KeyB, false);
+        app.update();
+        assert_eq!(
+            lamp_mode(&app, lamp),
+            HeadLampMode::Off,
+            "the bound key does: off, at night"
+        );
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
     fn the_toggle_does_nothing_at_the_wheel() {
         let (mut app, player, lamp) = lamp_app();
         let vehicle = app.world_mut().spawn_empty().id();
@@ -499,7 +544,7 @@ mod tests {
     fn transition_app() -> (App, Entity, Entity) {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .init_resource::<ButtonInput<Key>>()
             .init_resource::<OwnedPress>()
             .init_resource::<HeadLampPress>()
@@ -513,9 +558,9 @@ mod tests {
             .add_systems(
                 PreUpdate,
                 (
-                    keyboard_input_system,
+                    keyboard_input_system.in_set(bevy::input::InputSystems),
                     mark_owned_press,
-                    capture_head_lamp_press,
+                    capture_head_lamp_press.after(gt_settings::SettingsSystems::Actions),
                 )
                     .chain(),
             )

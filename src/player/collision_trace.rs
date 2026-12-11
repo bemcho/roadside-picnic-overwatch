@@ -367,7 +367,7 @@ impl Course {
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 50,
             )))
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(Update, move_player);
         let world = app.world_mut();
         let ahead = |z: f32| Vec2::new(0.0, z);

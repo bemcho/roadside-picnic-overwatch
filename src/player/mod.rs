@@ -40,6 +40,7 @@ use bevy::render::render_resource::TextureUsages;
 use gt_collision::{RollRules, Surroundings, WalkIntent, WalkLimits, Walked, WalkerRules};
 use gt_cutscene::CutsceneCamera;
 use gt_npc::TrailMark;
+use gt_settings::{Actions, SettingsSystems};
 
 use crate::assets::STALKER_MODEL;
 use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
@@ -63,6 +64,7 @@ use camera::{
     stalker_orbit, stalker_view,
 };
 pub(crate) use camera::{OrbitCamera, OrbitView, ViewRoam, recall};
+use controls::GameAction;
 pub(crate) use death::{DeathOutcome, Maimed, Unreported, begin_dying, dying, motion, outcome};
 #[cfg(test)]
 pub(crate) use death::{recover_the_dead, report_deaths, start_dying, tick_death_clock};
@@ -414,7 +416,8 @@ impl Plugin for PlayerPlugin {
                 PreUpdate,
                 lamps::capture_head_lamp_press
                     .after(InputSystems)
-                    .after(InputCapture),
+                    .after(InputCapture)
+                    .after(SettingsSystems::Actions),
             )
             .add_systems(Update, lamps::toggle_head_lamp.before(interact_vehicle))
             .add_systems(
@@ -657,7 +660,7 @@ pub(crate) type Walker<'w, 's> = Query<
 /// they stand on unless airborne.
 pub(crate) fn move_player(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, actions): (Res<ButtonInput<KeyCode>>, Res<Actions<GameAction>>),
     terrain: Res<Terrain>,
     colliders: Solids,
     cameras: Query<&OrbitCamera>,
@@ -686,16 +689,16 @@ pub(crate) fn move_player(
         .map_or(Quat::IDENTITY, |orbit| camera_heading(&orbit.0));
 
     let mut input = Vec3::ZERO;
-    if keys.pressed(KeyCode::KeyW) {
+    if actions.pressed(GameAction::Forward) {
         input -= Vec3::Z;
     }
-    if keys.pressed(KeyCode::KeyS) {
+    if actions.pressed(GameAction::Back) {
         input += Vec3::Z;
     }
-    if keys.pressed(KeyCode::KeyA) {
+    if actions.pressed(GameAction::Left) {
         input -= Vec3::X;
     }
-    if keys.pressed(KeyCode::KeyD) {
+    if actions.pressed(GameAction::Right) {
         input += Vec3::X;
     }
 
@@ -718,15 +721,15 @@ pub(crate) fn move_player(
     );
     let caps = effort::capabilities(context);
     let dt = time.delta_secs();
-    let roll_key = actions::roll_pressed(&keys);
+    let roll_key = actions::roll_pressed(&actions);
     let intent = WalkIntent {
         direction: direction.xz(),
         posture: actions::requested_posture(&keys),
         run: keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
             || ordered.is_some() && order.runs(),
-        jump: keys.just_pressed(KeyCode::Space),
+        jump: actions.just_pressed(GameAction::Jump),
         roll: roll_key,
-        roll_keys: actions::roll_keys(&keys),
+        roll_keys: actions::roll_keys(&actions),
         waypoint: ordered.and_then(|_| order.waypoints().next()),
     };
     let limits = WalkLimits {
@@ -776,7 +779,7 @@ pub(crate) fn move_player(
             if !before_grounded
                 || locomotion.posture != Posture::Standing
                 || direction != Vec3::ZERO
-                || keys.just_pressed(KeyCode::Space)
+                || actions.just_pressed(GameAction::Jump)
                 || roll_key.is_some()
             {
                 locomotion.cancel_pickup();
@@ -792,7 +795,7 @@ pub(crate) fn move_player(
                     || locomotion.grounded != before_grounded
                     || locomotion.action != before_action
                     || std::mem::discriminant(&locomotion.jump_pose) != before_phase
-                    || keys.just_pressed(KeyCode::Space)
+                    || actions.just_pressed(GameAction::Jump)
                     || keys.any_just_pressed([
                         KeyCode::AltLeft,
                         KeyCode::ControlLeft,
@@ -816,7 +819,7 @@ pub(crate) fn move_player(
                     locomotion.vertical_speed,
                     keys.pressed(KeyCode::AltLeft),
                     keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]),
-                    keys.just_pressed(KeyCode::Space),
+                    actions.just_pressed(GameAction::Jump),
                 );
             }
         }
@@ -872,7 +875,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(controls::test_actions())
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
             .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
@@ -949,7 +952,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(controls::test_actions())
             .add_systems(Update, move_player);
         app.world_mut().spawn((
             PlayerCamera,
@@ -1000,7 +1003,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(controls::test_actions())
             .add_systems(Update, move_player);
         app.world_mut().spawn((
             PlayerCamera,
@@ -1051,7 +1054,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(controls::test_actions())
             .add_systems(Update, move_player);
         let player = app
             .world_mut()
@@ -1112,7 +1115,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(controls::test_actions())
             .add_systems(Update, move_player);
         app.world_mut()
             .spawn((Transform::default(), camera::stalker_orbit(0.0, Vec3::ZERO)));
@@ -1215,7 +1218,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .insert_resource(terrain)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(controls::test_actions())
             .add_systems(Update, move_player);
         app.world_mut().spawn((
             PlayerCamera,
