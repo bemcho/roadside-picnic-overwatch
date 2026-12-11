@@ -1998,6 +1998,19 @@ and its tiles are seamless (tested in the crate).
    (the forward pass defines `MOTION_VECTOR_PREPASS` too), or the upscaler smears
    the moving surface.
 
+## How to add a key
+
+A key the player may rebind is an action: add a `GameAction` variant and one row of `TABLE` in `player/controls.rs`
+(group, file name, label from `ui/text.rs`, today's key; a default may not be a reserved key, and keys clash only
+within a group), then read it in the system with `Res<Actions<GameAction>>` (`just_pressed`, `pressed`). A system that
+takes the press from the ones after it calls `actions.consume(..)` (it takes `ResMut`) in place of
+`ButtonInput::clear_just_pressed`, and a key another reader takes raw (the digits) hides its press from the actions
+bound to it with `controls::consume_key`. The actions are read in `PreUpdate` after `InputCapture`, so a note or a
+cut scene that takes the keyboard hides the keys from them too; a system that reads a `KeyboardInput` event orders
+itself `.after(SettingsSystems::Actions)`. A headless test app that runs a system reading actions adds
+`controls::test_actions()`. A key that stays raw (a modifier, a digit, a typed key) is listed in `controls.rs`' header.
+Name it in `controls_hint` (`ui/text.rs`), which still spells the default keys.
+
 ## How to add gameplay events
 
 Use Bevy messages for one-shot communication, matching the existing patterns:
