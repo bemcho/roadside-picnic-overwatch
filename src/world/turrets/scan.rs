@@ -452,7 +452,7 @@ mod tests {
         let body = app
             .world_mut()
             .spawn((
-                Player,
+                Player::default(),
                 Locomotion::default(),
                 Trespasser,
                 Transform::from_translation(feet),
