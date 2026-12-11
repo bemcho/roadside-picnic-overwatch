@@ -534,7 +534,7 @@ fn car_app() -> (App, Entity, Entity) {
             50,
         )))
         .insert_resource(Terrain::new())
-        .init_resource::<ButtonInput<KeyCode>>()
+        .add_plugins(crate::player::controls::test_actions())
         .add_systems(Update, (replan_order, drive_vehicle).chain());
     for scan in CutScan::ALL {
         let (pose, _) = cut_scan(scan);
@@ -615,7 +615,7 @@ fn stalker_app(terrain: &Terrain) -> (App, Entity) {
             50,
         )))
         .insert_resource(Terrain::new())
-        .init_resource::<ButtonInput<KeyCode>>()
+        .add_plugins(crate::player::controls::test_actions())
         .add_systems(Update, (replan_order, move_player).chain());
     app.world_mut()
         .spawn((Transform::default(), stalker_orbit(0.0, Vec3::ZERO)));

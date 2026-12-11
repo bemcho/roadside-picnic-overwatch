@@ -665,9 +665,8 @@ mod tests {
 
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .init_resource::<ButtonInput<Key>>()
-            .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<HeadLampPress>()
             .add_message::<KeyboardInput>()
             .add_message::<KeyboardFocusLost>()
@@ -678,9 +677,11 @@ mod tests {
             .add_systems(
                 PreUpdate,
                 (
-                    keyboard_input_system,
-                    scene_takes_input.run_if(in_state(CutScene::Playing)),
-                    capture_head_lamp_press,
+                    keyboard_input_system.in_set(InputSystems),
+                    scene_takes_input
+                        .run_if(in_state(CutScene::Playing))
+                        .in_set(InputCapture),
+                    capture_head_lamp_press.after(gt_settings::SettingsSystems::Actions),
                 )
                     .chain(),
             )

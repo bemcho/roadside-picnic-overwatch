@@ -17,12 +17,14 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
+use gt_settings::Actions;
 
 use crate::assets::{PreloadedAssets, STALKER_MODEL};
 use crate::states::InGamePhase;
 use crate::world::Wind;
 
 use super::actions::RollDirection;
+use super::controls::{GameAction, walk_held};
 use death_rig::EffortSpine;
 pub(super) use death_rig::pose_effort_spine;
 pub(crate) use death_rig::{
@@ -501,7 +503,7 @@ pub(super) fn animate_stalker(
     animations: Res<StalkerAnimations>,
     clips: Res<Assets<AnimationClip>>,
     owners: AnimationOwners,
-    keys: Option<Res<ButtonInput<KeyCode>>>,
+    actions: Option<Res<Actions<GameAction>>>,
     scene: Option<Res<State<crate::states::CutScene>>>,
     mut animators: Query<(
         &mut StalkerAnimator,
@@ -510,9 +512,8 @@ pub(super) fn animate_stalker(
         Has<AnimationGraphHandle>,
     )>,
 ) {
-    let wants_movement = keys.as_ref().is_some_and(|keys| {
-        keys.any_pressed([KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD])
-            || super::actions::roll_pressed(keys).is_some()
+    let wants_movement = actions.as_ref().is_some_and(|actions| {
+        walk_held(actions) || super::actions::roll_pressed(actions).is_some()
     });
     let in_scene = scene
         .as_ref()
@@ -1307,7 +1308,7 @@ mod tests {
         let start = super::super::ground_position(&terrain, Vec3::ZERO);
         let mut app = App::new();
         app.init_resource::<Time>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(terrain)
             .insert_resource(clips)
@@ -1363,6 +1364,8 @@ mod tests {
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(1.0 / 60.0));
+        // The actions are read in `PreUpdate`.
+        app.world_mut().run_schedule(PreUpdate);
         app.world_mut().run_schedule(Update);
 
         let distance = start.xz().distance(

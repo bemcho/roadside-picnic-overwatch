@@ -11,6 +11,9 @@ use bevy::light::atmosphere::ScatteringMedium;
 use bevy::light::light_consts::lux;
 use bevy::prelude::*;
 use gt_atmos::{Atmos, Climate, ClockRate, FogLaw, Ramp, Sky, SkyLight, SunPath, WorldClock};
+use gt_settings::Actions;
+
+use crate::player::controls::GameAction;
 
 use super::{SPHERE_SHADOW_LAYER, WorldRoot};
 
@@ -126,8 +129,8 @@ pub(super) fn spawn_sky(
 }
 
 /// Holding T runs the clock `FAST_FORWARD` times faster.
-pub(super) fn set_clock_rate(keys: Res<ButtonInput<KeyCode>>, mut rate: ResMut<ClockRate>) {
-    rate.set_if_neq(ClockRate(if keys.pressed(KeyCode::KeyT) {
+pub(super) fn set_clock_rate(actions: Res<Actions<GameAction>>, mut rate: ResMut<ClockRate>) {
+    rate.set_if_neq(ClockRate(if actions.pressed(GameAction::TimeLapse) {
         FAST_FORWARD
     } else {
         1.0
@@ -155,7 +158,7 @@ mod tests {
     #[test]
     fn the_t_key_runs_the_clock_forty_times_faster() {
         let mut app = App::new();
-        app.init_resource::<ButtonInput<KeyCode>>()
+        app.add_plugins(crate::player::controls::test_actions())
             .init_resource::<ClockRate>()
             .init_resource::<Changes>()
             .add_systems(

@@ -364,7 +364,7 @@ fn camera_app() -> App {
         .insert_state(AppState::InGame)
         .add_sub_state::<InGamePhase>()
         .add_sub_state::<CutScene>()
-        .init_resource::<ButtonInput<KeyCode>>()
+        .add_plugins(super::controls::test_actions())
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<AccumulatedMouseMotion>()
         .init_resource::<AccumulatedMouseScroll>()

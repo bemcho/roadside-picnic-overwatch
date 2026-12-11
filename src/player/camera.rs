@@ -22,12 +22,14 @@ use gt_camera::{
 };
 use gt_gpu::GpuQuality;
 use gt_map::map_closed;
+use gt_settings::Actions;
 
 use crate::render::{BALANCED, LADDER};
 use crate::states::{CutScene, InGamePhase, InventoryView};
 use crate::ui::MapArrows;
 use crate::world::{CAMERA_FAR, StreamAnchor, TERRAIN_HALF_SIZE, Terrain, ViewFocus};
 
+use super::controls::GameAction;
 use super::move_player;
 use super::orders::issue_move_order;
 use super::vehicle::{drive_vehicle, fly_galosh, steer_carrier};
@@ -296,19 +298,19 @@ pub(super) fn hold_arrows_for_inventory(
 /// is) and C always brings the view back to the stalker; on those frames the
 /// pan is dropped, as today.
 pub(super) fn aim_focus(
-    keys: Res<ButtonInput<KeyCode>>,
+    actions: Res<Actions<GameAction>>,
     players: Query<&Transform, With<Player>>,
     mut cameras: Query<(&mut OrbitCamera, &mut ViewRoam)>,
 ) {
     let Ok((mut orbit, mut roam)) = cameras.single_mut() else {
         return;
     };
-    if keys.just_pressed(KeyCode::KeyC) {
+    if actions.just_pressed(GameAction::Follow) {
         roam.free_focus = None;
         roam.aimed = None;
         return;
     }
-    if keys.just_pressed(KeyCode::KeyP) {
+    if actions.just_pressed(GameAction::FreeCamera) {
         roam.free_focus = match roam.free_focus {
             Some(_) => None,
             None => players.single().ok().map(|player| player.translation.xz()),

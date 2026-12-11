@@ -724,7 +724,7 @@ fn app_rows(terrain: &Terrain, scene: &AppScene) -> Vec<String> {
     app.add_plugins(MinimalPlugins)
         .insert_resource(TimeUpdateStrategy::ManualDuration(scene.dt))
         .insert_resource(terrain.clone())
-        .init_resource::<ButtonInput<KeyCode>>()
+        .add_plugins(crate::player::controls::test_actions())
         .add_systems(Update, (replan_order, drive_vehicle).chain());
     let ground = |at: Vec2| terrain.height_at(at.x, at.y);
     let vehicle = app

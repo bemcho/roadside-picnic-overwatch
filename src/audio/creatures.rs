@@ -220,7 +220,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Assets<AudioSource>>()
             .init_resource::<AudioMode>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .init_resource::<Time<Real>>()
             .insert_resource(State::new(InGamePhase::Running))
             .add_message::<CreatureSound>()

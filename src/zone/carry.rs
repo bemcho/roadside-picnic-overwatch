@@ -7,6 +7,7 @@
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use gt_settings::Actions;
 
 use super::collect::{Collected, Collectible, Hoard, PickupRefused};
 use super::inventory::{Helpers, Inventory, helpers_near};
@@ -14,6 +15,7 @@ use super::locker::Stored;
 use super::nuts::{Landing, aim, landing_on};
 use super::thrown::{Flight, HAND_HEIGHT, Landed, WET_DEPTH};
 use crate::assets::zone::ZoneProp;
+use crate::player::controls::GameAction;
 use crate::player::{Driving, Dying, Player, PlayerCamera, cast_to_ground};
 use crate::world::{Carryable, Terrain, carryable};
 
@@ -198,7 +200,7 @@ impl Pointer<'_, '_> {
 /// why), or with none in reach puts the last prop taken down ahead, or
 /// throws it to the pointer if it is a stone.
 pub(super) fn carry_props(
-    (keys, pointer): (Res<ButtonInput<KeyCode>>, Pointer),
+    (actions, pointer): (Res<Actions<GameAction>>, Pointer),
     stalker: OnFoot,
     // A stone in the air is not in reach: its pose is the hand's.
     (helpers, props): (
@@ -213,7 +215,7 @@ pub(super) fn carry_props(
         MessageWriter<StoneThrown>,
     ),
 ) {
-    if !keys.just_pressed(KeyCode::KeyR) {
+    if !actions.just_pressed(GameAction::Prop) {
         return;
     }
     let Ok(stalker) = stalker.single() else {
@@ -277,7 +279,7 @@ pub(super) fn carry_props(
 
 #[cfg(test)]
 pub(crate) fn add_carry_test_system(app: &mut App) {
-    app.init_resource::<ButtonInput<KeyCode>>()
+    app.add_plugins(crate::player::controls::test_actions())
         .add_message::<Collected>()
         .add_message::<PickupRefused>()
         .add_message::<Landed>()

@@ -472,7 +472,12 @@ mod tests {
     /// takes the recorded press and applies it.
     fn lamp_app() -> (App, Entity) {
         let mut app = app();
-        app.init_resource::<ButtonInput<Key>>()
+        app.add_plugins(crate::player::controls::test_actions())
+            .configure_sets(
+                PreUpdate,
+                gt_settings::SettingsSystems::Actions.after(capture_note_keys),
+            )
+            .init_resource::<ButtonInput<Key>>()
             .init_resource::<HeadLampPress>()
             .add_message::<KeyboardFocusLost>()
             .insert_resource(State::new(InGamePhase::Running))
@@ -482,7 +487,9 @@ mod tests {
                 PreUpdate,
                 (
                     keyboard_input_system.before(MapSystems::Input),
-                    capture_head_lamp_press.after(capture_note_keys),
+                    capture_head_lamp_press
+                        .after(capture_note_keys)
+                        .after(gt_settings::SettingsSystems::Actions),
                 ),
             )
             .add_systems(Update, toggle_head_lamp);

@@ -69,7 +69,7 @@ Esc pauses the game: a list (`ui/pause.rs`, a `gt_settings` dialog in Roadside's
 Load on the web, which keeps no saves), moved through with Up/Down and picked with Enter or
 a click. Settings opens the settings screen (`ui/settings.rs`, through `gt_settings`) over the
 paused game: Display, Audio (Master and Effects) and Graphics, its volumes live and written at
-once while the display, the preset and the bindings wait for Apply; Esc closes it to the pause
+once while the display, the preset and the bindings wait for Apply (its Controls tab lists the core actions of `player/controls.rs` in three groups, On foot, View and In a vehicle; the reserved keys of the menus cannot be bound); Esc closes it to the pause
 list without resuming. While it is up the pause list's words and buttons, and the start screen's
 list when it is opened from there, are hidden under it from the frame the screen opens and come
 back as they were, the row that opened it still lit, on the frame it closes; the pause's dim

@@ -165,7 +165,7 @@ mod adapter {
             .init_asset::<ScatteringMedium>()
             .init_asset::<Shader>()
             .init_asset::<ShaderBuffer>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .init_resource::<ScriptedWind>()
             .insert_resource(Terrain::new())
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))

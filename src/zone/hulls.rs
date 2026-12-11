@@ -986,7 +986,7 @@ mod tests {
             .init_resource::<super::super::ZoneRun>()
             .insert_resource(Time::<()>::default())
             .insert_resource(terrain)
-            .insert_resource(ButtonInput::<KeyCode>::default());
+            .add_plugins(crate::player::controls::test_actions());
         let mut chapter = Chapter::starting(0.0);
         chapter.stage = stage;
         app.insert_resource(chapter);

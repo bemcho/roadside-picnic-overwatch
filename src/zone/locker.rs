@@ -11,10 +11,12 @@
 //! in the air or a roll), as a pickup is.
 
 use bevy::prelude::*;
+use gt_settings::Actions;
 
 use super::collect::{Collectible, Hoard, PickupRefused};
 use super::inventory::{Inventory, Weight};
 use crate::player::actions::AvatarAction;
+use crate::player::controls::GameAction;
 use crate::player::vehicle::Seat;
 use crate::player::{Driving, Dying, ExclusiveAvatarPose, Locomotion, Player};
 use crate::states::Expedition;
@@ -209,7 +211,7 @@ pub(super) struct Reports<'w> {
 /// carried, or with nothing carried takes the last thing stored back. Takes
 /// the key before `interact_vehicle` reads it, as `claim_lift` does.
 pub(super) fn use_locker(
-    (mut keys, expedition): (ResMut<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
+    (mut actions, expedition): (ResMut<Actions<GameAction>>, Option<Res<State<Expedition>>>),
     stalker: OnFoot,
     lockers: Query<&GlobalTransform, With<Locker>>,
     seats: Seats,
@@ -217,7 +219,7 @@ pub(super) fn use_locker(
     mut report: Reports,
 ) {
     let walking = expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
-    if !keys.just_pressed(KeyCode::KeyF) || walking {
+    if !actions.just_pressed(GameAction::Interact) || walking {
         return;
     }
     let Ok((feet, locomotion)) = stalker.single() else {
@@ -247,7 +249,7 @@ pub(super) fn use_locker(
             report.full.write(LockerFull);
         }
     }
-    keys.clear_just_pressed(KeyCode::KeyF);
+    actions.consume(GameAction::Interact);
 }
 
 #[cfg(test)]
@@ -290,7 +292,7 @@ mod tests {
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .add_message::<Unloaded>()
             .add_message::<Retrieved>()
             .add_message::<LockerFull>()
@@ -336,8 +338,8 @@ mod tests {
 
     fn interaction_is_left(app: &App) -> bool {
         app.world()
-            .resource::<ButtonInput<KeyCode>>()
-            .just_pressed(KeyCode::KeyF)
+            .resource::<Actions<GameAction>>()
+            .just_pressed(GameAction::Interact)
     }
 
     fn drained<M: Message>(app: &mut App) -> Vec<M> {

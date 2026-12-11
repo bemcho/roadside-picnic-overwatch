@@ -30,6 +30,14 @@ line of its own under it).
 
 ## Controls
 
+The core keys below are rebindable in Settings > Controls (`player/controls.rs`:
+the walking and roll keys, Jump, F, H, G, R, U, J, I, O, M, P, C, N, T and the car's own
+W/A/S/D and Space; a clash swaps within a group, the car's keys are a group of their own).
+The hint still names the defaults. Stay fixed: the modifiers (Shift, Ctrl, Alt), the digits
+(the map's swatches and the helicopter's menu), a map note's typed keys, Esc, Enter, Tab,
+the arrows, Backspace, Delete, F5, L, X, Z, V, F7, K, F8 and F12; the menus' keys are
+reserved, so no action can take them.
+
 - **Up/Down, Enter** (or the mouse) — on the hangar splash, once loading finishes,
   choose a save to load, a finished chapter to replay or a new game; **Del** deletes
   the save under the cursor (it asks first). The list wraps and ends with
@@ -770,7 +778,7 @@ running), the ground (a clone of `Terrain`, its drawn surface), which bend each 
 (`zone/wreck.rs` `choose`) and the wreck lifecycle; `world/blast_trace.rs` and `zone/wreck_trace.rs` are
 the golden traces.
 `gt_settings` owns the
-settings file, the window, the volume channels, the pointer's hover (`Hoverable`: a
+settings file, the actions and their rebinding (Roadside declares its core actions in `player/controls.rs`: `GameAction`, `declare`, and `ControlsPlugin`, which reads `Actions` after `InputCapture`; the readers take `Actions<GameAction>`, `reserve` keeps the menus' keys off the actions and `Actions::consume` takes the place of `clear_just_pressed` for F), the window, the volume channels, the pointer's hover (`Hoverable`: a
 clickable node with no cursor, `HoverItem`: which one the pointer is over,
 `HoverPlugin`, `HoverSystems::Track`; Roadside's map swatches wear it), the settings screen
 (`ui/settings.rs` declares Roadside's), the dialogs (`Dialog`, `DialogPlugin`: a
