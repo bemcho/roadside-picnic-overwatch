@@ -231,8 +231,9 @@ fn begin_cutscene(
 ) {
     take_input(&mut keys, &mut mouse, bindings.binding(GameAction::Mute));
     // PreUpdate already sampled the raw input; drop its held and edge states
-    // too, before any of the gameplay readers run in Update.
-    *actions = Actions::default();
+    // too, before any of the gameplay readers run in Update, but keep the
+    // mute: a press on this frame is still heard (the scene keeps its key).
+    actions.retain(|action| action == GameAction::Mute);
     for mut order in &mut orders {
         order.cancel();
     }
@@ -593,6 +594,55 @@ mod tests {
                 !actions.just_released(action),
                 "{action:?} leaked a release"
             );
+        }
+    }
+
+    #[test]
+    fn a_mute_pressed_on_the_frame_a_scene_begins_is_still_heard() {
+        use crate::audio::{AudioMode, toggle_mute};
+
+        for (binding, press) in [
+            (Binding::Key(KeyCode::KeyN), false),
+            (Binding::Mouse(MouseButton::Back), true),
+        ] {
+            let controls = test_actions();
+            let file = controls.file().to_owned();
+            let mut app = scene_app_with_actions(controls);
+            app.init_resource::<AudioMode>()
+                .add_systems(Update, toggle_mute);
+            if press {
+                app.world_mut().write_message(gt_settings::Rebind {
+                    action: GameAction::Mute,
+                    binding,
+                });
+                app.update();
+            }
+            cue(&mut app);
+            match binding {
+                Binding::Key(key) => app
+                    .world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .press(key),
+                Binding::Mouse(button) => app
+                    .world_mut()
+                    .resource_mut::<ButtonInput<MouseButton>>()
+                    .press(button),
+            }
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyG);
+            app.update();
+            assert_eq!(scene_state(&app), CutScene::Playing);
+            assert!(
+                *app.world().resource::<AudioMode>() == AudioMode::Muted,
+                "{binding:?} pressed on the entry frame was lost"
+            );
+            let actions = app.world().resource::<Actions<GameAction>>();
+            assert!(
+                !actions.just_pressed(GameAction::Nut),
+                "other presses stay dropped"
+            );
+            let _ = std::fs::remove_file(file);
         }
     }
 
