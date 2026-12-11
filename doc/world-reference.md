@@ -3725,7 +3725,8 @@ the stalker stands still.
   9 s after each stage begins, Red's line (all in `ui/text.rs`); it hides
   during cut scenes and goes once the chapter is done. Kirill and Tender are
   `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `move_crew` keeps and a
-  `death_rig` on their models), so the anomalies judge them as anyone: one taking
+  `gt_anim::OverlayRig` from `death_rig(Rig::Stalker)` on their models), so the
+  anomalies judge them as anyone: one taking
   either plays their death motion, the splash names them ("KIRILL IS GONE") and
   the respawn restarts the chapter with both whole. Only Kirill's brush with the
   Garage's cobweb (`GARAGE_COBWEB`, placement row 10, over the canisters) is
@@ -4508,7 +4509,7 @@ the stalker stands still.
   knees, face down (2.4 s); Shimmer, drawn out 3× along the heading (1.5 s); Jelly,
   sunk 1.2 m with soft legs (2.5 s); Slump, heart failure's buckle and fold (1.2 s).
   A body already lying is not toppled again. Each mortal model carries a
-  `death_rig(Rig)` (a `gt_anim::OverlayRig`): `Rig::Stalker` names the bones as `tools/rig_stalker.py` does
+  `gt_anim::OverlayRig` made by `death_rig(Rig)`: `Rig::Stalker` names the bones as `tools/rig_stalker.py` does
   (Red, and the scientist and factory worker that Kirill and Tender wear),
   `Rig::Humanoid` as its `HUMANOID_BONES` (Arthur's construction worker; its chest
   role is `Chest`, under `UpperChest`). The roles are tagged when the scene is ready;
