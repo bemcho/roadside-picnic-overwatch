@@ -35,8 +35,9 @@ the walking and roll keys, Jump, F, H, G, R, U, J, I, O, M, P, C, N, T and the c
 W/A/S/D and Space; a clash swaps within a group, the car's keys are a group of their own).
 The hint still names the defaults. Stay fixed: the modifiers (Shift, Ctrl, Alt), the digits
 (the map's swatches and the helicopter's menu), a map note's typed keys, Esc, Enter, Tab,
-the arrows, Backspace, Delete, F5, L, X, Z, V, F7, K, F8 and F12; the menus' keys are
-reserved, so no action can take them.
+the arrows, Backspace, Delete, L, X, Z, V, K, F1–F3 and F5–F12, plus the left,
+right and middle mouse buttons. The fixed keys and buttons are reserved,
+except 2 and 3 which are also the roll defaults.
 
 - **Up/Down, Enter** (or the mouse) — on the hangar splash, once loading finishes,
   choose a save to load, a finished chapter to replay or a new game; **Del** deletes

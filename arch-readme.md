@@ -2017,7 +2017,8 @@ cut scene that takes the keyboard hides the keys from them too. The cut scene
 keeps the current Mute binding, after `SettingsSystems::Apply`. A cut scene entering after `PreUpdate`
 resets the cached actions as well in `begin_cutscene`, before gameplay reads them. A system that reads a `KeyboardInput` event orders
 itself `.after(SettingsSystems::Actions)`. A headless test app that runs a system reading actions adds
-`controls::test_actions()`. A key that stays raw (a modifier, a digit, a typed key) is listed in `controls.rs`' header.
+`controls::test_actions()`. Fixed keyboard and pointer controls must be reserved in `controls.rs` (the roll defaults
+2 and 3 also serve the map and rescue menu).
 Name it in `controls_hint` (`ui/text.rs`), which still spells the default keys.
 
 ## How to add gameplay events

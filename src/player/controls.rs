@@ -6,8 +6,8 @@
 //! Stay raw, by ruling: the modifiers (Shift, Ctrl, Alt, on both sides), the
 //! digits (the map's swatches and the rescue menu), a map note's typed keys,
 //! the menus' keys (Esc, Enter, Tab, the arrows, Backspace, Delete) and the
-//! keys of the dev aids and of Chapter 4's orders. [`RESERVED`] keeps an action
-//! off the keys the menus read as they are.
+//! keys of the dev aids and of Chapter 4's orders, as well as the main mouse
+//! buttons. [`RESERVED`] keeps an action off these fixed controls.
 
 use bevy::prelude::*;
 use gt_settings::{Actions, Binding, Bindings, SettingsPlugin, SettingsSystems};
@@ -109,12 +109,12 @@ const TABLE: [Row; 27] = [
     row(text::CONTROLS_CAR, "brake", text::ACTION_BRAKE, Brake, KeyCode::Space),
 ];
 
-/// The keys the menus and the map read as they are, which no action may
-/// have. The digits 2 and 3 are the rolls' keys, so they are not here (the
-/// map's swatches and the rescue menu read them raw, as they always have).
-const RESERVED: [KeyCode; 19] = [
+/// Fixed keyboard controls. The digits 2 and 3 are the existing roll
+/// defaults, so they cannot be reserved unconditionally.
+const RESERVED: [KeyCode; 39] = [
     KeyCode::Escape,
     KeyCode::Enter,
+    KeyCode::NumpadEnter,
     KeyCode::Tab,
     KeyCode::ArrowUp,
     KeyCode::ArrowDown,
@@ -122,9 +122,28 @@ const RESERVED: [KeyCode; 19] = [
     KeyCode::ArrowRight,
     KeyCode::Backspace,
     KeyCode::Delete,
+    KeyCode::ShiftLeft,
+    KeyCode::ShiftRight,
+    KeyCode::ControlLeft,
+    KeyCode::ControlRight,
+    KeyCode::AltLeft,
+    KeyCode::AltRight,
+    KeyCode::KeyX,
+    KeyCode::KeyZ,
+    KeyCode::KeyV,
+    KeyCode::KeyK,
+    KeyCode::KeyL,
+    KeyCode::F1,
+    KeyCode::F2,
+    KeyCode::F3,
     KeyCode::F5,
+    KeyCode::F6,
     KeyCode::F7,
     KeyCode::F8,
+    KeyCode::F9,
+    KeyCode::F10,
+    KeyCode::F11,
+    KeyCode::F12,
     KeyCode::Digit1,
     KeyCode::Digit4,
     KeyCode::Digit5,
@@ -134,6 +153,9 @@ const RESERVED: [KeyCode; 19] = [
     KeyCode::Digit9,
 ];
 
+/// Click orders, map drawing/editing, and camera drags use these directly.
+const FIXED_MOUSE: [MouseButton; 3] = [MouseButton::Left, MouseButton::Right, MouseButton::Middle];
+
 /// The core actions on the settings plugin, with today's keys.
 pub(crate) fn declare(plugin: SettingsPlugin<GameAction>) -> SettingsPlugin<GameAction> {
     let plugin = TABLE.iter().fold(plugin, |plugin, row| {
@@ -141,7 +163,9 @@ pub(crate) fn declare(plugin: SettingsPlugin<GameAction>) -> SettingsPlugin<Game
             .action_in(row.group, row.name, row.action, Binding::Key(row.default))
             .label(row.name, row.label)
     });
-    plugin.reserve(&RESERVED.map(Binding::Key))
+    plugin
+        .reserve(&RESERVED.map(Binding::Key))
+        .reserve(&FIXED_MOUSE.map(Binding::Mouse))
 }
 
 /// Whether a key that walks the stalker is held.
@@ -370,6 +394,89 @@ mod tests {
         for row in &TABLE {
             assert!(!RESERVED.contains(&row.default), "{}", row.name);
         }
+    }
+
+    #[test]
+    fn fixed_keys_and_pointer_controls_refuse_rebinding() {
+        let (mut app, file) = app();
+        rebind(&mut app, Nut, KeyCode::KeyB);
+        let before = Binding::Key(KeyCode::KeyB);
+        assert_eq!(binding(&app, Nut), before);
+
+        use KeyCode::*;
+        let fixed = [
+            KeyX,
+            KeyZ,
+            KeyV,
+            KeyK,
+            KeyL,
+            F1,
+            F2,
+            F3,
+            F5,
+            F6,
+            F7,
+            F8,
+            F9,
+            F10,
+            F11,
+            F12,
+            ShiftLeft,
+            ShiftRight,
+            ControlLeft,
+            ControlRight,
+            AltLeft,
+            AltRight,
+            Escape,
+            Enter,
+            NumpadEnter,
+            Tab,
+            ArrowUp,
+            ArrowDown,
+            ArrowLeft,
+            ArrowRight,
+            Backspace,
+            Delete,
+            Digit1,
+            Digit4,
+            Digit5,
+            Digit6,
+            Digit7,
+            Digit8,
+            Digit9,
+        ];
+        for fixed in fixed.into_iter().map(Binding::Key).chain([
+            Binding::Mouse(MouseButton::Left),
+            Binding::Mouse(MouseButton::Right),
+            Binding::Mouse(MouseButton::Middle),
+        ]) {
+            app.world_mut().write_message(Rebind {
+                action: Nut,
+                binding: fixed,
+            });
+            app.update();
+            assert_eq!(binding(&app, Nut), before, "{fixed:?}");
+        }
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn stored_fixed_controls_fall_back_to_the_defaults() {
+        let plugin = test_actions();
+        let file = plugin.file().to_owned();
+        std::fs::write(
+            &file,
+            "keys.nut = KeyX\nkeys.jump = ShiftLeft\nkeys.map = Mouse:Right\nkeys.mute = KeyB\n",
+        )
+        .expect("write stored bindings");
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, plugin));
+        app.update();
+        assert_eq!(binding(&app, Nut), Binding::Key(KeyCode::KeyG));
+        assert_eq!(binding(&app, Jump), Binding::Key(KeyCode::Space));
+        assert_eq!(binding(&app, Map), Binding::Key(KeyCode::KeyM));
+        assert_eq!(binding(&app, Mute), Binding::Key(KeyCode::KeyB));
+        let _ = std::fs::remove_file(file);
     }
 
     #[test]
