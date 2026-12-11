@@ -8,10 +8,12 @@
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
+use gt_settings::Actions;
 
 use super::dropped::{Dropped, Grace};
 use super::inventory::{Helpers, Inventory, Refusal, helpers_near};
 use super::thrown::Flight;
+use crate::player::controls::{GameAction, walk_held};
 use crate::player::{
     Driving, Dying, Gait, Locomotion, MoveOrder, Player,
     actions::{AvatarAction, PICKUP_CONTACT, PICKUP_SECONDS, PickupState, Posture},
@@ -138,14 +140,14 @@ type PickupOwner<'w, 's> = Query<
 
 type PickupInput<'w> = (
     Res<'w, Time>,
-    Res<'w, ButtonInput<KeyCode>>,
+    Res<'w, Actions<GameAction>>,
     Option<Res<'w, State<CutScene>>>,
 );
 
 /// Choose one collectible once and validate its identity, reach and capacity
 /// at hand contact. Do not move the controller toward an artifact.
 pub(super) fn collect_on_foot(
-    (time, keys, scene): PickupInput,
+    (time, actions, scene): PickupInput,
     mut stalkers: PickupOwner,
     helpers: Helpers,
     // A thing in the air has a stale transform: not for the hand.
@@ -177,9 +179,11 @@ pub(super) fn collect_on_foot(
         && !dying
         && !slung
         && !scene.is_some_and(|scene| *scene.get() == CutScene::Playing)
-        && !keys.any_pressed([KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD])
-        && crate::player::actions::roll_pressed(&keys).is_none()
-        && !keys.any_just_pressed([KeyCode::Space, KeyCode::KeyF, KeyCode::KeyH]);
+        && !walk_held(&actions)
+        && crate::player::actions::roll_pressed(&actions).is_none()
+        && ![GameAction::Jump, GameAction::Interact, GameAction::Rescue]
+            .into_iter()
+            .any(|action| actions.just_pressed(action));
     if !allowed {
         motion.cancel_pickup();
         *refused = None;
@@ -333,7 +337,7 @@ mod tests {
     fn app() -> App {
         let mut app = App::new();
         app.init_resource::<Time>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .add_message::<Collected>()
             .add_message::<PickupRefused>()
             .init_resource::<Claimed>()
@@ -365,6 +369,8 @@ mod tests {
             app.world_mut()
                 .resource_mut::<Time>()
                 .advance_by(Duration::from_millis(100));
+            // The actions are read in `PreUpdate`.
+            app.world_mut().run_schedule(PreUpdate);
             app.world_mut().run_schedule(Update);
         }
     }

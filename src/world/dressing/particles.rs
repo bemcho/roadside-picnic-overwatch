@@ -162,7 +162,7 @@ pub(super) fn prepare_leaves(
     });
 }
 
-/// Like bend_plants, runs even while paused to settle motion vectors.
+/// Like gt_atmos's bend_wind, runs even while paused to settle motion vectors.
 /// Wind itself advances only while Running. The fixed-size buffer is
 /// overwritten in place; neither the mesh nor material is mutated.
 pub(super) fn flutter_leaves(

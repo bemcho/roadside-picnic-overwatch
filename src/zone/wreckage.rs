@@ -23,11 +23,13 @@ use bevy::math::Affine3A;
 use bevy::mesh::morph::{MeshMorphWeights, MorphAttributes};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
+use gt_settings::Actions;
 
 use super::footprint::FOOTPRINTS;
 use super::hulls::{HullEffect, HullKind, HullStruck, strands_crew};
 use super::wreck::{Deformation, Encounter, Hull, VertexData, choose, mix};
 use super::{AnomalyKind, Condition, Fleet, ZoneRoot};
+use crate::player::controls::GameAction;
 use crate::player::vehicle::{
     Carrier, HullModel, Seat, Solids, Vehicle, clear_exit, grounded_idle,
 };
@@ -280,20 +282,21 @@ type StrandedWrecks<'w, 's> =
 /// beside it, into whatever the anomaly does to someone standing there.
 pub(super) fn escape_wrecks(
     mut commands: Commands,
-    (mut keys, terrain): (ResMut<ButtonInput<KeyCode>>, Res<Terrain>),
+    (mut actions, terrain): (ResMut<Actions<GameAction>>, Res<Terrain>),
     colliders: Solids,
     wrecks: StrandedWrecks,
     mut drivers: Drivers,
 ) {
-    if !keys.just_pressed(KeyCode::KeyF) {
+    if !actions.just_pressed(GameAction::Interact) {
         return;
     }
     for (stalker, driving, feet, locomotion, visibility) in &mut drivers {
         let Ok((pose, stowed)) = wrecks.get(driving.0) else {
             continue;
         };
-        // Taken here, so `interact_vehicle` doesn't seat them again.
-        keys.clear_just_pressed(KeyCode::KeyF);
+        // The wreck has no Seat, so it cannot be boarded again. Take the
+        // press so other Interact readers do not act on it.
+        actions.consume(GameAction::Interact);
         let at = (pose, &stowed.seat, terrain.as_ref());
         // With every door blocked, out where the hull stands: the wreck's
         // collider then pushes them clear.
@@ -1195,7 +1198,7 @@ mod tests {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             100,
         )))
-        .init_resource::<ButtonInput<KeyCode>>()
+        .add_plugins(crate::player::controls::test_actions())
         .init_resource::<super::super::ZoneRun>()
         .add_message::<crate::player::Died>()
         .add_message::<super::super::AnomalyDischarged>()

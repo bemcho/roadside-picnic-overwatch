@@ -863,7 +863,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(Update, (replan_order, drive_vehicle).chain());
         for scan in CutScan::ALL {
             let (pose, _) = cut_scan(scan);

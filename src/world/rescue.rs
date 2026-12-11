@@ -13,8 +13,10 @@ mod lights;
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use gt_settings::{Actions, Bindings};
 
 use crate::assets;
+use crate::player::controls::{GameAction, consume_key};
 use crate::player::vehicle::{Driving, Seat, Vehicle};
 use crate::player::{Locomotion, MoveOrder, Player, Respawn};
 use crate::save::SaveRestored;
@@ -371,6 +373,7 @@ type Stalker<'w, 's> = Query<
 /// stalker picks: a number key by its pad, H out in the Zone.
 pub(super) fn offer_rescue(
     (mut keys, expedition): (ResMut<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
+    (mut actions, bindings): (ResMut<Actions<GameAction>>, Res<Bindings<GameAction>>),
     terrain: Res<Terrain>,
     mut menu: ResMut<RescueMenu>,
     mut helicopters: Query<(&mut Helicopter, &mut RescueHelicopter)>,
@@ -416,11 +419,13 @@ pub(super) fn offer_rescue(
                 return None;
             }
             let (_, pose, _) = recoverables.get(entity).ok()?;
-            // A displayed extraction option owns its digit for this press.
+            // A displayed extraction option owns its digit for this press,
+            // the rolls' included.
             keys.clear_just_pressed(key);
+            consume_key(&mut actions, &bindings, key);
             Some((Mission::new(entity, false), pose.translation.xz()))
         });
-    let called = (menu.can_call && keys.just_pressed(KeyCode::KeyH)).then(|| {
+    let called = (menu.can_call && actions.just_pressed(GameAction::Rescue)).then(|| {
         let mission = match car {
             Some(car) => Mission::crewed(car, stalker),
             None => Mission::new(stalker, true),
@@ -810,6 +815,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::player::vehicle::CAR_SEAT;
     use crate::world::cordon::PERIMETER_X;
     use crate::world::helicopters::fly_helicopters;
 
@@ -830,7 +836,7 @@ mod tests {
                 .insert_resource(terrain.clone())
                 .add_message::<Respawn>()
                 .add_message::<SaveRestored>()
-                .init_resource::<ButtonInput<KeyCode>>()
+                .add_plugins(crate::player::controls::test_actions())
                 .init_resource::<RescueMenu>()
                 .add_systems(Update, (offer_rescue, fly_helicopters, run_rescue).chain());
             let ground = |at: Vec2| at.extend(terrain.height_at(at.x, at.y)).xzy();
@@ -853,7 +859,7 @@ mod tests {
             let car = world
                 .spawn((
                     Recoverable,
-                    Seat::CAR,
+                    CAR_SEAT,
                     Vehicle::default(),
                     Describe {
                         place: Place::Vehicle,

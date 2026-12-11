@@ -31,11 +31,12 @@ use gt_map::{
     MapAnchor, MapArea, MapBackground, MapDraft, MapHit, MapPlugin, MapStyle, MapSystems,
     MarkSettings, OpenFullMap, SetMapBackground, SheetLayer,
 };
-use gt_settings::MenuMoved;
+use gt_settings::{Actions, MenuMoved};
 
 use super::{MapArrows, map_input, text};
 use crate::assets;
 use crate::player::Player;
+use crate::player::controls::GameAction;
 use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
 use crate::world::{
     MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, SITE_COVERS, SitesFound, lattice_hash,
@@ -549,12 +550,12 @@ pub(super) fn undress_map(
 
 /// M opens and closes the map.
 pub(super) fn toggle_map(
-    keys: Res<ButtonInput<KeyCode>>,
+    actions: Res<Actions<GameAction>>,
     open: Option<Res<FullMapOpen>>,
     mut opens: MessageWriter<OpenFullMap>,
     mut closes: MessageWriter<CloseFullMap>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyM) {
+    if !actions.just_pressed(GameAction::Map) {
         return;
     }
     if map_is_open(open) {

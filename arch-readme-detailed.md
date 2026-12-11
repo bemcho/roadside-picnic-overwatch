@@ -928,7 +928,7 @@ sequenceDiagram
    (`:108-115`); its handle goes into `PreloadedAssets` (`:185`), so the splash
    waits for it like a file (inferred: that is why it is an asset at all).
 3. `spawn_world` (`world/mod.rs:405`) calls `landscape.upload`
-   (`landscape.rs:190`), inserts `GroundFogField` (`world/mod.rs:417`) and
+   (`landscape.rs:190`), inserts `gt_atmos::FogField` (`world/mod.rs`, the fog field's texture) and
    `Scenery`, and spawns everything under one `WorldRoot` (`landscape.rs:206`).
    Ground tiles are `NotShadowCaster` while they show the distant mesh.
 4. `stream_ground_detail` (`landscape.rs:50-88`) swaps **one** tile per frame
@@ -1118,7 +1118,7 @@ The fragment (`terrain.wesl:615-825`):
 8. **Fog** (`:809-821`): Bevy's `apply_fog` mixed in by
    `low_ground = 1 - smoothstep(fog_top - 0.7 x height, fog_top, p.y)`.
    `fog_top`/`fog_height` come from `follow_terrain_fog`
-   (`ground_fog.rs:238-254`), written only on a change of 0.25 or more
+   (`ground_fog.rs:177-195`), written only on a change of 0.25 or more
    (`terrain_material.rs:177-194`).
 
 **Why a masked distance fog.** It rolls the low ground into a cloud shelf while
@@ -1342,8 +1342,8 @@ full scan     uhd/ scene via GpuScans    the one nearest plant within 8 m
   (`:134-135`).
 - **Instancing.** "Plants sharing a model are drawn as one GPU instance batch"
   (`:611`); rocks and marsh props use the same trick.
-- **Wind** (`bend_plants`, `:233`) writes two `vec4`s, the wind now and a
-  frame ago, into a `ShaderBuffer` every plant material shares (binding 100,
+- **Wind** (`gt_atmos::bend_wind`, `AtmosSystems::Bend`) writes two `vec4`s, the wind now and a
+  frame ago, into the crate's `WindBuffer`, a `ShaderBuffer` every plant material shares (binding 100,
   `:114`); it runs while paused too, so the plants' motion settles. The
   material's `prepass_vertex_shader` is `plant_wind.wesl` as well: a
   motion-vector prepass (dormant: none runs today) bends each vertex again with last frame's wind
@@ -1440,8 +1440,8 @@ decide which colliders a query sees.
   pillar ahead within ~45 deg of travel) let the stalker stand on and climb
   solids.
 - `fits`, `obstruction` and `ceiling` answer for posture, rolling and rising.
-- Vehicles use a yaw-rotated hull box against pillar discs (`hull_blocked`,
-  `vehicle.rs:873-899`); route planning grows pillars by the mover's radius
+- Vehicles use a yaw-rotated hull box against pillar discs (`gt_drive::hull_blocked`,
+  fed posed pillars by `vehicle.rs`' `hull_blocked`); route planning grows pillars by the mover's radius
   (section 7.3).
 
 **Crushing** (`crush.rs`): `trample_plants` (`:39`) despawns plants under a
@@ -2210,12 +2210,15 @@ fatal handoff or lifecycle reset.
 
 A body with `Dying` is posed after all of that, in `PostUpdate`
 (`DeathPoseSystems`, after `AnimationSystems`, before transform propagation):
-`capture_dying_rigs` holds the model's transform and each role bone's turn, with
-its parent's turn in the model, the first frame it dies; `pose_dying_rigs` and
-`pose_dying_bones` then write `held * pose(motion, t)` each frame, so nothing
-accumulates and the paused clip underneath cannot overwrite it; when `Dying` is
-removed they write the held pose back (the root's scale too, which no other
-system resets). A role's turn is in model axes, conjugated into the bone through
+`write_dying_poses` puts `pose(motion, t)` on the body as a `gt_anim::RolePose`
+(and takes it off when `Dying` goes); `gt_anim`'s `capture_held` holds the model's
+transform and each role bone's turn, with its parent's turn in the model, the
+first frame the pose is there; `lay_roots` and `lay_bones` then write
+`held * pose` each frame, so nothing accumulates and the paused clip underneath
+cannot overwrite it; when the `RolePose` is removed they write the held pose back
+(the root's scale too, which no other system resets). The order is the
+chain's: `write_dying_poses`, a sync point, `OverlaySystems::Capture`, then
+`Lay`, so a death is held and posed in the frame it starts. A role's turn is in model axes, conjugated into the bone through
 its parent's held turn, which is why the A-posed soldier rig and the T-posed
 humanoid rig share one curve (`player/animation/death_rig.rs`).
 
@@ -2224,7 +2227,7 @@ flowchart LR
     D["Died { who, cause, at }"] --> S["start_dying: Dying { motion(cause), t0 = DeathClock, at, yaw } + Unreported(outcome)"]
     D --> U["die: Fallen, InGamePhase::Dead"]
     S --> F["freeze_dying_clips (On Add Dying)"]
-    S --> P["DeathPoseSystems: held * pose(motion, DeathClock - t0)"]
+    S --> P["DeathPoseSystems: write_dying_poses, then gt_anim Capture and Lay: held * pose(motion, DeathClock - t0)"]
     S --> R["report_deaths: age >= beat -> DeathOutcome, once"]
     U --> M["mourn: drain, titles and MOURNING count from the beat; up to 5 s for GPU headroom"]
     M --> RS["Respawn"] --> C["recover_the_dead: remove Dying, Maimed, a held outcome; thaw clips"]
@@ -2341,7 +2344,7 @@ producers and complete lifecycle verification.
 ```mermaid
 flowchart TD
     I["W/S, A/D, Space, or the autopilot"] --> SS["substeps = ceil dt times max 40, predicted travel over 0.25 m"]
-    SS --> ST["drive_step per substep"]
+    SS --> ST["gt_drive Wheeled::step per substep"]
     ST --> T["four tire contacts: heights, traction, grade"]
     T --> H{"hull blocked or too steep?"}
     H -- "no" --> MV["move and pose"]
@@ -2352,22 +2355,26 @@ flowchart TD
     MV --> W["pose_wheels, sync_spotlight"]
 ```
 
-- **Substeps.** `drive_vehicle` runs `ceil(dt x max(40, predicted / 0.25))`
-  substeps, so no step moves more than 0.25 m: "bound travel per sweep even at
-  the higher top speed and when sliding" (`vehicle.rs:513`).
-- **Contact.** `drive_step` samples four tire points on `mesh_height_at`,
-  derives pitch, roll and traction, and refuses a step whose hull overlaps a
-  pillar (`hull_blocked`, `vehicle.rs:873-899`). If the turn is what blocks it,
-  a straight step is tried (`vehicle.rs:708-710`), so the car slides along a
-  wall instead of sticking.
-- **Autopilot.** It follows `MoveOrder::steer` (look-ahead with 1.7 m slack):
+- **Substeps.** `drive_vehicle` calls `gt_drive`'s `Wheeled::advance`, which
+  runs `ceil(dt x max(40, predicted / 0.25))` substeps, so no step moves more
+  than 0.25 m: "bound travel per sweep even at the higher top speed and when
+  sliding". The numbers are `CAR_BUILD`'s (`DriveRules::STOCK`); the ground is
+  a `Ground` of closures over `Terrain` (`with_car_ground`).
+- **Contact.** `Wheeled::step` samples four tire points on `mesh_height_at`
+  (`gt_drive::sample`), derives pitch, roll and traction, and refuses a step
+  whose hull overlaps a pillar (`hull_blocked`, which `drive_vehicle` reaches
+  through the `collides` closure). If the turn is what blocks it, a straight
+  step is tried, so the car slides along a wall instead of sticking.
+- **Autopilot.** `gt_drive::autopilot` reads a `Leg` that Roadside's thin
+  `autopilot` wrapper fills after asking `MoveOrder::steer` (look-ahead with
+  1.7 m slack; arriving clears the order):
   - throttle drops when the stop is within the stopping distance `v^2 / 16`;
   - steering is the heading error times 2.2, clamped;
   - **bend braking** (`bend_limit`): a turn of over 0.35 rad within 8 m, seen 5
     m ahead, caps speed at `sqrt(bend^2 + 16 x room)`, with a bend speed of 8
     m/s for the car and 5 for the carrier. "At 8 m/s it turns an 8.7 m circle
     (the crater road's bends are 9.5-15 m), at its 24 m/s top speed 24 m"
-    (`vehicle.rs:572-574`).
+    (`CAR_BEND_SPEED`).
   - **Back-off.** `track_progress` calls a stall when speed stays under 0.15 of
     the intended speed for 0.8 s; the vehicle then reverses (throttle -1) up to
     6 m and retries the leg: a car pressed nose-first against a rock cannot turn
@@ -2537,12 +2544,18 @@ without directly emitting an impact.
 flowchart LR
     R["set_clock_rate"] --> C["advance_clock"] --> W["blow_wind"] --> L["light_the_sky"]
     L --> PL["sway_full_plants"] --> SV["survey_around_stalker"] --> OR["offer_rescue"]
-    OR --> GF["update_ground_fog"] --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
+    OR --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
+    OR --> MP["move_player"] --> OC["OrbitCameraPlace"] --> VP["ViewPlacement"] --> GF["feed_zone_fog"] --> FF["AtmosSystems::Fog (feed_ground_fog)"]
+    L --> GF
 ```
 
-`bend_plants` runs after the set too, but paused as well. `update_ground_fog`
+`AtmosSystems::Bend` (the crate's `bend_wind`) runs after the sky too, but paused as well. The fog's feed
+(`AtmosSystems::Fog`, `feed_zone_fog` before it)
 must follow `light_the_sky`: it reads the exposure the sky just set, so the fog
-is lit for the same frame as everything else. `light_the_sky` lights only the
+is lit for the same frame as everything else. The feeds also follow
+`ViewPlacement` (the set for `place_ears`, after the ordinary orbit placement);
+the focus-derived ground and mist parameters must use the same camera
+placement as the overview fade. `light_the_sky` lights only the
 cameras marked `SkyCamera`: the player's camera has it, `world/indoors.rs` takes
 it off in an interior and gives it back on leaving.
 
@@ -2579,16 +2592,16 @@ can't drift or desynchronise between systems, and time-lapse (T, 40x) is free.
 ```mermaid
 flowchart TD
     subgraph MAIN["Main world"]
-        GF["GroundFog component on the camera: 12 vec4"]
-        FF["GroundFogField: 513 x 513 Rgba16Float, 8 m texels"]
-        SM["ShroudMask: R8"]
+        GF["gt_atmos::GroundFog component on the camera: 17 vec4"]
+        FF["FogField: 513 x 513 Rgba16Float, 8 m texels"]
+        SM["FogOverlay (the shroud's mask): R8"]
     end
     subgraph RENDER["Render world"]
         EX["ExtractComponentPlugin, UniformComponentPlugin"]
         ER["ExtractResourcePlugin for the field and the mask"]
         IP["init_pipeline, RenderStartup"]
         SP["specialize_pipelines, Prepare"]
-        DR["draw_ground_fog node"]
+        DR["gt_atmos draw_ground_fog node"]
     end
     GF --> EX
     FF --> ER
@@ -2599,23 +2612,23 @@ flowchart TD
     DR --> POS["Core3d: after MainPass and render_sky, before EarlyPostProcess"]
 ```
 
-- **Where it sits.** `draw_ground_fog` runs in `Core3d` after the main pass
+- **Where it sits.** The crate's `draw_ground_fog` (`AtmosPlugin::fog`; `gt_atmos/src/plugin/fog.rs`) runs in `Core3d` after the main pass
   (opaque, `render_sky`, transparents) and before `EarlyPostProcess`, so bloom
   and tonemapping see the fog like any other light.
 - **Bindings.** Group 0 is the view's own mesh-view bind group, so the fog is
-  lit by the sun and moon through the view's lights (`render.rs:4`). Group 1
-  (`ground_fog.wesl:52-62`): 0 the `GroundFog` uniform, 1 the depth texture
-  (multisampled or not), 2-3 the fog field and its sampler, 4-5 the shroud mask
+  lit by the sun and moon through the view's lights. Group 1
+  (the library's `types` module): 0 the `GroundFog` uniform, 1 the depth texture
+  (multisampled or not), 2-3 the fog field and its sampler, 4-5 the overlay (the shroud mask)
   and its sampler.
 - **Draw.** One fullscreen triangle, blend `One, OneMinusSrcAlpha`
   (premultiplied), GPU span `ground_fog`, in the main pass's render area
-  (`render.rs:298`: `Viewport::from_viewport_and_override`, smaller under an
+  (`Viewport::from_viewport_and_override`, smaller under an
   upscaler's `MainPassResolutionOverride`; none runs today); the shader maps pixels to NDC through
   `view.main_pass_viewport`, so the fog meets the depth it reads.
 - **Failure mode.** If an extracted resource is missing the node returns
   without drawing: no panic, no fog.
 
-The WGSL (`ground_fog.wesl`):
+The WGSL: the library (`gt_atmos::plugin::fog`, items 1-2) and Roadside's fragment (`ground_fog.wesl`, items 3-5):
 
 1. **`march_ground_fog`**, up to 96 steps: jump to the fog ceiling, drop to the
    local fog top, take short steps through the layer with a jittered first step,
@@ -2634,7 +2647,7 @@ The WGSL (`ground_fog.wesl`):
 5. **Composite**: fog and clouds are ordered by the ray's direction (`ray.y`),
    so looking down shows fog over the clouds' shadow and looking up the reverse.
 
-**The fog field** (`GroundFogField`, built in the landscape task): 513^2 texels
+**The fog field** (`FogField`, built in the landscape task): 513^2 texels
 of 8 m over 4,096 m. Each texel stores the ground height as a coarse step plus a
 remainder, since a half float alone has too little precision at hundreds of
 metres; an affinity of 0.6 pulls fog into hollows; alpha marks Harmont, where
@@ -2658,7 +2671,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 | `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts (`gt_vfx`'s `VfxSystems`: `set_off_blasts -> give_off_wisps -> burn_blasts`, a set ordered `.after(fell_downed).before(pose_wildlife)` in `world/mod.rs` and gated on `Running`) read this frame's `Blast` messages from `fell_downed` |
 | `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
-| `move_guards` (`guards::add_guards`, after `NpcSystems`) -> `animate_guards` (`WorldPlugin`); townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
+| `move_guards` (`guards::add_guards`, after `NpcSystems`) -> `animate_guards` (`WorldPlugin`); townsfolk `mirror_bodies -> hold_at_kerbs` (before `NpcSystems`) and `note_points -> show -> move_townsfolk` (after) `-> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
 
 Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
@@ -2920,10 +2933,21 @@ flowchart LR
 
 ### 9.5 Townsfolk and helicopters
 
-- **Townsfolk** (`world/townsfolk.rs`): 15 walkers in New Harmont.
-  `watch_the_way` makes a walker wait while traffic is within 90 m of a
-  crossing; Institute scientists go `Inside` for 30-90 s. Far walkers share one
-  painted material; `follow_near_animators` animates only the near ones.
+- **Townsfolk** (`world/townsfolk.rs`): 15 walkers in New Harmont on `gt_npc`.
+  Each is a `Pedestrian` (the town's facts: its `Layout` of route, crossings and
+  door, its pace, seed and pauses) with a `WalkRoute` (`WhenBlocked::WaitOn`), an
+  `Npc` (`ignores` the pedestrian tag, `way_height` 3 m, `stop_gap` 0.7 m so the
+  stop stays 1.2 m from a centre, `stuck_s: f32::MAX` so intermittent blockage
+  never ends the route) and a `Body`. The crate waits for what stands
+  in the corridor ahead (a person beside the sidewalk no longer stops them).
+  `mirror_bodies` gives every `Describe` and the stalker a `Body`;
+  `hold_at_kerbs` holds a walker at the ring street's kerb while a vehicle is
+  within 90 m (`WalkRoute::hold`); `note_points` reads `PointReached` and rolls
+  the corner pauses and the door (`pause`, 30-90 s `Inside`, hidden by
+  `show_townsfolk`); `move_townsfolk` is the motor. A pause stands from the frame
+  it is rolled, so the step `gt_npc` took past the corner is not taken. Far
+  walkers share one painted material; `follow_near_animators` animates only the
+  near ones. `world/townsfolk_trace.rs` pins all of it to 5 cm and 2 frames.
 - **Helicopters** (`world/helicopters.rs`): `Landed -> SpinUp (8 s) -> Climb ->
   Cruise -> Descend -> SpinDown -> Landed (120 s)`, two of them staggered by 20
   and 110 s, with a look-ahead altitude so they clear the ridges. Each keeps
@@ -3034,7 +3058,7 @@ flowchart TD
 | Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; smoothed effort shortens stride up to 10% (matching animation) and lowers pitch up to 12%; over 1.5 m in one frame counts as a teleport and resets. The clips are `gt_synth::footstep(footsteps::surface(footing), tread)`; `surface` maps each `Footing` to its stock `Surface` (`every_footing_has_its_stock_surface`). Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |
 | Creatures | `CreatureSound` cues, sorted by (priority, distance), at most 20 voices and 11 of them steps, each alive 2.4 s (`audio/creatures.rs:9-10, 156-172`) |
-| Distance law | `audio/falloff.rs`: `Reach` (per sound class, metres) and the pure `gain(distance, reach)` (inverse distance past a floor of reach/8, smoothstep cut over the last 30%), with `distance(ears, at)` from the `Ears` and `engine_scale(reach)` as the `SpatialScale` so rodio only pans. `listener()` (the `Ears`' `SpatialListener`) is `gt_sound::ears(0.85)`, its ear offsets swapped because rodio 0.22 pans toward the far ear; tests pin the direction and the swap |
+| Distance law | `audio/falloff.rs`: `Reach` (per sound class, metres) and the pure `gain(distance, reach)` (`gt_sound::gain_with_floor(distance, reach, 1.0)`: inverse distance past a floor of reach/8 and at least 1 m, smoothstep cut over the last 30%), with `distance(ears, at)` from the `Ears` and `engine_scale(reach)` as the `SpatialScale` so rodio only pans. `listener()` (the `Ears`' `SpatialListener`) is `gt_sound::ears(0.85)`, its ear offsets swapped because rodio 0.22 pans toward the far ear; tests pin the direction and the swap |
 | Guns | `GunSound` at each burst (the clips are `gt_synth::burst` with `Burst::LIGHT` and `Burst::HEAVY`); heard to 650 m by `falloff::gain(_, Reach::Gun)` (`audio/guns.rs`, `audio/falloff.rs`) |
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop (`gt_synth::rotor_loop`) holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom (`gt_synth::boom`), `Reach::Blast` (full within 112 m, gone by 900 m) |
@@ -3104,7 +3128,7 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
 | `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `show_taken_notice`, `layout_bottom_hud`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
-| `separate_tooltip_from_hud` | PostUpdate, InGame, UI PostLayout after text shaping and visibility propagation, before clipping | Tooltip panel and text global UI transforms and inherited visibility |
+| `gt_hud::KeepClearPlugin`'s `keep_floating_clear` (in `KeepClearSystems`, held while the map is open) | PostUpdate, InGame, UI PostLayout after text shaping and visibility propagation, before clipping | Tooltip (`Floating`) panel and text global UI transforms and inherited visibility, off the `KeepClear` HUD text |
 | `spawn_pause_menu`, `spawn_confirmation` | OnEnter(`PausePage`), gone with `DespawnOnExit` | The pause list or the quit question |
 | `DialogSystems::{Keys, Input, Draw}` -> `act_on_pause` | Update, Paused (the keys only with no covering layer: `gt_hud::keys_on_world`; the dialog with the highest `z` has the keys and the pointer, the save list's 20 over the pause list's 16) | The crate lights and picks the row; `act_on_pause` (between `Input` and `Draw`) says what a `DialogChosen` does: `PauseItem::Settings` sends `gt_settings::OpenSettings` (`ui/settings.rs`) between Load and Quit; `PauseLit` keeps the list's row across the quit question and resets on leaving the pause |
 | `gt_settings`' dialog panel hiding (`DialogPanel`, `PostUpdate`) | PostUpdate, before `VisibilitySystems::VisibilityPropagate` | Hides a dialog's panel (heading, hint and buttons) while `gt_settings::SettingsOpen` is up, keeping the root's dim, for the pause list and the save menu (`MenuRoot`), whether it is over the start screen or the pause; each comes back as it was, the row still lit. In `PostUpdate` because `gt_settings` inserts and removes `SettingsOpen` with `Commands` in `Update`: a reader in `Update` sees the screen a frame late, and the list would show around the freshly drawn panel for that frame |
@@ -3174,7 +3198,8 @@ measurement (not offset arithmetic) for the nine-entry menu and four-line
 Taken notice, window bounds, one-entry reference positions, lone rescue and
 Saved boxes and hidden-box collapse at 720p and 1080p, plus automatic text
 wrapping in narrow notice boxes.
-With the map closed, `separate_tooltip_from_hud` clamps the balloon's
+With the map closed, `gt_hud`'s `KeepClearPlugin` (`gap` 8 logical pixels; the tooltip is its `Floating`
+panel, the bottom HUD boxes and the controls hint its `KeepClear` text) clamps the balloon's
 current physical-pixel bounds to the window and tests the shaped glyph
 bounds (including shadows) of each visible bottom HUD box and the controls
 hint. If it overlaps, the nearest clear placement is chosen deterministically,
@@ -3552,11 +3577,13 @@ the player chain, so a boarding, exit or respawn that frame is already seen. `cr
 `Drift` with a one-way `Drift::crossing` over the road by marker 17, from
 where it is, so it never jumps and never crosses again; the stage waits
 until `Drift::past(25 m)`. Kirill and Tender (`crew.rs`) are townsfolk rigs
-with their own idle/walk graph; `walk_crew` walks Kirill on foot in the
-Garage stages, and `note_crew_seats` (Update, before it) notes who rides the
+with their own idle/walk graph; `steer_crew` (before `NpcSystems`) gives Kirill the stage's walk, a
+`StandOff` from Red in Garage and Carry or a `WalkRoute` round the empty in
+Lifting, and `move_crew` steps him on foot (`note_route_end` sets
+`Walker::arrived`), and `note_crew_seats` (Update, before it) notes who rides the
 deck from the stage alone; in `PostUpdate` `seat_crew` poses them on the deck
 and `carry_full_empty` places the empty (floor, between the two, deck, gone).
-Both are `Mortal` with a `Stride` and a `DeathRig`, and all three systems
+Both are `Mortal` with a `Stride` and a `death_rig` (a `gt_anim::OverlayRig`), and all three systems
 skip a body with `Dying`; `trigger_anomalies` exempts Kirill alone from the
 Garage's cobweb (`authored_touch`, `GARAGE_COBWEB` row 10), whose touch is
 the story's.
@@ -3660,7 +3687,7 @@ pipelines are specialised to the view's bind group layout: removing
 `DistanceFog` mid-scene drew `ground_fog_pipeline` against a layout without
 it and failed validation. `light_the_sky` lights only the `SkyCamera`
 camera (`world/indoors.rs` takes the marker off and gives it back);
-`update_ground_fog` and `update_distance_fog` filter `Without<Indoors>`.
+`feed_zone_fog` and `update_distance_fog` filter `Without<Indoors>` (the crate's feed reads `SkyCamera`, off indoors).
 
 The collectible spheres are not the hangar showcase (section 6.8): don't
 conflate them. `ZoneRun.artifacts_collected` is still never incremented.
@@ -3830,7 +3857,7 @@ of the frame only, written with an `AnomalyDischarged` for the same anomaly.
 The judge reads who rides what in the same frame it changes: `judge_bodies`
 orders it after `interact_vehicle` (boarding and leaving, whose deferred
 `Driving` Bevy applies at the sync point on that edge) and after the crew's
-`note_crew_seats` and `walk_crew`, so a body the stage just seated is spared
+`note_crew_seats` and `move_crew`, so a body the stage just seated is spared
 and one who just stepped off the deck to walk is judged on foot that frame;
 the passengers' marker is `ChapterGaloshRider`.
 The footprint geometry is shared (`zone/field.rs`: `footprint_offset`,
@@ -4255,7 +4282,7 @@ so the next change in the area can fix it.
 3. `gt_synth::Burst::firing` (0.6, for `LIGHT` and `HEAVY`) duplicates `BURST` (`turrets/fire.rs:21`);
    change them together or derive one from the other.
 4. `roads::SWAMP` and `hydrology::SWAMP` share a name for different things.
-5. `despawn_world` leaves `Explored`, `RampCuts` and `ShroudMask` in place.
+5. `despawn_world` leaves `Explored`, `RampCuts` and the `FogOverlay` (the shroud's mask) in place.
    Harmless today because `InGame` is entered once per run.
 6. With no audio device, gun-sound entities never get a sink and so are not
    despawned until the run ends (creature voices expire by timer; steps check

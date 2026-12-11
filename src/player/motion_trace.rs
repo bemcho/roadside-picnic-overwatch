@@ -165,7 +165,7 @@ impl Scene {
         let mut app = App::new();
         app.init_resource::<Time>()
             .insert_resource(terrain)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(Update, move_player);
         let world = app.world_mut();
         world.spawn((Transform::default(), stalker_orbit(yaw, Vec3::ZERO)));
@@ -203,6 +203,8 @@ impl Scene {
             .world_mut()
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(dt));
+        // Actions are read in `PreUpdate`.
+        self.app.world_mut().run_schedule(PreUpdate);
         self.app.world_mut().run_schedule(Update);
         self.record(keys, dt);
     }

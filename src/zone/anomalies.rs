@@ -955,14 +955,14 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
 /// `note_crew_seats` both carry `Commands`, so their inserts are applied
 /// before the judge. So the judge reads the occupancy of this frame, not the
 /// last one's: the boarding and leaving frame and the frame a companion sits
-/// or steps off are judged as they are. `walk_crew` moves transforms
+/// or steps off are judged as they are. `move_crew` moves transforms
 /// directly (no deferred buffer), so its edge needs no sync point; one sync
 /// point can be shared by several edges.
 pub(super) fn judge_bodies() -> ScheduleConfigs<ScheduleSystem> {
     trigger_anomalies
         .after(crate::player::interact_vehicle)
         .after(crate::story::crew::note_crew_seats)
-        .after(crate::story::crew::walk_crew)
+        .after(crate::story::crew::move_crew)
 }
 
 /// Kills, scorches or marks whoever an anomaly takes. The first death in a

@@ -94,6 +94,7 @@ struct VehiclePrompt;
 struct RescuePanel;
 
 #[derive(Component)]
+#[require(gt_hud::KeepClear)]
 struct HudControls {
     driving: bool,
     muted: bool,
@@ -131,8 +132,10 @@ const HINT_FONT: f32 = 16.0;
 #[derive(Component)]
 struct BottomHud;
 
-/// Its four boxes retain their own text and visibility state.
+/// Its four boxes retain their own text and visibility state; the tooltip
+/// keeps clear of their text.
 #[derive(Component)]
+#[require(gt_hud::KeepClear)]
 struct BottomHudBox;
 
 // Keep the widest line of even the six-line Chapter 4 hint below the column:
@@ -224,17 +227,20 @@ impl Plugin for UiPlugin {
                 tooltip::update_tooltip
                     .before(VisibilitySystems::VisibilityPropagate)
                     .before(UiSystems::Prepare),
-                // Glyph bounds become current in PostLayout's text_system.
-                // Correct after shaping but before clipping/render extraction;
-                // never rewrite a Node or the picker's desired Visibility.
-                tooltip::separate_tooltip_from_hud
-                    .after(VisibilitySystems::VisibilityPropagate)
-                    .after(UiSystems::Layout)
-                    .after(bevy::ui::widget::text_system)
-                    .before(bevy::ui::update::update_clipping_system)
-                    .in_set(UiSystems::PostLayout),
                 locator::update_locator,
             )
+                .run_if(in_state(AppState::InGame)),
+        )
+        // The tooltip steps clear of the HUD's text (`KeepClear`) after layout,
+        // except while the open map has the screen: its own hint and the hover
+        // on its dark bands are a separate rule.
+        .add_plugins(gt_hud::KeepClearPlugin {
+            gap: BOTTOM_HUD_GAP,
+        })
+        .configure_sets(
+            PostUpdate,
+            gt_hud::KeepClearSystems
+                .run_if(not(map_is_open))
                 .run_if(in_state(AppState::InGame)),
         )
         .add_systems(
@@ -812,7 +818,7 @@ fn update_vehicle_prompt(
         using.map_or("", |using| locker_words(using, true))
     } else if seats
         .iter()
-        .any(|(seat, at)| seat.can_enter(locomotion, at, feet.translation))
+        .any(|(seat, at)| seat.can_enter(locomotion.grounded, at, feet.translation))
     {
         text::HUD_ENTER_VEHICLE
     } else if let Some(using) = tip {
@@ -1204,7 +1210,7 @@ pub(crate) mod tests {
         .add_sub_state::<InventoryView>()
         .init_resource::<crate::zone::inventory::Inventory>()
         .init_resource::<crate::zone::locker::Stored>()
-        .init_resource::<ButtonInput<KeyCode>>()
+        .add_plugins(crate::player::controls::test_actions())
         .init_resource::<ButtonInput<MouseButton>>()
         // The keys condition of the pause list and the save menu; the HUD
         // plugin that keeps it current is not part of these apps.
@@ -1271,7 +1277,8 @@ pub(crate) mod tests {
             .get_mut::<Locomotion>(player)
             .expect("player locomotion")
             .grounded = true;
-        app.world_mut().spawn((Seat::CAR, Transform::IDENTITY));
+        app.world_mut()
+            .spawn((crate::player::vehicle::CAR_SEAT, Transform::IDENTITY));
         let mut camera = Camera::default();
         let mut window = Window::default();
         if let Some(size) = size {
@@ -1571,7 +1578,7 @@ pub(crate) mod tests {
             .iter(world)
             .filter_map(|(node, at, layout, visible, shadow)| {
                 if visible.get() {
-                    tooltip::occupied_text_rect(node, at, layout, shadow)
+                    gt_hud::text_bounds(node, at, layout, shadow)
                 } else {
                     None
                 }

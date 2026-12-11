@@ -348,7 +348,7 @@ pub(crate) fn parked_car(terrain: &Terrain) -> Transform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::vehicle::{Seat, blocked};
+    use crate::player::vehicle::{CAR_SEAT, blocked};
     use crate::world::cordon::inside_yard;
     use crate::world::terrain_material::shader_const;
     use crate::world::{Body, PILLARS, SPAWN, posed_pillars};
@@ -448,7 +448,7 @@ mod tests {
         let spawn = Vec2::from(SPAWN) - Vec2::from(BASE);
         assert!(DOOR_Z * MODEL_SCALE - spawn.y > 5.0);
         let start = Vec3::new(spawn.x, 0.0, spawn.y);
-        assert!(Seat::CAR.distance(&vehicle, start) > 0.35);
+        assert!(CAR_SEAT.distance(&vehicle, start) > 0.35);
         let body = Body {
             radius: 0.35,
             height: 1.8,

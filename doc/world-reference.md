@@ -31,7 +31,8 @@ The things inside it (the exhibits, the locker, the car, the loose props)
 keep their tooltips, another building's is never hidden by the rule, and from
 outside the hall names itself as before. The rule is a table, so a building
 added to it hides its own balloon from inside.
-With the map closed, the hover box is clamped to the window and stays
+With the map closed, the hover box (`gt_hud`'s `Floating` panel, over the
+`KeepClear` HUD text) is clamped to the window and stays
 at the pointer when it clears the visible prompt, notice and controls-hint
 text (including shadows). Otherwise it moves to the nearest clear position,
 preferring an 8 logical-pixel gap where room allows. It can fit beside or
@@ -68,7 +69,7 @@ Esc pauses the game: a list (`ui/pause.rs`, a `gt_settings` dialog in Roadside's
 Load on the web, which keeps no saves), moved through with Up/Down and picked with Enter or
 a click. Settings opens the settings screen (`ui/settings.rs`, through `gt_settings`) over the
 paused game: Display, Audio (Master and Effects) and Graphics, its volumes live and written at
-once while the display, the preset and the bindings wait for Apply; Esc closes it to the pause
+once while the display, the preset and the bindings wait for Apply (its Controls tab lists the core actions of `player/controls.rs` in three groups, On foot, View and In a vehicle; foot and vehicle movement can share keys, but all other actions conflict with both groups, and a swap is allowed only when the resulting bindings are valid; fixed menu, modifier, Chapter 4 order and testing keys, digits, and the three main mouse buttons are reserved and cannot be bound, except that 2 remains available only for forward roll and 3 only for back roll); Esc closes it to the pause
 list without resuming. While it is up the pause list's words and buttons, and the start screen's
 list when it is opened from there, are hidden under it from the frame the screen opens and come
 back as they were, the row that opened it still lit, on the frame it closes; the pause's dim
@@ -482,7 +483,7 @@ is left behind it: 18 with 1 m, at most 60 (each charged at least 0.3 m). The
 stalker turns on the spot, so each of their attempts costs the full 6 m. A
 stall with the travel spent drops the order. The autopilot also brakes, at the
 8 m/s² it plans its stop at the target with, to a bend speed before each bend in
-the route (turns adding up to 20° within 8 m of path; `bend_limit`): 8 m/s for
+the route (turns adding up to 20° within 8 m of path; `gt_drive::bend_limit`): 8 m/s for
 the car, which turns an 8.7 m circle there and no tighter than 24 m at its top
 speed, and 5 m/s for the carrier (8.3 m at its 0.6 rad/s). The stop
 rings pulse (1.4 s, swelling 25%). A thin line (`player/route.rs`: a gizmo group 2 px wide with a
@@ -612,8 +613,9 @@ the stalker stands still.
   more than 1/512 or should be exactly dry (0) or full (1) and is not (the shell's
   floor reads them for the rain blown in at the door, its apron for the rain on
   the concrete).
-- **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/{field,render}.rs`,
-  `assets/shaders/ground_fog.wesl`): a custom render pass (after the main pass)
+- **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/field.rs`,
+  `assets/shaders/ground_fog.wesl`; the render pass, its WESL library, the fog law and the
+  uniform's feed are `gt_atmos`'s, see `arch-readme.md`): a custom render pass (after the main pass)
   raymarches a thin layer that follows the terrain or open water. Its top sits
   between half the armored car's height and its roof (1.25–2.6 m), and visibility
   inside ranges 1–5 two-metre ground tiles, so a crawling stalker disappears while
@@ -631,7 +633,7 @@ the stalker stands still.
   densest on the ground and thinning upward, its top rising and falling
   between 1.5 and 8 m; the two blend over 60 m across the Perimeter. Drifting
   banks fray its edges, and billows and wind break it up. Over burning fluff
-  (not heat patches: their clouds are separate puffs) the fog turns to dense vapor (`vapor_over_patches`, up to
+  (not heat patches: their clouds are separate puffs) the fog turns to dense vapor (`dense_over_sources`, up to
   four patches at a time; see **Pillars of vapor** under Anomalies). Under an upscaler
   the pass draws into the main pass's smaller render area
   (`MainPassResolutionOverride`) and maps pixels by that area, so the fog stays
@@ -659,7 +661,10 @@ the stalker stands still.
   nor between the camera and the focus (up to 250 m), so walking to the edge
   never blinds the player while the bank wraps round. It fades with the far
   world (1.4-2 km, farther from a higher camera) and keeps 30% in the
-  overview, where the Zone ends in a sea of mist. 16 jittered samples, only
+  overview, where the Zone ends in a sea of mist. Both ground-fog feeds are
+  ordered after `ViewPlacement` (the focus placement after `OrbitCameraPlace`),
+  with `feed_zone_fog` first: the mist and overview fade must describe the
+  same frame's camera and focus. 16 jittered samples, only
   over the ray's span through the three boxes that hold it; the ceiling is
   measured once from the terrain (`zone_mist`). The player stops at the old
   limit (`TERRAIN_HALF_SIZE - EDGE_MARGIN`) inside it.
@@ -700,7 +705,7 @@ the stalker stands still.
 - **Wind** (`gt_atmos`, `Wind`): the day's breeze with gusts of
   4–10 s that come and go. It leans and stirs the trees, bends the imported weeds and
   bushes in `shaders/plant_wind.wesl` (each vertex by its height above the
-  instance's root), sways the nearest plant's full scan from the root, drifts and churns the ground fog,
+  instance's root; `gt_atmos`'s `bent`, its buffer `WindBuffer`), sways the nearest plant's full scan from the root, drifts and churns the ground fog,
   and swings the coat of a rig built with coat bones (the soldier has none).
   It is heard only in its gusts, and of those only the ones that fall in a
   spell (`audio/wind.rs`, see Audio): silent in a calm and between spells, so
@@ -1562,9 +1567,15 @@ the stalker stands still.
   Institute road and its drive to a door 6 m past the Institute's
   `entrance()`, where they vanish inside (hidden, collider removed) for
   30–90 s and then walk back. Paces are 1.2–1.4 m/s with the walk clip at
-  pace / 1.8; at about a third of the corners they stand 2–8 s. They stop
-  while the stalker or anything described stands within 1.2 m ahead, and
-  wait at the ring street's kerb until no vehicle (anything described wider
+  pace / 1.8; at about a third of the corners they stand 2–8 s. They walk on
+  `gt_npc`'s `WalkRoute`: they wait for what stands in a corridor ahead (the
+  stalker or anything described, 1.6 m ahead of a person, as before; a person
+  beside the sidewalk no longer stops them), never for each other, nor for what
+  flies 3 m above or below. Entities with a `Body` already (such as guards)
+  bypass the `Describe` mirror: the head-on stopping distance for a guard is
+  1.37 m rather than 1.7 m, and oncoming NPCs may pass on the right instead of waiting.
+  Routes wait indefinitely, even through intermittent blockages. They hold
+  at the ring street's kerb (`WalkRoute::hold`) until no vehicle (anything described wider
   than 1.5 m, on the ground) is within 90 m. Routes and start points are
   fixed tables; meshes fade out 150 m beyond the strategy reach, like the
   guards'. Asset rebuild: `tools/rig_stalker.py`'s docstring (the scans are
@@ -2283,7 +2294,9 @@ the stalker stands still.
   vehicle, sedan, and freight train are grounded in a separated line behind
   the hangar's south wall, inside the level cordon yard and off the front gate
   route. Each yard vehicle has static collision sampled from its prepared GLB.
-- **Armored vehicle** (`src/player/vehicle.rs`): parked in the hangar, driveable with
+- **Armored vehicle** (`src/player/vehicle.rs`; the car's step, four-tyre fit, autopilot and
+  wheel pose are `gt_drive`'s, Roadside's numbers are `CAR_BUILD`; golden trace
+  `player/vehicle/drive_trace.rs`): parked in the hangar, driveable with
   independent wheel pivots and two lamps that turn on while occupied: a dipped
   beam at the grille and a roof searchlight that throws a longer, wider spot.
   The chassis and suspension sample the rendered terrain under the wheels.
@@ -2298,10 +2311,10 @@ the stalker stands still.
   Slopes beyond tire grip cause downhill sliding; the car and stalker fall at 9.81 m/s².
   F lets the stalker out on the first clear door spot (left, right, back, front,
   0.9 m from the hull) within 1.2 m of the hull's height. On a bank too steep
-  for any (`exit_position`), they bail out onto the roof (`roof_spot`: over the
+  for any (`gt_drive::exit_position`), they bail out onto the roof (`roof_spot`: over the
   middle of the footprint, on the car collider's highest pillar there), so the
   stuck car stays a shelter: F there gets them back in, since entry
-  (`Seat::distance`) reaches from 1.2 m below the hull up to 0.6 m above its
+  (`gt_drive::Seat::distance`) reaches from 1.2 m below the hull up to 0.6 m above its
   roof, within 1.65 m of its footprint. With the roof blocked too, they step
   out on the clear door spot nearest the hull's height, so a car stuck there
   never traps its driver. Only solids or the map's edge on all four sides and
@@ -2647,8 +2660,8 @@ the stalker stands still.
   dry air and 4 of 14 m in saturated air. A heat patch covers no fog (user
   ruling 2026-12-05); only burning fluff does: `feed_vapor_fog` hands the 4
   fluff patches nearest the camera (within 900 m, not calm) to the fog pass
-  (`VaporFog`, the `vapor` and `vapor_look` uniform fields, `VAPOR_SOURCES`),
-  and `ground_fog.wesl` `vapor_over_patches` replaces the fog over the
+  (`VaporFog`, the crate's `DenseFog`; the `sources` and `source_look` uniform fields, `VAPOR_SOURCES`),
+  and the library's `dense_over_sources` replaces the fog over the
   footprint with dense vapor (3 m visibility, up to 7 m high, curl-noised),
   fading into the ordinary fog from 0.45 of the patch's radius out to its
   rim, so no clean line shows. Its strength is 0 in clear air and grows with
@@ -3697,11 +3710,11 @@ the stalker stands still.
   Unmarked at the 27th marker (nuts) → Bald within 15 m of the barring
   bald, aboard (`barring_bald`; the galosh stops in 4.5 m) → Landing within
   40 m of the Garage's landing (from Unmarked too) → Garage once the stalker is off (Kirill follows two paces
-  behind; Tender stays aboard) → Lifting on F within 2 m of the full empty
+  behind on `gt_npc`'s `StandOff`, backing off when Red walks into him; Tender stays aboard) → Lifting on F within 2 m of the full empty
   while in ordinary control,
   on foot (`claim_lift` takes that F before the galosh's boarding reads it,
   so a galosh parked beside the empty does not take the stalker aboard)
-  (Kirill steps round the empty at 0.7 m/s, 1 m wide of it on his own side,
+  (Kirill steps round the empty on a `WalkRoute` at 0.7 m/s, 1 m wide of it on his own side,
   his walk clip slowed to match, then backs in by the canisters through the
   cobweb's threads, which the game never remarks on) → Carry (the empty rides between them;
   Kirill keeps 1.4 m off Red's elbow) → Return on boarding, 2 s or more
@@ -3711,14 +3724,18 @@ the stalker stands still.
   `until_evening`), and the epilogue runs as a cut scene: decontamination and
   the bonus on cards, then the evening inside the Borscht (below). The crew are the townsfolk's rigged
   scientist and factory-worker models (1.84×, idle and walk clips) with
-  tooltips and no collider. The full empty is `ARTIFACT_PREVIEWS[11]`, true to
+  tooltips and no collider. Kirill's stand-off reads Red's previous-frame
+  position (one frame of lag); the golden crew trace measured 0.140 m within
+  its 0.15 m tolerance, not an equivalence bound for close crossings.
+  The full empty is `ARTIFACT_PREVIEWS[11]`, true to
   the novel at scale 1 (its discs 46 cm apart); the canisters are a Tripo
   model (`assets::CANISTERS`, task `canisters-f6e031e0`) at 1.6×. The HUD
   panel (`story/hud.rs`) shows the chapter's title, the objective and, for
   9 s after each stage begins, Red's line (all in `ui/text.rs`); it hides
   during cut scenes and goes once the chapter is done. Kirill and Tender are
-  `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `walk_crew` keeps and a
-  `DeathRig` on their models), so the anomalies judge them as anyone: one taking
+  `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `move_crew` keeps and a
+  `gt_anim::OverlayRig` from `death_rig(Rig::Stalker)` on their models), so the
+  anomalies judge them as anyone: one taking
   either plays their death motion, the splash names them ("KIRILL IS GONE") and
   the respawn restarts the chapter with both whole. Only Kirill's brush with the
   Garage's cobweb (`GARAGE_COBWEB`, placement row 10, over the canisters) is
@@ -3780,9 +3797,9 @@ the stalker stands still.
   (`Shot::inside`) put `world::Indoors` on the camera: only layer 3 (the
   sun, the moon and the town stay out, as Bevy keeps a view's lights to its
   layers), EV 5, no terrain clamp, the `ViewFocus` left outdoors so Harmont
-  keeps streaming, and the fogs kept on but cleared (`light_the_sky`
-  (through `SkyCamera`, which `indoors.rs` takes off and gives back),
-  `update_ground_fog` and `update_distance_fog` skip an `Indoors` camera; a
+  keeps streaming, and the fogs kept on but cleared (`feed_ground_fog` and
+  `update_distance_fog` skip an `Indoors` camera; `indoors.rs` independently
+  takes off `SkyCamera` so `light_the_sky` skips it, and gives it back on exit; a
   view that lost its `DistanceFog` mid-scene failed pipeline validation).
   The eight people (`models/borscht/medium/*.glb`, Tripo models rigged by
   `tools/rig_stalker.py --a-pose --tavern --drape`, 1.62-2.00 m at 1.84×;
@@ -3801,8 +3818,12 @@ the stalker stands still.
   are constants in `evening.rs`. Every part begins on a cut (tested). While a scene
   plays (`CutScene::Playing`, a sub-state of `InGame`) the follow camera
   stands aside, the stalker's order is cancelled and every key and click is
-  swallowed in `PreUpdate` but F12, N and F5 (F5 opens no save list during
-  a scene: press it again after); Esc or Enter skips; the HUD and
+  swallowed in `PreUpdate` but F12, F5 and the current Mute binding
+  (N by default, or a rebound key or button). The swallow runs after settings
+  apply changes and before actions read them. On entry, after the actions have
+  already sampled the keyboard, `begin_cutscene` also resets the action snapshot
+  (both held keys and edges). F5 opens no save list during
+  a scene: press it again after; Esc or Enter skips; the HUD and
   the story panel hide behind 11% and 15% letterbox bars, captions in the
   lower one. The `ViewFocus` follows the shot's look point, so the place
   streams in (the epilogue's cards cover the Borscht's). A `Respawn` ends a
@@ -4314,7 +4335,7 @@ the stalker stands still.
   Playback follows the system's default audio output.
   *Distance law* (`audio/falloff.rs`): every positional sound (creatures,
   guns, blasts, nuts, anomaly cues and hums, rotors) gets its loudness from one
-  pure function, `gain(distance, Reach)`: inverse distance beyond a floor of an
+  pure function, `gain(distance, Reach)` (`gt_sound::gain_with_floor` with a 1 m floor): inverse distance beyond a floor of an
   eighth of the class's reach (at least 1 m, gain 1 inside), times a smoothstep
   cut over the last 30% of the reach, so it falls monotonely and is exactly 0 at
   the reach. The distance is `falloff::distance(ears, source)`: ground plane plus
@@ -4331,7 +4352,7 @@ the stalker stands still.
   (hums, a bald's slam, a ghost's gust, a bolt's crack, the tells' pops and
   crackles) uses `Reach::Within(m)` by its size class, 3 to 25 m from its edge. Before, each
   class had its own near/far and a squared linear fade; pinned in `cargo test`
-  (`falloff::tests`).
+  (`falloff::tests`; `audio/gain_trace.rs` pins every class's curve bit for bit).
   *Footsteps* (`audio/footsteps.rs` maps each `Footing` to a stock `gt_synth::Surface`; `gt_synth::footstep` makes the clips) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each
   synthesized for walking, running and crawling (24 clips), half as loud as the
@@ -4497,13 +4518,14 @@ the stalker stands still.
   knees, face down (2.4 s); Shimmer, drawn out 3× along the heading (1.5 s); Jelly,
   sunk 1.2 m with soft legs (2.5 s); Slump, heart failure's buckle and fold (1.2 s).
   A body already lying is not toppled again. Each mortal model carries a
-  `DeathRig(Rig)`: `Rig::Stalker` names the bones as `tools/rig_stalker.py` does
+  `gt_anim::OverlayRig` made by `death_rig(Rig)`: `Rig::Stalker` names the bones as `tools/rig_stalker.py` does
   (Red, and the scientist and factory worker that Kirill and Tender wear),
   `Rig::Humanoid` as its `HUMANOID_BONES` (Arthur's construction worker; its chest
   role is `Chest`, under `UpperChest`). The roles are tagged when the scene is ready;
   `DeathPoseSystems` runs in `PostUpdate` after the clips and the bodies' own pitch
-  (`pose_arthur` is ordered before it), holds the pose each bone died in, and gives
-  it back when `Dying` is removed, scale included. `Dying` is timed on the
+  (`pose_arthur` is ordered before it): `write_dying_poses` puts the curve on the body
+  as a `gt_anim::RolePose`, and the crate's overlay holds the pose each bone died in,
+  lays the pose over it, and gives it back when `Dying` is removed, scale included. `Dying` is timed on the
   `DeathClock`, which runs in the Zone but stops under the pause menu (game time
   runs on there). **Starting and ending a death** (`src/player/death.rs`):
   `start_dying` puts `Dying` on the body whose `Mortal` a `Died` names, with the

@@ -31,7 +31,9 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use gt_cutscene::CutsceneSystems;
+use gt_settings::Actions;
 
+use crate::player::controls::GameAction;
 use crate::player::{
     Driving, ExclusiveAvatarPose, Galosh, Player, Respawn, fly_galosh, interact_vehicle,
     spawn_galosh,
@@ -260,8 +262,9 @@ impl Plugin for StoryPlugin {
                 borscht::raise_evening,
                 hold_clock,
                 scene::cross_shimmer,
-                // The stage seats the crew, then the walk steps whoever is on
-                // foot, both before the anomalies' judge (see `judge_bodies`).
+                // The stage seats the crew, then Kirill takes the step
+                // `gt_npc` steered (after it, which comes before the stalker's
+                // move), both before the anomalies' judge (see `judge_bodies`).
                 crew::walk_systems(),
                 (hud::note_ride_asked, hud::update_story_hud)
                     .chain()
@@ -274,7 +277,7 @@ impl Plugin for StoryPlugin {
         )
         .add_systems(
             Update,
-            crew::animate_crew.run_if(in_state(InGamePhase::Running)),
+            (crew::steer_systems(), crew::animate_crew).run_if(in_state(InGamePhase::Running)),
         )
         // After the reel has moved on, so the set follows this frame's clock.
         .add_systems(
@@ -355,19 +358,19 @@ type OnFoot = (With<Player>, Without<Driving>, Without<ExclusiveAvatarPose>);
 /// would take the stalker aboard instead. Physical recovery owns a downed
 /// stalker, so the player can lift the empty only after that owner releases.
 fn claim_lift(
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut actions: ResMut<Actions<GameAction>>,
     chapter: Res<Chapter>,
     stalkers: Query<&Transform, OnFoot>,
     mut lifts: MessageWriter<LiftEmpty>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyF) {
+    if !actions.just_pressed(GameAction::Interact) {
         return;
     }
     let Ok(stalker) = stalkers.single() else {
         return;
     };
     if can_lift_here(&chapter, stalker.translation) {
-        keys.clear_just_pressed(KeyCode::KeyF);
+        actions.consume(GameAction::Interact);
         lifts.write(LiftEmpty);
     }
 }
@@ -729,7 +732,7 @@ mod tests {
     fn an_e_by_the_full_empty_lifts_it_and_boards_nothing() {
         let mut app = App::new();
         app.add_message::<LiftEmpty>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .insert_resource(Chapter {
                 stage: Stage::Garage,
                 ..Chapter::starting(0.0)
@@ -753,8 +756,8 @@ mod tests {
         );
         assert!(
             app.world()
-                .resource::<ButtonInput<KeyCode>>()
-                .just_pressed(KeyCode::KeyF),
+                .resource::<Actions<GameAction>>()
+                .just_pressed(GameAction::Interact),
             "a blocked lift must not consume the input"
         );
 
@@ -767,9 +770,9 @@ mod tests {
         keys.clear();
         keys.press(KeyCode::KeyF);
         app.update();
-        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        let actions = app.world().resource::<Actions<GameAction>>();
         assert!(
-            !keys.just_pressed(KeyCode::KeyF),
+            !actions.just_pressed(GameAction::Interact),
             "the galosh never sees it"
         );
         let lifts = app.world().resource::<Messages<LiftEmpty>>();
@@ -812,7 +815,10 @@ mod tests {
             .init_resource::<ButtonInput<MouseButton>>()
             .insert_resource(Terrain::new())
             .insert_resource(crate::world::new_survey())
-            .add_plugins(cutscene::ScenesPlugin)
+            .add_plugins((
+                crate::player::controls::test_actions(),
+                cutscene::ScenesPlugin,
+            ))
             .add_systems(Update, cue_cutscene);
         let world = app.world_mut();
         world.spawn((PlayerCamera, Transform::default()));

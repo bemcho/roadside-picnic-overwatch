@@ -15,7 +15,7 @@
 //! boarding and leaving (`interact_vehicle`) and the crew's seats
 //! (`note_crew_seats`, before the walk) are ordered before it
 //! (`anomalies::judge_bodies`) with the sync points Bevy inserts for their
-//! deferred commands; `walk_crew` moves transforms directly, so its edge
+//! deferred commands; `move_crew` moves transforms directly, so its edge
 //! needs only the order.
 
 use std::collections::HashMap;
@@ -986,7 +986,7 @@ mod tests {
             .init_resource::<super::super::ZoneRun>()
             .insert_resource(Time::<()>::default())
             .insert_resource(terrain)
-            .insert_resource(ButtonInput::<KeyCode>::default());
+            .add_plugins(crate::player::controls::test_actions());
         let mut chapter = Chapter::starting(0.0);
         chapter.stage = stage;
         app.insert_resource(chapter);
@@ -998,11 +998,16 @@ mod tests {
             ),
         );
         if crew {
-            app.add_systems(
-                Update,
-                crate::story::crew::walk_systems().after(crate::player::interact_vehicle),
-            )
-            .add_systems(PostUpdate, crate::story::crew::seat_crew);
+            // Kirill is steered by `gt_npc` and steps where it sends him.
+            app.add_plugins((bevy::transform::TransformPlugin, gt_npc::NpcPlugin::new()))
+                .add_systems(
+                    Update,
+                    (
+                        crate::story::crew::steer_systems(),
+                        crate::story::crew::walk_systems().after(crate::player::interact_vehicle),
+                    ),
+                )
+                .add_systems(PostUpdate, crate::story::crew::seat_crew);
         }
 
         let world = app.world_mut();
@@ -1043,7 +1048,7 @@ mod tests {
         /// The two companions where `spawn_crew` leaves them, on their feet at
         /// `crew::waiting_spot` beside the galosh: inside the fixture's patch,
         /// so the real stage systems have to save them or leave them to the
-        /// heat. `note_crew_seats`, `walk_crew` and `seat_crew` then move them
+        /// heat. `note_crew_seats`, `steer_crew`, `move_crew` and `seat_crew` then move them
         /// as the stage says, from the first frame on; the test places nobody.
         fn add_crew(&mut self) -> (Entity, Entity) {
             assert!(
@@ -1052,7 +1057,7 @@ mod tests {
             );
             use crate::player::{Mortal, Stride, Who};
             use crate::story::BERTH;
-            use crate::story::crew::{Kirill, Tender, Walker};
+            use crate::story::crew::{Kirill, Tender, Walker, kirill_steering};
 
             let ground = self
                 .app
@@ -1061,14 +1066,16 @@ mod tests {
                 .mesh_height_at(BERTH);
             let mut spawn = |kirill: bool| {
                 let beside = BERTH + Vec2::new(-2.6, if kirill { 1.2 } else { -1.4 });
+                let pose = Transform::from_translation(beside.extend(ground).xzy());
                 let mut member = self.app.world_mut().spawn((
                     Walker::default(),
                     Stride::default(),
-                    Transform::from_translation(beside.extend(ground).xzy()),
+                    pose,
+                    GlobalTransform::from(pose),
                     Visibility::Inherited,
                 ));
                 if kirill {
-                    member.insert((Kirill, Mortal(Who::Kirill)));
+                    member.insert((Kirill, Mortal(Who::Kirill), kirill_steering()));
                 } else {
                     member.insert((Tender, Mortal(Who::Tender)));
                 }

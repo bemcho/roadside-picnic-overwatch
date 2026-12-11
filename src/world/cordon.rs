@@ -2034,7 +2034,7 @@ mod tests {
         time.advance_by(Duration::from_millis(16));
         app.insert_resource(time)
             .insert_resource(terrain.clone())
-            .insert_resource(ButtonInput::<KeyCode>::default())
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(Update, drive_vehicle);
         let world = app.world_mut();
         for (collider, pose) in solids_near(&terrain, gate, 52.0) {

@@ -3,7 +3,6 @@
 //! Places outside the surveyed land show only what kind of place they are.
 
 use bevy::prelude::*;
-use bevy::text::TextLayoutInfo;
 use bevy::window::PrimaryWindow;
 use gt_map::{FullMapFrame, FullMapOpen};
 
@@ -13,7 +12,6 @@ use crate::world::{CreatureKind, Describe, Explored, Place, Terrain, place_at, s
 
 use super::map::{map_is_open, pointer_over_frame};
 use super::text::{self, Entry};
-use super::{BOTTOM_HUD_GAP, BottomHudBox, HudControls};
 
 /// Seconds between looks at what the pointer is over.
 const REFRESH: f32 = 0.08;
@@ -22,7 +20,10 @@ const WIDTH: f32 = 320.0;
 const HEIGHT: f32 = 120.0;
 const OFFSET: Vec2 = Vec2::new(18.0, 20.0);
 
+/// The hover panel, `gt_hud`'s `Floating` one: it steps clear of the HUD's
+/// `KeepClear` text each frame.
 #[derive(Component)]
+#[require(gt_hud::Floating)]
 pub(super) struct Tooltip;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -195,181 +196,6 @@ pub(super) fn update_tooltip(
     visibility.set_if_neq(Visibility::Inherited);
 }
 
-/// Keep the pointer placement if clear; otherwise try the closest clear
-/// position, preferring a gap. A feasible rectangle can always be slid along
-/// each axis until it meets the original coordinate, a screen edge, or an
-/// occupied rectangle's edge. Try those coordinates in both axes, including
-/// side pockets and spaces between notices, before giving up.
-pub(super) fn clear_of_notices(
-    panel: Rect,
-    occupied: &[Rect],
-    screen: Vec2,
-    gap: f32,
-) -> Option<Rect> {
-    let size = panel.size();
-    let limit = screen - size;
-    if limit.cmplt(Vec2::ZERO).any() {
-        return None;
-    }
-    let origin = panel.min.clamp(Vec2::ZERO, limit);
-    let on_screen = Rect::from_corners(origin, origin + size);
-    if occupied
-        .iter()
-        .all(|rect| on_screen.intersect(*rect).is_empty())
-    {
-        return Some(on_screen);
-    }
-
-    for gap in [gap, 0.0] {
-        let xs = [origin.x, 0.0, limit.x].into_iter().chain(
-            occupied
-                .iter()
-                .flat_map(|r| [r.min.x - size.x - gap, r.max.x + gap]),
-        );
-        let ys = [origin.y, 0.0, limit.y].into_iter().chain(
-            occupied
-                .iter()
-                .flat_map(|r| [r.min.y - size.y - gap, r.max.y + gap]),
-        );
-        let mut best: Option<Rect> = None;
-        for x in xs.filter(|&x| (0.0..=limit.x).contains(&x)) {
-            for y in ys.clone().filter(|&y| (0.0..=limit.y).contains(&y)) {
-                let at = Vec2::new(x, y);
-                let candidate = Rect::from_corners(at, at + size);
-                if occupied
-                    .iter()
-                    .any(|r| !candidate.intersect(r.inflate(gap)).is_empty())
-                {
-                    continue;
-                }
-                // Fixed coordinate tie-break independent of ECS query order.
-                let rank = |r: Rect| (r.min.distance_squared(origin), r.min.y, r.min.x);
-                if best.is_none_or(|old| rank(candidate) < rank(old)) {
-                    best = Some(candidate);
-                }
-            }
-        }
-        if best.is_some() {
-            return best;
-        }
-    }
-    None
-}
-
-/// The text's rendered bounds in physical pixels, not the full-width flex
-/// slot. Bevy positions glyph quads relative to the content-box's top left;
-/// its shadow renderer adds the shadow's scaled offset to the same position.
-pub(super) fn occupied_text_rect(
-    node: &ComputedNode,
-    at: &UiGlobalTransform,
-    layout: &TextLayoutInfo,
-    shadow: Option<&TextShadow>,
-) -> Option<Rect> {
-    if node.is_empty() {
-        return None;
-    }
-    let top_left = at.translation + node.content_box().min;
-    let rect = layout
-        .glyphs
-        .iter()
-        .map(|glyph| {
-            Rect::from_center_size(top_left + glyph.position, glyph.atlas_info.rect.size())
-        })
-        .reduce(|a, b| a.union(b))?;
-    Some(if let Some(shadow) = shadow {
-        let offset = shadow.offset / node.inverse_scale_factor();
-        rect.union(Rect::from_corners(rect.min + offset, rect.max + offset))
-    } else {
-        rect
-    })
-}
-
-/// After UI layout and text shaping, move the panel and its three text
-/// children together, or suppress their inherited visibility this frame.
-/// Bevy recomputes these global transforms from the unchanged Node positions;
-/// the correction is never fed back into the next layout.
-#[allow(clippy::type_complexity)]
-pub(super) fn separate_tooltip_from_hud(
-    window: Single<&Window, With<PrimaryWindow>>,
-    open: Option<Res<FullMapOpen>>,
-    notices: Query<
-        (
-            &ComputedNode,
-            &UiGlobalTransform,
-            &TextLayoutInfo,
-            &InheritedVisibility,
-            Option<&TextShadow>,
-        ),
-        Or<(With<BottomHudBox>, With<HudControls>)>,
-    >,
-    panel: Single<(Entity, &ComputedNode, &Children), With<Tooltip>>,
-    mut tooltip_nodes: Query<
-        (
-            &mut UiGlobalTransform,
-            &mut InheritedVisibility,
-            &mut Visibility,
-        ),
-        (
-            Or<(With<Tooltip>, With<TooltipLine>)>,
-            Without<BottomHudBox>,
-            Without<HudControls>,
-        ),
-    >,
-    mut occupied: Local<Vec<Rect>>,
-) {
-    let (panel_entity, panel_node, children) = *panel;
-    let Ok((panel_at, panel_visible, _)) = tooltip_nodes.get(panel_entity) else {
-        return;
-    };
-    if !panel_visible.get() || panel_node.is_empty() || map_is_open(open) {
-        // The map's own hint and the hover on its dark bands are a separate rule.
-        return;
-    }
-    occupied.clear();
-    occupied.extend(
-        notices
-            .iter()
-            .filter_map(|(node, at, layout, visible, shadow)| {
-                if visible.get() {
-                    occupied_text_rect(node, at, layout, shadow)
-                } else {
-                    None
-                }
-            }),
-    );
-    let original = Rect::from_center_size(panel_at.translation, panel_node.size());
-    let placed = clear_of_notices(
-        original,
-        &occupied,
-        Vec2::new(
-            window.physical_width() as f32,
-            window.physical_height() as f32,
-        ),
-        BOTTOM_HUD_GAP * window.scale_factor(),
-    );
-
-    for &entity in std::iter::once(&panel_entity).chain(children) {
-        if let Ok((mut at, mut inherited, mut visibility)) = tooltip_nodes.get_mut(entity) {
-            if let Some(placed) = placed {
-                let delta = placed.min - original.min;
-                if delta != Vec2::ZERO {
-                    let mut affine = at.affine();
-                    affine.translation += delta;
-                    *at = affine.into();
-                }
-            } else {
-                inherited.set_if_neq(InheritedVisibility::HIDDEN);
-                // Do not change the picker's wanted Visibility. Mark the
-                // parent dirty so next frame's propagation restores the
-                // inherited state (including its children) before we retry.
-                if entity == panel_entity {
-                    visibility.set_changed();
-                }
-            }
-        }
-    }
-}
-
 /// Whether the world's hover description steps aside: while the map is open
 /// and the pointer lies on its frame, the pointer is the map's, not the
 /// world's. Off the frame the world shows as it always did, and the map's own
@@ -498,141 +324,6 @@ fn describe(place: Place) -> (&'static str, &'static Entry) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn helicopter_tooltip_clears_notices_at_both_window_sizes() {
-        for screen in [Vec2::new(1280.0, 720.0), Vec2::new(1920.0, 1080.0)] {
-            let origin = screen * 0.5 + OFFSET;
-            let panel = Rect::from_corners(origin, origin + Vec2::new(WIDTH, 151.0));
-            let notice = Rect::from_center_size(
-                Vec2::new(screen.x * 0.5, origin.y + 60.0),
-                Vec2::new(200.0, 24.0),
-            );
-            assert!(!panel.intersect(notice).is_empty(), "reproduce the overlap");
-            let placed =
-                clear_of_notices(panel, &[notice], screen, 8.0).expect("room above the notice");
-            assert!(placed.intersect(notice).is_empty());
-            assert!(placed.min.cmpge(Vec2::ZERO).all() && placed.max.cmple(screen).all());
-            assert_eq!(placed.size(), panel.size());
-            assert_eq!(
-                clear_of_notices(panel, &[notice], screen, 8.0),
-                Some(placed)
-            );
-            assert_eq!(
-                clear_of_notices(placed, &[notice], screen, 8.0),
-                Some(placed)
-            );
-        }
-    }
-
-    #[test]
-    fn constrained_helicopter_balloon_yields_to_menu_notices_and_hint() {
-        // Synthetic obstacles in a 640x360 logical viewport. The wrapped
-        // hint may overlap the menu; only the tooltip must clear both.
-        let screen = Vec2::new(640.0, 360.0);
-        let panel = Rect::new(0.0, 200.0, 320.0, 351.0);
-        let occupied = [
-            Rect::new(260.0, 114.0, 380.0, 138.0), // Taken
-            Rect::new(245.0, 146.0, 395.0, 168.0), // Saved
-            Rect::new(200.0, 176.0, 440.0, 224.0), // rescue menu
-            Rect::new(12.0, 194.0, 605.0, 348.0),  // controls
-        ];
-        assert_eq!(clear_of_notices(panel, &occupied, screen, 8.0), None);
-        // With the notices gone, the same balloon can be shown again.
-        let placed = clear_of_notices(panel, &occupied[3..], screen, 8.0).expect("room above hint");
-        assert!(placed.intersect(occupied[3]).is_empty());
-        assert!(placed.min.cmpge(Vec2::ZERO).all() && placed.max.cmple(screen).all());
-    }
-
-    #[test]
-    fn a_free_side_is_not_blocked_by_the_column() {
-        let screen = Vec2::new(800.0, 360.0);
-        let panel = Rect::new(200.0, 160.0, 520.0, 311.0);
-        let occupied = [
-            Rect::new(340.0, 114.0, 460.0, 138.0),
-            Rect::new(330.0, 146.0, 470.0, 168.0),
-            Rect::new(330.0, 176.0, 470.0, 224.0),
-            Rect::new(12.0, 240.0, 605.0, 348.0),
-        ];
-        let placed =
-            clear_of_notices(panel, &occupied, screen, 8.0).expect("room beside the notices");
-        assert!(occupied.iter().all(|r| placed.intersect(*r).is_empty()));
-        assert!(placed.min.cmpge(Vec2::ZERO).all() && placed.max.cmple(screen).all());
-        let edge = Rect::new(0.0, 60.0, WIDTH, 211.0);
-        assert_eq!(clear_of_notices(edge, &occupied, screen, 8.0), Some(edge));
-    }
-
-    #[test]
-    fn a_tall_balloon_is_clamped_even_without_notices() {
-        let panel = Rect::new(658.0, 580.0, 978.0, 731.0);
-        assert_eq!(
-            clear_of_notices(panel, &[], Vec2::new(1280.0, 720.0), 8.0),
-            Some(Rect::new(658.0, 569.0, 978.0, 720.0))
-        );
-    }
-
-    #[test]
-    fn separation_clamps_the_panel_and_child_with_no_visible_hud_text() {
-        use bevy::ecs::system::RunSystemOnce;
-
-        let mut world = World::new();
-        world.spawn((
-            Window {
-                resolution: bevy::window::WindowResolution::new(1280, 720)
-                    .with_scale_factor_override(1.0),
-                ..default()
-            },
-            PrimaryWindow,
-        ));
-        // A laid-out panel goes 11 pixels below the screen. No notices
-        // or controls hint exist, so an empty-stack early return is a bug.
-        let panel = world
-            .spawn((
-                Tooltip,
-                ComputedNode {
-                    size: Vec2::new(320.0, 151.0),
-                    ..default()
-                },
-                UiGlobalTransform::from_xy(818.0, 655.5),
-                Visibility::Inherited,
-                InheritedVisibility::VISIBLE,
-            ))
-            .id();
-        let line = world
-            .spawn((
-                TooltipLine::Body,
-                UiGlobalTransform::from_xy(818.0, 700.0),
-                Visibility::Inherited,
-                InheritedVisibility::VISIBLE,
-            ))
-            .id();
-        world.entity_mut(panel).add_child(line);
-
-        world
-            .run_system_once(separate_tooltip_from_hud)
-            .expect("run HUD separation");
-        assert_eq!(
-            world
-                .get::<UiGlobalTransform>(panel)
-                .expect("panel")
-                .translation,
-            Vec2::new(818.0, 644.5)
-        );
-        assert_eq!(
-            world
-                .get::<UiGlobalTransform>(line)
-                .expect("line")
-                .translation,
-            Vec2::new(818.0, 689.0)
-        );
-        assert!(
-            world
-                .get::<InheritedVisibility>(panel)
-                .expect("panel")
-                .get()
-        );
-        assert!(world.get::<InheritedVisibility>(line).expect("line").get());
-    }
 
     #[test]
     fn the_open_maps_frame_is_not_the_worlds_to_describe() {

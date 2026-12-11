@@ -5,8 +5,10 @@
 use bevy::prelude::*;
 use gt_collision::KeyState;
 pub(crate) use gt_collision::{JumpPose, Posture, RollDirection, WalkAction as AvatarAction};
+use gt_settings::Actions;
 
 use super::STANDING;
+use super::controls::GameAction;
 use crate::world::Body;
 use crate::zone::collect::Collectible;
 
@@ -25,28 +27,28 @@ pub(super) const ROLL_BODY: Body = Body {
 pub(crate) const PICKUP_SECONDS: f32 = 0.8;
 pub(crate) const PICKUP_CONTACT: f32 = 0.4;
 
-/// The key that rolls the stalker each way.
-fn roll_key(direction: RollDirection) -> KeyCode {
+/// The action that rolls the stalker each way.
+fn roll_action(direction: RollDirection) -> GameAction {
     match direction {
-        RollDirection::Forward => KeyCode::Digit2,
-        RollDirection::Back => KeyCode::Digit3,
-        RollDirection::Left => KeyCode::KeyQ,
-        RollDirection::Right => KeyCode::KeyE,
+        RollDirection::Forward => GameAction::RollForward,
+        RollDirection::Back => GameAction::RollBack,
+        RollDirection::Left => GameAction::RollLeft,
+        RollDirection::Right => GameAction::RollRight,
     }
 }
 
 /// The roll pressed this frame, if any.
-pub(crate) fn roll_pressed(keys: &ButtonInput<KeyCode>) -> Option<RollDirection> {
+pub(crate) fn roll_pressed(actions: &Actions<GameAction>) -> Option<RollDirection> {
     RollDirection::ALL
         .into_iter()
-        .find(|&direction| keys.just_pressed(roll_key(direction)))
+        .find(|&direction| actions.just_pressed(roll_action(direction)))
 }
 
 /// The four roll keys, in `RollDirection::ALL` order.
-pub(super) fn roll_keys(keys: &ButtonInput<KeyCode>) -> [KeyState; 4] {
+pub(super) fn roll_keys(actions: &Actions<GameAction>) -> [KeyState; 4] {
     RollDirection::ALL.map(|direction| KeyState {
-        held: keys.pressed(roll_key(direction)),
-        released: keys.just_released(roll_key(direction)),
+        held: actions.pressed(roll_action(direction)),
+        released: actions.just_released(roll_action(direction)),
     })
 }
 

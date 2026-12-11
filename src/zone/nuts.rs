@@ -19,6 +19,7 @@ mod rag;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use gt_settings::Actions;
 
 use super::ZoneRoot;
 use super::anomalies::{
@@ -26,6 +27,7 @@ use super::anomalies::{
 };
 use super::field::footprint_offset;
 use super::reveal::Reveal;
+use crate::player::controls::GameAction;
 use crate::player::{Driving, Galosh, Player, PlayerCamera};
 use crate::world::{Terrain, Wind};
 use impact::{BaldHit, ImpactLook};
@@ -168,14 +170,14 @@ pub(super) type Aim<'w, 's> =
 
 pub(super) fn throw_nut(
     mut commands: Commands,
-    (keys, terrain, look): (Res<ButtonInput<KeyCode>>, Res<Terrain>, Res<NutLook>),
+    (actions, terrain, look): (Res<Actions<GameAction>>, Res<Terrain>, Res<NutLook>),
     (window, cameras): (Single<&Window, With<PrimaryWindow>>, Aim),
     (stalkers, galoshes): (Thrower, Query<(), With<Galosh>>),
     roots: Query<Entity, With<ZoneRoot>>,
     (mut pouch, mut changed): (ResMut<NutPouch>, MessageWriter<PouchChanged>),
     mut thrown: Local<u32>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyG) {
+    if !actions.just_pressed(GameAction::Nut) {
         return;
     }
     let (Ok((stalker, driving)), Ok(root)) = (stalkers.single(), roots.single()) else {

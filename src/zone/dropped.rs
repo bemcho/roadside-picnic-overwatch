@@ -261,7 +261,7 @@ mod tests {
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 100,
             )))
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .add_message::<Collected>()
             .add_message::<PickupRefused>()
             .add_message::<DropItem>()

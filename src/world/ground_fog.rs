@@ -3,43 +3,38 @@
 //! humid or rainy days, thickest over water and in the woods, with clear
 //! patches between its banks. Harmont, the hangar and the Institute get a
 //! thinner fog whose top rises and falls between a man's height and a house's
-//! ([`render`] raymarches both over the fog [`field`]). The same pass marches
-//! three layers of cloud at different
-//! heights, whose cover follows the weather, and a tall mist bank along the
+//! (`gt_atmos`'s pass raymarches both over the fog [`field`], with this game's
+//! fragment, `shaders/ground_fog.wesl`). The same pass marches three layers of
+//! cloud at different heights, whose cover follows the weather, and a tall mist bank along the
 //! Zone's edges of the map, where the stalker's way ends. Bevy's distance fog
 //! adds a cloud shelf over the far lowlands.
 
 mod field;
-mod render;
 #[cfg(test)]
 mod trace;
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
-use bevy::camera::Exposure;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
-use gt_atmos::Atmos;
+use gt_atmos::{FogLook, ViewGround};
 
 use crate::player::PlayerCamera;
 
 use super::cordon::{EDGE, PERIMETER_X};
 use super::indoors::Indoors;
+use super::sky::FOG;
 use super::terrain::{BASE, Terrain};
 use super::terrain_material::{TerrainMaterial, update_terrain_fog_settings};
-use super::{LandscapeMaterials, ViewFocus, Weather, Wind, WorldClock};
+use super::{LandscapeMaterials, ViewFocus, Weather};
 
 pub(super) use field::FogField;
-pub(crate) use render::{GroundFog, VAPOR_SOURCES};
-pub(super) use render::{GroundFogField, GroundFogRenderPlugin};
+pub(crate) use gt_atmos::{DenseFog as VaporFog, FOG_SOURCES as VAPOR_SOURCES, GroundFog};
 
 pub(crate) const CAMERA_FAR: f32 = 16.0 * 128.0;
 const MIN_VISIBILITY: f32 = 10.0 * 128.0;
 /// Extra fog-free distance per meter the camera rises above the ground.
 const OVERVIEW_CLEARANCE: f32 = 10.0;
-/// Camera heights above the ground over which the ground fog thins out, so
-/// the zoomed-out map is not a white blanket.
-const OVERVIEW_FADE: (f32, f32) = (140.0, 520.0);
 /// The far lowlands below this height above the view focus take distance fog.
 const CLOUD_SHELF_TOP: f32 = 6.0;
 const CLOUD_SHELF_DEPTH: f32 = 10.0;
@@ -47,33 +42,12 @@ const CLOUD_SHELF_DEPTH: f32 = 10.0;
 /// Period of the regional cloud-bank pattern, in meters.
 const CLOUD_MAP_WIDTH: f32 = 4_096.0;
 
-/// A ground tile, in meters: the terrain's finest grid cell.
-const GROUND_TILE: f32 = 2.0;
-/// Visibility inside the ground fog, from its densest to its thinnest banks.
-const VISIBILITY_TILES: (f32, f32) = (1.0, 5.0);
-/// Height of the fog's top above the ground: half the armored car, up to its roof.
-const FOG_TOP: (f32, f32) = (1.25, 2.6);
-/// Harmont's fog, from its thinnest to its densest banks: visibility (m, to
-/// 2% contrast; a house 50 m away still shows at about a quarter of its
-/// contrast) and the height of its top above the ground (m).
-const HARMONT_VISIBILITY: (f32, f32) = (150.0, 90.0);
-const HARMONT_TOP: (f32, f32) = (1.5, 8.0);
-/// The fog tendency every night brings, whatever the day's weather.
-const NIGHT_FOG: f32 = 0.7;
-/// Hours over which the night's fog gathers in the evening, and over which it
-/// lifts after dawn.
-const NIGHT_FOG_GATHERS: (f32, f32) = (19.0, 21.0);
-const NIGHT_FOG_LIFTS: (f32, f32) = (7.5, 9.5);
 /// The fog tendency from which the ground fog covers most of the low ground, and the
 /// fog field's affinity at which it settles half (`sample_fog`'s `place`).
 const FOG_OUT: f32 = 0.35;
 const SETTLES: f32 = 0.35;
 /// The hangar hall stays clear of fog.
 const HALL_HALF_EXTENTS: Vec2 = Vec2::new(18.5, 20.5);
-/// Diffuse skylight on a clear day, in lux.
-const SKY_LUX: f32 = 18_000.0;
-/// Rate of the fog's slow internal churn.
-const CHURN: f32 = 0.05;
 /// Visibility inside the Zone mist where it is densest, at the map's edge (m).
 const MIST_VISIBILITY: f32 = 40.0;
 /// Highest the mist reaches above the ground, its wisps included (the
@@ -93,43 +67,31 @@ const MIST_CLEAR_REACH: f32 = 250.0;
 /// and `MIST_PERIMETER_FADE`, each plus `MIST_RAGGED`). Past the edge it
 /// stands on the fog field's ground, sampled out to the field's end.
 const MIST_REACH: (f32, f32) = (720.0, 550.0);
-/// Cloud cover aloft from a clear day (a few fair-weather puffs) to a rainy one.
-const CLOUD_COVER: (f32, f32) = (0.3, 0.6);
 
-/// Where the fog turns to dense vapor, set by the zone's burning fluff (`zone/tells/vapor.rs`) and read by `update_ground_fog`.
-#[derive(Resource, Default, Debug, PartialEq)]
-pub(crate) struct VaporFog {
-    /// (x, z, radius, strength) of the nearest patches; strength 0 is none.
-    pub sources: [Vec4; VAPOR_SOURCES],
+/// The lanes of the uniform's `extra` array this game fills (`ground_fog.wesl` reads them):
+/// the shroud mask's bounds and the Zone mist's three.
+const SHROUD_LANE: usize = 0;
+const MIST_LANE: usize = 1;
+const MIST_SHOWN_LANE: usize = 2;
+const MIST_CLEAR_LANE: usize = 3;
+
+/// The look of the layers a camera sees: the crate's numbers, but for the three this map
+/// owns, the hall's clear box and the fog field's origin and extent.
+pub(crate) fn look() -> FogLook {
+    FogLook {
+        clear_box: [BASE.0, BASE.1, HALL_HALF_EXTENTS.x, HALL_HALF_EXTENTS.y],
+        field_origin: field::origin().to_array(),
+        field_extent: field::EXTENT,
+        ..FogLook::default()
+    }
 }
 
-/// Dense vapor's top above the ground (m) and its visibility (m): thicker
-/// than the thickest bank, and taller than the layer's top.
-const VAPOR_TOP: f32 = 7.0;
-const VAPOR_VISIBILITY: f32 = 3.0;
-
+/// A camera's fog as it starts: the crate's from [`look`], and the shroud's bounds in its
+/// lane. The mist's are written by [`feed_zone_fog`].
 pub(crate) fn camera_fog() -> GroundFog {
-    // Koschmieder: visibility = 3.912 / extinction.
-    let extinction = |meters: f32| 3.912 / meters;
-    let tiles = |tiles: f32| extinction(tiles * GROUND_TILE);
-    GroundFog {
-        field: field::origin().extend(1.0 / field::EXTENT).extend(0.0),
-        shape: Vec4::new(
-            FOG_TOP.0,
-            FOG_TOP.1,
-            tiles(VISIBILITY_TILES.1),
-            tiles(VISIBILITY_TILES.0),
-        ),
-        harmont: Vec4::new(
-            HARMONT_TOP.0,
-            HARMONT_TOP.1,
-            extinction(HARMONT_VISIBILITY.0),
-            extinction(HARMONT_VISIBILITY.1),
-        ),
-        clear_box: Vec4::new(BASE.0, BASE.1, HALL_HALF_EXTENTS.x, HALL_HALF_EXTENTS.y),
-        shroud: super::shroud::mask_bounds(),
-        ..default()
-    }
+    let mut fog = GroundFog::new(&look());
+    fog.extra[SHROUD_LANE] = super::shroud::mask_bounds();
+    fog
 }
 
 /// A camera outdoors: the view's focus has no fog, and a camera in an
@@ -139,16 +101,11 @@ type OutdoorView = (Without<ViewFocus>, Without<Indoors>);
 /// The player's camera while it is outdoors.
 pub(super) type OutdoorCamera = (With<PlayerCamera>, Without<Indoors>);
 
-/// Clears a camera's ground fog and clouds, for an interior set: no extinction
-/// in the low layer, Harmont's or the clouds'.
+/// Clears a camera's ground fog and clouds, for an interior set: the crate's clearing, and
+/// the mist.
 pub(super) fn clear_ground_fog(fog: &mut GroundFog) {
-    fog.shape.z = 0.0;
-    fog.shape.w = 0.0;
-    fog.harmont.z = 0.0;
-    fog.harmont.w = 0.0;
-    fog.clouds = Vec4::ZERO;
-    fog.mist = Vec4::ZERO;
-    fog.vapor = [Vec4::ZERO; VAPOR_SOURCES];
+    gt_atmos::clear_ground_fog(fog);
+    fog.extra[MIST_LANE] = Vec4::ZERO;
 }
 
 /// The Zone mist's uniform: the height none of it rises above (the highest
@@ -184,51 +141,31 @@ pub(crate) fn camera_distance_fog() -> DistanceFog {
     }
 }
 
-/// Feeds the weather, the sky light and the wind drift to the fog pass, and
-/// thins the fog as the camera climbs to an overview.
-pub(super) fn update_ground_fog(
-    time: Res<Time>,
-    (clock, atmos): (Res<WorldClock>, Res<Atmos>),
-    (weather, wind, vapor): (Res<Weather>, Res<Wind>, Res<VaporFog>),
+/// Gives the crate's feed the ground under the view, and the mist's lanes their values:
+/// the fog pass takes the rest from the weather, the sky and the wind
+/// (`gt_atmos::feed_ground_fog`, which runs after this).
+pub(super) fn feed_zone_fog(
     terrain: Res<Terrain>,
     focus: Query<&Transform, With<ViewFocus>>,
-    mut cameras: Query<(&mut GroundFog, &Transform, &Exposure), OutdoorView>,
+    mut view: ResMut<ViewGround>,
+    mut cameras: Query<(&mut GroundFog, &Transform), OutdoorView>,
     mut mist: Local<Option<Vec4>>,
 ) {
     let mist = *mist.get_or_insert_with(|| zone_mist(&terrain));
     let Ok(focus) = focus.single() else {
+        view.0 = None;
         return;
     };
     let ground = terrain.mesh_height_at(focus.translation.xz());
-    let day = atmos.daylight(&clock);
-    let sky = Vec3::new(0.50, 0.60, 1.0).lerp(Vec3::new(0.80, 0.87, 1.0), day)
-        * (atmos.light.moon_lux * 0.3).lerp(SKY_LUX, day)
-        * (1.0 - 0.35 * weather.cloud);
-    let dt = time.delta_secs();
-    // Gusts drift the banks faster and churn them up.
-    let drift = wind.velocity * dt;
-    let churn = dt * CHURN * (1.0 + 2.0 * wind.gust);
-    for (mut fog, camera, exposure) in &mut cameras {
+    view.0 = Some(ground);
+    for (mut fog, camera) in &mut cameras {
         let height = (camera.translation.y - ground).max(0.0);
-        let fade = 1.0 - smoothstep(OVERVIEW_FADE.0, OVERVIEW_FADE.1, height);
-        let tendency = fog_tendency(&weather, clock.hour());
-        fog.weather = Vec4::new(tendency, fade, 0.0, 0.0);
-        fog.clouds = Vec4::new(cloud_cover(weather.cloud), weather.cloud, 0.0, 0.0);
-        fog.wind += Vec4::new(drift.x, drift.y, churn, 0.0);
-        fog.ambient = (sky * exposure.exposure() / PI).extend(0.0);
-        fog.mist = mist;
-        fog.vapor = vapor.sources;
-        // The march only reaches up for vapor while some source gives it off.
-        let top = if vapor.sources.iter().any(|source| source.w > 0.0) {
-            VAPOR_TOP
-        } else {
-            0.0
-        };
-        fog.vapor_look = Vec4::new(top, 3.912 / VAPOR_VISIBILITY, 0.0, 0.0);
+        fog.extra[MIST_LANE] = mist;
         let farther = height * OVERVIEW_CLEARANCE;
-        fog.mist_shown = Vec4::new(MIST_SHOWN.0 + farther, MIST_SHOWN.1 + farther, 0.0, 0.0);
+        fog.extra[MIST_SHOWN_LANE] =
+            Vec4::new(MIST_SHOWN.0 + farther, MIST_SHOWN.1 + farther, 0.0, 0.0);
         let to_focus = camera.translation.distance(focus.translation);
-        fog.mist_clear = Vec4::new(
+        fog.extra[MIST_CLEAR_LANE] = Vec4::new(
             focus.translation.x,
             focus.translation.z,
             MIST_CLEAR_AROUND,
@@ -274,17 +211,9 @@ pub(super) fn update_distance_fog(
     }
 }
 
-/// The fog tendency of the night at `hour`: it gathers after dusk and lifts
-/// a few hours after dawn.
-fn night_fog(hour: f32) -> f32 {
-    let gathered = smoothstep(NIGHT_FOG_GATHERS.0, NIGHT_FOG_GATHERS.1, hour);
-    let lingering = 1.0 - smoothstep(NIGHT_FOG_LIFTS.0, NIGHT_FOG_LIFTS.1, hour);
-    NIGHT_FOG * gathered.max(lingering)
-}
-
 /// How readily the ground fog gathers now (0-1): the day's weather, or the night's fog.
 pub(crate) fn fog_tendency(weather: &Weather, hour: f32) -> f32 {
-    weather.fog.max(night_fog(hour))
+    FOG.tendency(weather.fog, hour)
 }
 
 /// Whether a body standing on open land `surface` m high is in the ground fog: the fog
@@ -294,11 +223,6 @@ pub(crate) fn fog_tendency(weather: &Weather, hour: f32) -> f32 {
 /// patches are left out.
 pub(crate) fn in_ground_fog(tendency: f32, surface: f32) -> bool {
     tendency >= FOG_OUT && field::lowland(surface) >= SETTLES
-}
-
-/// Cover of the cloud layers for the weather's cloudiness (0-1).
-fn cloud_cover(cloud: f32) -> f32 {
-    CLOUD_COVER.0.lerp(CLOUD_COVER.1, cloud.clamp(0.0, 1.0))
 }
 
 fn visibility_at(at: Vec2, terrain: &Terrain) -> f32 {
@@ -337,7 +261,10 @@ fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use gt_atmos::Atmos;
+
     use super::*;
+    use crate::world::WorldClock;
 
     #[test]
     fn fog_covers_bodies_on_low_ground_only_while_it_is_out() {
@@ -346,7 +273,7 @@ mod tests {
             ..Atmos::default().weather(&WorldClock::at(12.0))
         };
         let night = fog_tendency(&clear_noon, 23.0);
-        assert!(night >= NIGHT_FOG, "night fog {night}");
+        assert!(night >= FOG.night, "night fog {night}");
         assert!(
             in_ground_fog(night, 5.0),
             "the night fog covers the lowlands"
@@ -373,26 +300,6 @@ mod tests {
             .iter()
             .fold(f32::NEG_INFINITY, |a, &b| a.max(b));
         assert!(maximum - minimum >= 128.0, "fog banks must vary by region");
-    }
-
-    #[test]
-    fn fog_gathers_every_night_and_lifts_after_dawn() {
-        for hour in [22.0, 0.0, 3.0, 5.5, 7.0] {
-            assert_eq!(night_fog(hour), NIGHT_FOG, "at {hour}");
-        }
-        for hour in [10.0, 13.0, 18.5] {
-            assert_eq!(night_fog(hour), 0.0, "at {hour}");
-        }
-        assert!(night_fog(8.5) < night_fog(8.0));
-        assert!(night_fog(20.0) > night_fog(19.5));
-    }
-
-    #[test]
-    fn clear_days_keep_a_few_clouds_and_rain_brings_the_most() {
-        assert!(cloud_cover(0.0) > 0.0);
-        assert!(cloud_cover(0.0) < cloud_cover(0.65));
-        assert!(cloud_cover(0.65) < cloud_cover(0.85));
-        assert_eq!(cloud_cover(2.0), CLOUD_COVER.1);
     }
 
     #[test]

@@ -180,8 +180,14 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<plants::PlantMaterial>::default(),
             weathering::WeatheringPlugin,
             MaterialPlugin::<wildlife::ColloidMaterial>::default(),
-            gt_atmos::AtmosPlugin::new(sky::atmos()),
-            ground_fog::GroundFogRenderPlugin,
+            gt_atmos::AtmosPlugin {
+                plant_wind: Some(gt_atmos::WindBend::default()),
+                fog: Some(gt_atmos::FogPass {
+                    fragment: gt_atmos::FogFragment::Path(crate::assets::GROUND_FOG_SHADER),
+                    look: ground_fog::look(),
+                }),
+                ..gt_atmos::AtmosPlugin::new(sky::atmos())
+            },
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
             golden_sphere::GoldenSpherePlugin,
@@ -198,7 +204,6 @@ impl Plugin for WorldPlugin {
         }))
         .init_resource::<crush::Trampled>()
         .init_resource::<PlantsGrowing>()
-        .init_resource::<VaporFog>()
         .init_resource::<RescueMenu>()
         .insert_resource(UhdFiles(uhd_files()))
         .add_message::<tree_fall::TreeBreak>()
@@ -261,11 +266,9 @@ impl Plugin for WorldPlugin {
             surface_sync::sync_surface_weather.run_if(in_state(AppState::InGame)),
         )
         // Paused too: the plants' motion vectors settle with the wind.
-        .add_systems(
+        .configure_sets(
             Update,
-            plants::bend_plants
-                .after(gt_atmos::AtmosSystems::Sky)
-                .run_if(in_state(AppState::InGame)),
+            gt_atmos::AtmosSystems::Bend.run_if(in_state(AppState::InGame)),
         )
         .add_systems(
             Update,
@@ -276,7 +279,6 @@ impl Plugin for WorldPlugin {
                 rescue::offer_rescue.before(crate::player::move_player),
                 rescue::flash_pad_beacons,
                 borscht::light_borscht_windows,
-                ground_fog::update_ground_fog,
                 ground_fog::follow_terrain_fog,
                 ground_fog::update_distance_fog,
                 base::update_cutaway,
@@ -290,6 +292,22 @@ impl Plugin for WorldPlugin {
         .configure_sets(
             Update,
             gt_atmos::AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
+        )
+        // The ground fog's two feeds must see the same camera and focus, after both
+        // have been placed. Give the crate the ground under the view and fill the
+        // mist's lanes before it calculates the overview fade.
+        .configure_sets(Update, ViewPlacement.after(gt_camera::OrbitCameraPlace))
+        .configure_sets(
+            Update,
+            gt_atmos::AtmosSystems::Fog.run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            Update,
+            ground_fog::feed_zone_fog
+                .after(gt_atmos::AtmosSystems::Sky)
+                .after(ViewPlacement)
+                .before(gt_atmos::AtmosSystems::Fog)
+                .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
             Update,
@@ -397,6 +415,10 @@ impl Plugin for WorldPlugin {
         .add_systems(
             Update,
             (
+                // The townsfolk walk on `gt_npc` (added with the guards'):
+                // who is a body and who is held at a kerb before it steers,
+                // the points, the hiding and the step after.
+                townsfolk::hold_systems(),
                 (
                     townsfolk::walk_systems(),
                     townsfolk::animate_townsfolk,
@@ -461,6 +483,11 @@ pub struct Streamed;
 /// The point the camera looks at; the fog layers follow its ground height.
 #[derive(Component, Default)]
 pub struct ViewFocus;
+
+/// Places the view focus after the orbit camera, so consumers can read both
+/// transforms from the same frame.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct ViewPlacement;
 
 /// Terrain tiles holding a stream anchor, sorted so unchanged sets compare equal.
 fn anchor_tiles<'a>(anchors: impl IntoIterator<Item = &'a Transform>) -> Vec<IVec2> {
@@ -574,7 +601,7 @@ fn load_landscape_materials(
     mut standard: ResMut<Assets<StandardMaterial>>,
     (mut images, detail): (ResMut<Assets<Image>>, Res<SurfaceDetail>),
 ) {
-    commands.insert_resource(shroud::ShroudMask(shroud::new_mask(&mut images)));
+    commands.insert_resource(gt_atmos::FogOverlay(shroud::new_mask(&mut images)));
     let influence = crate::zone::influence::GroundInfluence::new(&terrain, &mut images);
     commands.insert_resource(LandscapeMaterials {
         terrain: materials.add(load_terrain_material(
@@ -602,7 +629,7 @@ fn spawn_world(
         .get_mut(&source.0)
         .expect("landscape loaded before entering the Zone");
     landscape.upload(&mut meshes, &mut images);
-    commands.insert_resource(ground_fog::GroundFogField(landscape.fog_field()));
+    commands.insert_resource(gt_atmos::FogField(landscape.fog_field()));
     let root = commands
         .spawn((WorldRoot, Transform::default(), Visibility::default()))
         .id();
@@ -633,9 +660,66 @@ fn despawn_world(mut commands: Commands, roots: Query<Entity, With<WorldRoot>>) 
 mod tests {
     use bevy::asset::AssetPlugin;
     use bevy::camera::CameraPlugin;
+    use bevy::ecs::schedule::{IntoSystemSet, NodeId};
     use bevy::mesh::MeshPlugin;
+    use bevy::render::storage::ShaderBuffer;
+    use bevy::shader::Shader;
+    use bevy::state::app::StatesPlugin;
 
     use super::*;
+
+    /// Inspect the registered Update graph rather than relying on the
+    /// executor's incidental order on a particular machine.
+    #[test]
+    fn fog_feeds_follow_camera_and_focus_placement() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Shader>()
+            .init_asset::<ShaderBuffer>()
+            .add_plugins((WorldPlugin, crate::player::PlayerPlugin));
+
+        let graph = app.get_schedule(Update).expect("game Update").graph();
+        let set_node = |set: bevy::ecs::schedule::InternedSystemSet| {
+            NodeId::Set(graph.system_sets.get_key(set).expect("registered set"))
+        };
+        let hierarchy = graph.hierarchy().graph();
+        let system_node = |set| {
+            hierarchy
+                .neighbors(set_node(set))
+                .next()
+                .expect("registered system")
+        };
+        let camera = set_node(gt_camera::OrbitCameraPlace.intern());
+        let placement = set_node(ViewPlacement.intern());
+        let sky = set_node(gt_atmos::AtmosSystems::Sky.intern());
+        let fog = set_node(gt_atmos::AtmosSystems::Fog.intern());
+        let zone = system_node(ground_fog::feed_zone_fog.into_system_set().intern());
+        let ground = system_node(gt_atmos::feed_ground_fog.into_system_set().intern());
+        let dependencies = graph
+            .dependency()
+            .clone()
+            .analyze()
+            .expect("acyclic Update dependencies");
+        let ordered = dependencies.transitive_closure();
+
+        assert!(
+            ordered.contains_edge(camera, placement),
+            "place the camera before the focus"
+        );
+        assert!(
+            ordered.contains_edge(placement, zone),
+            "the zone fog must see this frame's camera and focus"
+        );
+        assert!(
+            hierarchy
+                .neighbors(placement)
+                .any(|node| matches!(node, NodeId::System(_))),
+            "the focus placement set must contain its system"
+        );
+        assert!(ordered.contains_edge(sky, zone));
+        assert!(ordered.contains_edge(zone, fog));
+        assert!(hierarchy.contains_edge(fog, ground));
+    }
 
     #[test]
     fn uhd_files_list_each_scan_once_trees_first() {

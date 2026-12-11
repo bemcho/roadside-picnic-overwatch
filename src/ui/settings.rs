@@ -1,5 +1,6 @@
 //! The settings screen: `gt_settings`' own screen in Roadside's colours, on the
-//! `effects` volume channel and the game's graphics presets. The pause list and
+//! `effects` volume channel, the game's graphics presets and its core
+//! controls (`player::controls`). The pause list and
 //! the start screen open it (`gt_settings::OpenSettings`); it covers the window
 //! and takes the input focus, which is how `gt_hud::keys_on_world()` keeps the
 //! keys that moved through it away from the game: the Esc that closes it never
@@ -10,14 +11,15 @@ use bevy::prelude::*;
 use super::saves::{CHOSEN_COLOR, DIM_COLOR, ROW_COLOR};
 use super::text;
 use crate::audio::EFFECTS;
+use crate::player::controls::{GameAction, declare};
 use crate::save::slots::GAME_ID;
 
 /// The settings screen and the file behind it, `--settings FILE` read from
 /// `args`.
 pub(crate) fn settings_plugin(
     args: impl IntoIterator<Item = String>,
-) -> gt_settings::SettingsPlugin<()> {
-    gt_settings::SettingsPlugin::from_args(args, GAME_ID)
+) -> gt_settings::SettingsPlugin<GameAction> {
+    declare(gt_settings::SettingsPlugin::from_args(args, GAME_ID))
         .volume_channel(EFFECTS, text::VOLUME_EFFECTS)
         .graphics_presets(&text::GRAPHICS_PRESETS)
         .screen(style())

@@ -30,6 +30,17 @@ line of its own under it).
 
 ## Controls
 
+The core keys below are rebindable in Settings > Controls (`player/controls.rs`:
+the walking and roll keys, Jump, F, H, G, R, U, J, I, O, M, P, C, N, T and the car's own
+W/A/S/D and Space). Walking and driving have independent movement bindings; other
+actions conflict with both movement groups. A clash swaps only if both resulting
+bindings are valid, otherwise the binding is refused.
+The hint still names the defaults. Stay fixed: the modifiers (Shift, Ctrl, Alt), the digits
+(the map's swatches and the helicopter's menu), a map note's typed keys, Esc, Enter, Tab,
+the arrows, Backspace, Delete, L, X, Z, V, K, F1–F3 and F5–F12, plus the left,
+right and middle mouse buttons. The fixed keys and buttons are reserved,
+with 2 reserved for everyone except forward roll and 3 for everyone except back roll.
+
 - **Up/Down, Enter** (or the mouse) — on the hangar splash, once loading finishes,
   choose a save to load, a finished chapter to replay or a new game; **Del** deletes
   the save under the cursor (it asks first). The list wraps and ends with
@@ -391,9 +402,9 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `gt_surface`'s stock sets); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `src/surface/mod.rs` (the bake's entry), `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/sky.rs` (and `gt_atmos`), `world/mod.rs` |
-| Ground fog and clouds | `world/ground_fog.rs`, `ground_fog/`, `shaders/ground_fog.wesl` |
+| Ground fog and clouds (the pass, its library and the fog law are `gt_atmos`'s; Roadside keeps the field, the mist, the shroud and its fragment) | `world/ground_fog.rs`, `ground_fog/{field,trace}.rs`, `world/shroud.rs`, `shaders/ground_fog.wesl` (the fragment) |
 | Scenery (trees, rocks, reeds, tile streaming), tree falls | `world/{scenery,canopy,tree_fall}.rs` |
-| Plants (weeds, bushes, three LOD tiers) | `world/plants.rs`, `shaders/plant_wind.wesl`, `tools/build_far_plant_lods.py` |
+| Plants (weeds, bushes, three LOD tiers; the wind's bend is `gt_atmos`'s) | `world/plants.rs`, `shaders/plant_wind.wesl` (the vertex entry and the anomalies' fold), `tools/build_far_plant_lods.py` |
 | Vegetation (clusters at landmarks) | `world/trees.rs` |
 | Cordons (yard, Perimeter, gates, crawl hole, belts); the weathered cordon concrete in a procedural detail (per-panel tone and stains, the baked `concrete` grain, the weather) and Weathered paints (`Weatherable`, `PlainPaint`, the swap-and-restore, `shaders/weathering/common.wesl`); the abandoned vehicles' paint and rust (`HullMetal`, the vehicle looks in `world/dressing/kit.rs` and the yard's in `world/base.rs`) | `world/cordon.rs`, `world/weathering.rs`, `world/weathering/{shared,cordon,masonry,hull}.rs`, `shaders/weathering/{common,cordon,masonry,hull}.wesl`, `world/surface_sync.rs` |
 | Perimeter guns (laser scan, trespass, tracers, downed creatures) | `world/turrets.rs`, `turrets/{scan,fire,beam}.rs`, `wildlife/downed.rs`, `audio/guns.rs` |
@@ -402,20 +413,20 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Golden Sphere (hover, pool, ferrofluid, reflections and UHD scan per GPU tier) | `world/golden_sphere.rs`, `world/golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `shaders/{ferrofluid,golden_sphere}.wesl`, `tools/smooth_golden_sphere.py` |
 | New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
 | Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
-| Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
+| Townsfolk (New Harmont pedestrians, scientists at the Institute; their walk is `gt_npc`'s `WalkRoute`: the town's routes and pauses, the Institute door, the kerb hold and the body mirror are Roadside's) | `world/townsfolk.rs` |
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, seeded walking-creature anomaly sense, Mutts' whine and bolt, other mutants' snort and keep-out, anomaly carcasses, machine wrecks and flies kept for good, their scorched and jelly looks) | `world/wildlife.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed,looks}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
-| Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
+| Armored vehicle (the car's step, tyre fit, autopilot, hull test, seat and wheel pose are `gt_drive`'s; `vehicle.rs` keeps `CAR_BUILD`, the glue, the keys, the solids and the content); Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned; the saturation wave, its ghost classes, shimmer sizes and bolts); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,tells/vapor,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze,saturation}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Zone dressing (one tile index of baked models, particles and seeded environmental remains; tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved,particles}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `world/dressing/particles/rows.rs`, `zone/stash/rows.rs`, `zone/remains/{seeded,seeded_rows}.rs`, `shaders/leaf_fall.wesl` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice; the bends are `gt_vfx`'s, `zone/wreck.rs` keeps `choose`); the scorched and etched metal of a wreck in a procedural detail (`WreckLook`, `HullMetal::wreck`) | `zone/{hulls,wreckage,wreck}.rs`, `world/weathering/wreck.rs`, `shaders/weathering/wreck.wesl` |
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and J's throw and where dropped things lie, the hangar stash locker (E), the list on I) | `zone/{artifacts,collect,inventory,dropped,thrown,locker,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
-| Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
+| Chapter 1 (stages, crew (Kirill walks on `gt_npc`: `StandOff`, `WalkRoute`), the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders`; the stalker's on-foot motion (`gt_collision`'s walker) | `world/{collision,crush}.rs` (pillar model and queries: `gt_collision`), `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors), `player/{mod,actions}.rs` (`STALKER_WALK`, the keys, the bodies, the pickup) |
 | Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies, the insects only in the Zone; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the listener's ear swap: `listener`; the clips on `gt_synth`: the `Footing` → `Surface` map in `audio/footsteps.rs`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff,menu}.rs`, `world/footing.rs`, `zone/senses.rs` |
-| Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
+| Stalker model (rig, named clips, planted feet, death poses (the overlay that holds, lays and gives back a pose is `gt_anim`'s), the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, on `gt_stream`, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, `SurfaceDetail` and `--surfaces`, the GPU governor and `--target-fps`, the start-up GPU check and `--allow-slow-gpu`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/mod.rs` (`ram_fill`), `assets/gpu_scans.rs`, `gpu_scans/{streaming,vram,tier}.rs` (on `gt_stream`), `launch.rs`, `render/{mod,governor,surfaces}.rs` (on `gt_gpu`; unseen rigs on `gt_anim`), `frame_trace.rs` |
@@ -733,10 +744,10 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
 `gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`,
-`gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
+`gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx`, `gt_drive` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
-`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-11-3`).
+`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-11-5`).
 The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
 native-only); Roadside has adopted all four, each proved bit for bit by a golden trace.
 `gt_anim` owns the stalker's leg IK (`solve_two_link`, the joint turns), the stride curves and phase,
@@ -747,6 +758,18 @@ the bone roles (`BoneRole`, `RoleNames`), the leg binding and the unseen-rig fre
 ground and the sky's light, with the sky's schedule (`AtmosPlugin`, `AtmosSystems::Sky`, `SkyCamera`);
 Roadside keeps its numbers (`world/sky.rs`: `atmos()`), the sky's spawn, the T key's rate, the camera's
 `SkyCamera` (taken off in the Borscht hall, `world/indoors.rs`) and every reader (`world/atmos_trace.rs` is the trace).
+`gt_atmos` also owns the ground fog's and the clouds' law (`FogLaw`, spelled out in `world/sky.rs` as `FOG`: when the fog
+gathers, how the sky lights it, how it drifts), the per-camera `GroundFog` uniform and its feed (`feed_ground_fog` in
+`AtmosSystems::Fog`, from the weather, the wind, the exposure, `DenseFog` and the game's `ViewGround`), the render pass
+(`AtmosPlugin::fog`: `FogPass`), its WESL library (`gt_atmos::plugin::fog::{types,noise,sample,light,layer,clouds}`, embedded
+in the crate: a library edit needs a rebuild) and the plants' wind bend (`WindBuffer`, `AtmosSystems::Bend`,
+`gt_atmos::plugin::fog::bend::bent`). Roadside keeps the fog field (`ground_fog/field.rs`, inserted as `FogField`), the
+Zone mist and the shroud in its own fragment (`shaders/ground_fog.wesl`, which imports the library; the shroud's survey is the
+crate's `FogOverlay`, the game's four lanes are the uniform's `extra`), `feed_zone_fog` (`ViewGround` and the mist's lanes), `in_ground_fog`, the
+distance fog and the vertex entry of the plants; `world/ground_fog/trace.rs` and the fog rows of `tests/terrain_shader.rs`
+(`fog_trace.csv`, `fog_shader_trace.csv`) are the golden traces.
+The Update order for the two ground fog feeds is `OrbitCameraPlace` → `ViewPlacement` (where `place_ears`
+must belong) → `feed_zone_fog` → `AtmosSystems::Fog`; both feeds still run only while Running, after the sky.
 `gt_surface` owns the procedural surfaces' bake (noise, patterns, the seven stock sets, the `.npy` files), the WESL library
 (`gt_surface::plugin::{noise,filter,layers,wet}`), `SurfaceDetail` and its `SurfaceKey`, and the wetness input
 `SurfaceWater` with `water_stale`; Roadside keeps its materials and shaders, the maps and their encoder, the tier
@@ -759,8 +782,15 @@ blast's parts, kit and motion (`VfxPlugin`) and the bends that wreck a mesh (`sq
 running), the ground (a clone of `Terrain`, its drawn surface), which bend each anomaly gives
 (`zone/wreck.rs` `choose`) and the wreck lifecycle; `world/blast_trace.rs` and `zone/wreck_trace.rs` are
 the golden traces.
+`gt_drive` owns the wheeled body: the car's sub-step (`Wheeled::step`, `advance`: traction, steering by
+wheelbase, the ford, the road, the grip grade, the slide and the fall), the four-tyre ground fit (`sample`), the
+autopilot and its bend slowing (`autopilot`, `bend_limit` on a `Leg`), the hull test, the seat and its door spots and
+the wheel pose (`pose_wheel`); it has no plugin and no system. Roadside keeps `CAR_BUILD` (its numbers and the model's
+measure), `drive_vehicle` (keys, driver, order, camera, the solids that stop the hull), `interact_vehicle`, the lamps,
+the content and the four other motors (carrier, galosh, traffic, patrol); `player/vehicle/drive_trace.rs` and
+`seat_trace.rs` are the golden traces.
 `gt_settings` owns the
-settings file, the window, the volume channels, the pointer's hover (`Hoverable`: a
+settings file, the actions and their rebinding (Roadside declares its core actions in `player/controls.rs`: `GameAction`, `declare`, and `ControlsPlugin`, which reads `Actions` after `InputCapture`; the readers take `Actions<GameAction>`, `reserve` keeps the menus' keys off the actions and `Actions::consume` takes the place of `clear_just_pressed` for F), the window, the volume channels, the pointer's hover (`Hoverable`: a
 clickable node with no cursor, `HoverItem`: which one the pointer is over,
 `HoverPlugin`, `HoverSystems::Track`; Roadside's map swatches wear it), the settings screen
 (`ui/settings.rs` declares Roadside's), the dialogs (`Dialog`, `DialogPlugin`: a
@@ -771,10 +801,18 @@ load lists and the pause list with its quit question run on its dialogs
 choice does); `gt_save` gives the slot rows (`SlotRow`, `save_rows`,
 `load_rows`) and the dates (`civil_date`); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `DialogSystems::Keys`,
-`audio::toggle_mute` and `states::toggle_pause`); `gt_camera` owns the orbit
+`audio::toggle_mute` and `states::toggle_pause`) and keeps a floating panel off marked text
+(`Floating`, `KeepClear`, `KeepClearPlugin`: the hover tooltip steps clear of the HUD's
+notices and controls hint; `ui/tooltip.rs` keeps the layout and the words, `ui/mod.rs` the
+gap and the open map's gate); `gt_camera` owns the orbit
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
-writes); `gt_npc` steers the guards' beats and Arthur's trail
-(`player/` keeps their motors, gaits and orders); `gt_map` owns the M map's
+writes); `gt_npc` steers the guards' beats, Arthur's trail, the townsfolk's routes
+(`world/townsfolk.rs`: their `Npc` ignores each other and what is 3 m above or below
+them, routes wait indefinitely even through intermittent blockage, a `Body` mirror
+of every `Describe` and the stalker, a kerb `hold`, the pauses
+and the Institute door rolled on `PointReached`) and Kirill (`story/crew.rs`: a
+`StandOff` from Red in the Garage and Carry stages, a `WalkRoute` round the empty in
+Lifting); Roadside keeps the motors, gaits and orders; `gt_map` owns the M map's
 view, open state, wheel, arrow slide, fog of war and the survey grid, and the
 player's own pins, notes and pen (`MapPlugin::marks`: the pointer's gestures, the
 undo, the drawing, their save lines); `ui/map.rs` keeps the sheet and what is
@@ -818,11 +856,11 @@ primed.
 `gt_settings` also says when a menu's focus moved (`MenuMoved`, from its dialogs and its settings screen) and plays it
 (`MenuSounds`, `MenuSoundPlugin`, `MenuSoundSystems`): `audio/menu.rs` registers the two clips, puts the plugin on the
 effects channel and holds `MenuSoundSystems` while `AudioMode` is `Muted`; the lists that do not use the crate's
-key scheme write `MenuMoved` themselves (`ui/inventory.rs`' `choose_thing`, `ui/map_input.rs`' `tick_pen_colour`). `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
+key scheme write `MenuMoved` themselves (`ui/inventory.rs`' `choose_thing`, `ui/map_input.rs`' `tick_pen_colour`). `gt_sound` is `ears` and the distance law's curve (`gain_with_floor`; `audio/falloff.rs` keeps the `Reach` classes and the 1 m floor).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all twenty `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx`, then the Roadside gate.
+  so GitHub has the commit; change all twenty-one `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx -p gt_drive`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -852,6 +890,7 @@ gt_synth = { path = "/path/to/rust-game-template/crates/gt_synth" }
 gt_surface = { path = "/path/to/rust-game-template/crates/gt_surface" }
 gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
 gt_vfx = { path = "/path/to/rust-game-template/crates/gt_vfx" }
+gt_drive = { path = "/path/to/rust-game-template/crates/gt_drive" }
 ```
 
 ## Testing

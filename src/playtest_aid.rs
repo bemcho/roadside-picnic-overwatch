@@ -388,7 +388,8 @@ mod tests {
             // fixture its `Aid`, the scripted orders their waypoints.
             .insert_resource(Aid::default())
             .insert_resource(ScriptedOrders::new(vec![waypoint]))
-            .insert_resource(ButtonInput::<KeyCode>::default());
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .init_resource::<gt_settings::Actions<crate::player::controls::GameAction>>();
         let terrain = app.world().resource::<Terrain>();
         let (spawn_ground, saved_ground) = (
             terrain.mesh_height_at(hangar),
@@ -509,6 +510,7 @@ mod tests {
             // here), and the flight update below its keys.
             .insert_resource(ScriptedOrders::new(Vec::new()))
             .insert_resource(ButtonInput::<KeyCode>::default())
+            .init_resource::<gt_settings::Actions<crate::player::controls::GameAction>>()
             .insert_resource(Aid {
                 places: vec![Placement {
                     kind: PlaceKind::Galosh,
@@ -625,6 +627,7 @@ mod tests {
         app.insert_resource(Terrain::new())
             .insert_resource(ScriptedOrders::new(Vec::new()))
             .insert_resource(ButtonInput::<KeyCode>::default())
+            .init_resource::<gt_settings::Actions<crate::player::controls::GameAction>>()
             .insert_resource(Aid {
                 places: vec![Placement {
                     kind: PlaceKind::Galosh,

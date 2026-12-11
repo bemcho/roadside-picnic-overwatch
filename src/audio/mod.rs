@@ -25,11 +25,13 @@ use std::sync::Arc;
 use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, Volume};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use gt_settings::{BaseVolume, ManualVolume, VolumeChannel};
+use gt_settings::{Actions, BaseVolume, ManualVolume, VolumeChannel};
 use gt_synth::Tread;
 
 use crate::player::{
-    Gait, Locomotion, Player, Solids, supporting_solids,
+    Gait, Locomotion, Player, Solids,
+    controls::GameAction,
+    supporting_solids,
     vehicle::{Carrier, Driving, Vehicle},
 };
 use crate::states::{AppState, InGamePhase, SplashPhase};
@@ -279,14 +281,14 @@ fn start_ambience(
     }
 }
 
-fn toggle_mute(
-    keys: Res<ButtonInput<KeyCode>>,
+pub(crate) fn toggle_mute(
+    actions: Res<Actions<GameAction>>,
     mut mode: ResMut<AudioMode>,
     mut sinks: Query<&mut AudioSink>,
     mut spatial: Query<&mut SpatialAudioSink>,
     mut pending: Query<&mut PlaybackSettings, (Without<AudioSink>, Without<SpatialAudioSink>)>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyN) {
+    if !actions.just_pressed(GameAction::Mute) {
         return;
     }
     let mute = *mode == AudioMode::Audible;
@@ -593,7 +595,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
             .init_resource::<Assets<AudioSource>>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             // `toggle_mute`'s condition (N is not the settings screen's).
             .init_resource::<gt_hud::WorldInput>()
             .init_state::<AppState>()
@@ -762,11 +764,15 @@ mod tests {
     fn m_mutes_newly_queued_sounds_and_unmutes_without_changing_gain() {
         let mut app = App::new();
         app.init_resource::<AudioMode>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(Update, toggle_mute);
         let ambient = app
             .world_mut()
-            .spawn(PlaybackSettings::LOOP.with_volume(Volume::Linear(0.6)))
+            // The settings plugin owns the volume of any sound but a manual one.
+            .spawn((
+                PlaybackSettings::LOOP.with_volume(Volume::Linear(0.6)),
+                gt_settings::ManualVolume,
+            ))
             .id();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -780,8 +786,11 @@ mod tests {
                 .expect("loop")
                 .muted
         );
+        // No input plugin here to clear the edges each frame, so a second
+        // press is a release, a clear and a press.
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.release(KeyCode::KeyN);
+        keys.clear();
         keys.press(KeyCode::KeyN);
         app.update();
         let settings = app.world().get::<PlaybackSettings>(ambient).expect("loop");

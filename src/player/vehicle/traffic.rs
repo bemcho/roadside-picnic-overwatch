@@ -17,9 +17,9 @@ use crate::world::{
 };
 
 use super::super::Player;
+use super::Vehicle;
 use super::carrier::Carrier;
 use super::patrol::{CarWheel, Patrol, attach_wheels, in_the_way};
-use super::{Vehicle, pose_wheel};
 
 /// How far right of a route's middle line the cars keep, in meters.
 const KEEP_RIGHT: f32 = 2.5;
@@ -572,7 +572,7 @@ pub(crate) fn drive_traffic(
             .find_map(|ancestor| cars.get(ancestor).ok());
         if let Some((_, car, _, _)) = car {
             let gear = (car.steer, car.roll, [Vec3::ZERO; 4]);
-            pose_wheel(&mut transform, wheel.slot, wheel.rest, gear);
+            gt_drive::pose_wheel(&mut transform, wheel.slot, wheel.rest, gear);
         }
     }
 }

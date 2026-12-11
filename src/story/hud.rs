@@ -7,9 +7,11 @@
 //! done it goes.
 
 use bevy::prelude::*;
+use gt_settings::Actions;
 
 use super::expedition::{Arthur, Leg, Walk};
 use super::{Chapter, Stage};
+use crate::player::controls::GameAction;
 use crate::states::Expedition;
 use crate::ui::text;
 
@@ -130,11 +132,12 @@ fn shouted(said: &'static str, bolting: bool, asked: Option<f32>) -> &'static st
 /// vehicles and the rescue helicopter stay out of it.
 pub(super) fn note_ride_asked(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    actions: Res<Actions<GameAction>>,
     expedition: Res<State<Expedition>>,
     mut asked: ResMut<RideAsked>,
 ) {
-    let riding = keys.any_just_pressed([KeyCode::KeyF, KeyCode::KeyH]);
+    let riding =
+        actions.just_pressed(GameAction::Interact) || actions.just_pressed(GameAction::Rescue);
     if riding && *expedition.get() == Expedition::UnderWay {
         asked.0 = Some(time.elapsed_secs());
     }

@@ -139,25 +139,27 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx`, `gt_drive` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
 `rev = "ebff09875ca4992f5797a68cf41fc35e60417d04"` (tagged
-`roadside-pin-2026-12-11-3` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
+`roadside-pin-2026-12-11-5` there, so it stays reachable; all twenty-one are template crates; `gt_drive` is adopted for the car's body, autopilot and tyre fit). `gt_anim` owns the leg IK,
 the stride curves, the bone roles, the leg binding and the unseen-rig freeze; `gt_atmos` owns the clock, the
 sun and moon, the climate, the wind, the water on the ground and the sky's light (`world/sky.rs` keeps
 the numbers, the sky's spawn and the T key); `gt_surface` the surfaces' bake, WESL library, `SurfaceDetail` and
 the wetness input (Roadside keeps the materials, the tier policy and `surface_water`); `gt_vfx` the blast and the
-wreck bends (Roadside keeps who sets a blast off, its sound and `zone/wreck.rs` `choose`). `gt_settings` owns
+wreck bends (Roadside keeps who sets a blast off, its sound and `zone/wreck.rs` `choose`); `gt_drive` the wheeled body: `Wheeled::step`/`advance`, the four-tyre fit `sample`, `autopilot` and `bend_limit` on a `Leg`, and `pose_wheel` (Roadside keeps `CAR_BUILD`, `drive_vehicle`, the keys, the solids, the lamps and the other four motors; `vehicle/{drive,seat}_trace.rs` are the golden traces). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
-Esc that closes the settings screen from also resuming the game. `gt_camera`
+Esc that closes the settings screen from also resuming the game, and keeps a
+`Floating` panel (the hover tooltip) clear of the `KeepClear` text of the HUD. `gt_camera`
 owns the orbit camera's input: the drags, the wheel and its zoom pitch, the key
 and edge pans with their sets, the follow lag, the ground-clearance hook and the
 yaw easing; `player/camera.rs` keeps what the view follows and when (`ViewRoam`,
-`aim_view`, `floor_under_eye`). `gt_npc` owns the guards' beats and Arthur's
-trail (`WalkRoute`, `Follow`, `NpcSystems`); Roadside keeps their motors, gaits,
-orders and panic beats. `gt_map` owns the M map's frame, view, open state,
+`aim_view`, `floor_under_eye`). `gt_npc` owns the guards' beats, Arthur's
+trail, the townsfolk's routes and Kirill's walk (`WalkRoute`, `Follow`, `StandOff`,
+`NpcSystems`); Roadside keeps their motors, gaits, orders, the town, the pauses and
+panic beats. `gt_map` owns the M map's frame, view, open state,
 wheel zoom, arrow slide, fog of war and the survey grid (`Explored` is its
 `MapSurvey`); `ui/map.rs` keeps the sheet, what is drawn on it, the pins and
 the pen. `gt_collision` owns the upright-pillar model and its queries, and the
@@ -190,11 +192,11 @@ fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; R
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events (plus the menu's `menu_tick` and
 `menu_confirm`, appended at the end of its fixture; re-recorded once, on purpose, when the one-shots were primed). `gt_settings` also writes `MenuMoved` when a menu's focus moves and
-`MenuSoundPlugin` plays `MenuSounds` for it (see **Audio**). `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
+`MenuSoundPlugin` plays `MenuSounds` for it (see **Audio**). `gt_sound` is `ears` and the distance law's curve (`gain_with_floor`); `audio/falloff.rs` keeps the `Reach` classes and the 1 m floor.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all twenty `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx`, then the Roadside gate.
+  so GitHub has the commit; change all twenty-one `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx -p gt_drive`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -224,6 +226,7 @@ gt_synth = { path = "/path/to/rust-game-template/crates/gt_synth" }
 gt_surface = { path = "/path/to/rust-game-template/crates/gt_surface" }
 gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
 gt_vfx = { path = "/path/to/rust-game-template/crates/gt_vfx" }
+gt_drive = { path = "/path/to/rust-game-template/crates/gt_drive" }
 ```
 
 ## Bird's-eye runtime graph
@@ -306,22 +309,22 @@ flowchart LR
 | GPU check | `src/render/mod.rs` (`gpu_check`) | `gt_gpu::GpuCheckPlugin` (native, the cfg of the direct `wgpu` dependency) with the game's texts from `ui/text.rs`: in `PreStartup` it logs the chosen adapter and the sysfs display devices and applies `verdict` (CPU rasterizer, or integrated while an NVIDIA device is unmatched: `AppExit::error()` with a message on stderr and the desktop; `--allow-slow-gpu` or `ROADSIDE_ALLOW_SLOW_GPU=1` runs on) |
 | RAM and GPU | `src/assets/mod.rs` (`ram_fill`, `uhd`, `UhdFiles`), `assets/gpu_scans.rs`, `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash (`gt_stream`'s `RamFillPlugin` with the game's words), `assets::uhd` (`gt_stream::from_ram`), `GpuScansPlugin` (Roadside's values for `gt_stream`'s `StreamPlugin`, `note_respawn_coming`, the fill's sizes and the prefill over `UhdFiles`); `gt_stream` holds `GpuScans`' budget, admission, prefill and eviction, the held-back loads, paced upload (`UploadQueue`), render-world residency, the live `VK_EXT_memory_budget` reading and the out-of-memory recovery; `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV's columns (`FrameColumnsPlugin`; `gt_playtest` writes the file) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp with the **O** key's automatic/on/off toggle, galosh bow lamp) |
-| Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
+| Vehicle | `src/player/vehicle.rs` (the body, tyre fit, autopilot and wheel pose are `gt_drive`'s) | `CAR_BUILD`, `drive_vehicle` (keys, order, solids), wheels, spotlight |
 | World | `src/world/mod.rs` | World plugin, terrain/material setup, sky, fog, spawn and teardown |
 | Terrain | `src/world/terrain.rs`, `hydrology.rs`, `roads.rs` | Deterministic heights, water, road grading and masks |
 | Quarry ramp | `src/world/quarry_ramp.rs`, `ramp_cut.rs`, `assets/shaders/ramp_cut.wesl` | The haul roads down the Quarry rim's pit and the Golden Sphere's crater: per cut scan (`CutScan`), the pillars dropped from its cut corridor (`CutScan::pillars`), and its cut image and `RampCutMaterial` that hide the scan's stone over the road (and, in the core, over its dark generated backdrop) |
 | Golden Sphere | `src/world/golden_sphere.rs`, `golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `assets/shaders/{ferrofluid,golden_sphere}.wesl` | `GoldenSpherePlugin`: the hovering Sphere and its `HoverClock`, the ferrofluid pool (vertex-shader spikes, `Collider`), the six-camera reflection probe (Strong, Exceptional and Ultra GPUs), ray-traced stand-ins (modest GPUs), the streamed UHD scan (Exceptional and Ultra GPUs), `SPHERE_LAYER` |
 | Day/night and weather | `gt_atmos` (the crate), `src/world/sky.rs` (the numbers, the spawn, the T key) | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
-| Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,render}.rs` | Fog field texture, terrain-hugging raymarch pass with the clouds, the Zone mist on the Zone's map edges and the shroud's smoke, regional distance fog |
+| Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,trace}.rs`, `assets/shaders/ground_fog.wesl`; `gt_atmos` (the pass, its WESL library, the fog law, the uniform's feed) | Fog field texture, the pass's fragment (the Zone mist and the shroud's smoke over the crate's ground fog and clouds), `feed_zone_fog`, regional distance fog |
 | Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest, never the base map's own marks, `AUTHORED_MARKS`, and every cover must hide all of a painted site's lettering, `SITE_LETTERING`; the Ridge's mark covers its peaks, hill body and foothills to the drawing's last stroke) |
-| Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
+| Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture (`gt_atmos::FogOverlay`) for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
 | Streaming | `src/world/landscape.rs`, `scenery.rs` | Async terrain build, LOD swaps, 3x3 scenery/collider streaming |
 | Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/`, `weathering/masonry.rs` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
 | Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`); the box's batch also writes a second UV lane (panel number, height above the foot) that the weathered concrete reads (`world/weathering/cordon.rs`) |
 | Vegetation | `src/world/trees.rs`, `canopy.rs`, `plants.rs` | Imported trees, dense woods and weeds/bushes (no procedural ones), LOD tiers, wind, fall |
 | Map dressing | `src/world/map.rs`, `town.rs`, `railway.rs`, `marsh.rs`, `rocks.rs` | Harmont map projection, New Harmont, kit-laid railway, marsh props, big rocks |
 | Cordon guards | `src/world/guards.rs` | Two pacing, rigged UN soldiers at each gate and five sentries by the checkpoints |
-| Townsfolk | `src/world/townsfolk.rs` | Fifteen rigged pedestrians on New Harmont's sidewalks; scientists walk to the Institute's door, hide inside and come back. `watch_the_way` → `walk_townsfolk` → `show_townsfolk` → `animate_townsfolk` in Update while running; `Place::Townsfolk(Role)` |
+| Townsfolk | `src/world/townsfolk.rs` | Fifteen rigged pedestrians on New Harmont's sidewalks; scientists walk to the Institute's door, hide inside and come back. On `gt_npc`: `mirror_bodies`, `hold_at_kerbs` → `NpcSystems` → `note_points` → `show_townsfolk` → `move_townsfolk` → `animate_townsfolk` in Update while running; `Place::Townsfolk(Role)` |
 | UN patrol | `src/player/vehicle/patrol.rs` | Four white armored cars lapping the Perimeter wall, flank plates, shared `CarWheel`/`in_the_way` |
 | Harmont traffic | `src/player/vehicle/traffic.rs` | Sweeper, sedans, ambulance, fire engine and panel van on `roads::traffic_routes`: right-hand lanes, U-turns, right of way, flashing roof beacons |
 | Institute carrier | `src/player/vehicle/carrier.rs` | Tracked carrier's expedition cycle (bay → Zone → pivot → home → back in), `InstitutePass`, counter-rolling track wheels (sprocket and idler at the belt's wrap radius from `carrier_track.rs`) and scanned track links (`CarrierLink`, `run_carrier_tracks`, loops in `carrier_track.rs`); patrols and traffic stop for it. The stalker can take it standing still (`Leg::Taken`, `steer_carrier`): tracked driving that fords 1.5 m, climbs 45° and rides over low rocks (`Footing`), its expedition over for the run; lamps lit out on an expedition or driven |
@@ -335,7 +338,7 @@ flowchart LR
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `menu.rs` hands `gt_settings` the menu's tick and confirm clips and gates its cue system behind N; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind`; the clips are made by `gt_synth` (the `Footing` to `Surface` map is `footsteps.rs`); every sound carries `gt_settings`' `BaseVolume` on the `effects` channel, or `ManualVolume` for the loops the game re-sets each frame on `effects` and on the undeclared `ambience` channel (master only), and `report_unvolumed_sounds` (last in `Last`) logs an ERROR for one that carries neither |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD (one bottom-centre flex column for vehicle/rescue prompts and Saved/Taken notices, collapsing hidden boxes), FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
 | Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); `tells::shows_tell` (one in three of the pale kinds keeps a tell) and the brief reveal of an interacted anomaly's limits (`reveal.rs`: `Reveal`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87-152 are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`; rows 153 on the saturation wave, tests only in `saturation.rs`; a ghost's or shimmer's size sets its tell, whirl or drift, sound: `Anomaly::variety`, `whirl_pace`, `drift_pace`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring; `nuts/aim.rs`: the aim marker, the thrown thing itself at the landing point), the marked road (`markers.rs`), Garage spots (`garage.rs`), which bend each `AnomalyKind` gives a vehicle wreck (`wreck.rs`: `choose`, `Encounter`; the bends themselves are `gt_vfx`'s), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`, which also lays rows 168 on by the Zone's sites, wrecks, buildings and stashes: `sited`, `lie_by`, `ArtifactRow::sited`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; `dropped.rs`: U's `DropItem`, `Dropped`, `Grace`, `Home`, `place_dropped`; `thrown.rs`: J's `ThrowItem`, `ThrowAt`, `Thrown`, `ThrowRefused`, `Flight` (cleared by `clear_flights` on `SaveRestored`), landing by `nuts::landing_on`, the nut's rule for what a landing gives away; `locker.rs`: F's `use_locker`, `Stored`; the list on I in `ui/inventory.rs`), props carried off as markers (`carry.rs`: R's `carry_props`, `PlacedProps`, `MAX_PLACED`, `Hoard::Prop`; drawn by `world/dressing/moved.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
-| Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
+| Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill (on `gt_npc`) and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur on `gt_npc`'s `Follow`, his orders (X, Z), pace and the trail line (`arthur.rs`, `arthur/look.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
 | Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`, `masonry.wesl`, `hull.wesl`, `wreck.wesl` for a wreck's scorch and jelly) |
@@ -497,7 +500,7 @@ Update, only while InGamePhase::Running
   then `collect_on_foot` (after movement, begins a stationary reach and validates its contact before `Collected`)
   Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
   enter_stage (course recorder, the clock's jump; StageBegan) ->
-  cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> note_crew_seats -> walk_crew -> HUD (not
+  cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> note_crew_seats -> move_crew (Kirill steps where `gt_npc` steered him; `steer_crew`, before `NpcSystems`, gave him the stage's walk) -> HUD (not
   during a cut scene); PostUpdate poses the seated crew on the deck and carries the full empty
   Chapter 4 (ExpeditionPlugin): end_on_restore -> advance_walk ->
   enter_leg (the clock, Expedition; LegBegan) -> keep_arthur, then Arthur's
@@ -718,10 +721,11 @@ Exposure eases from EV 13 by day to EV 9 at night. Each day rolls a sky
 (clear, humid, overcast, rain) with its own temperature curve and dew point.
 Relative humidity (Magnus) therefore peaks late at night and at dawn, and
 `Weather::fog` turns near-saturated air into fog. Days blend across midnight.
-`update_ground_fog` raises that tendency to at least 0.7 every night
+`gt_atmos`'s fog law (`FogLaw::tendency`; Roadside's numbers are `sky::FOG`) raises that tendency to at least 0.7 every night
 (`night_fog`: it gathers 19:00-21:00 and lifts 07:30-09:30), whatever the day.
 
-The ground fog is a custom render pass (`ground_fog/render.rs`), not Bevy's
+The ground fog is a custom render pass (`gt_atmos`'s, `AtmosPlugin::fog`; the game's fragment is
+`ground_fog.wesl`, which imports the crate's WESL library `gt_atmos::plugin::fog`), not Bevy's
 `FogVolume`. A single box cannot follow hills, and Bevy attenuates the sun's
 in-scattering by the box's bounding radius, which turns a dense thin layer
 black. The pass runs in `Core3d` after the main pass and before early
@@ -729,8 +733,8 @@ post-processing, in the main pass's render area (smaller under an upscaler, none
 `Viewport::from_viewport_and_override`, and the shader maps pixels through
 `view.main_pass_viewport`). It binds the view's own `MeshViewBindGroup` (lights, shadow
 cascades, atmosphere transmittance), the view depth, the per-camera `GroundFog`
-uniform, the fog field and the shroud mask (`ShroudMask`, extracted from
-`shroud.rs`). `ground_fog.wesl` marches each pixel's ray from the camera to the
+uniform, the fog field (`FogField`) and the overlay, the shroud mask (`FogOverlay`, painted by
+`shroud.rs`). The library's `march_ground_fog` marches each pixel's ray from the camera to the
 depth buffer:
 
 - It jumps toward the local layer's ceiling (the Zone's or Harmont's) over
@@ -753,17 +757,17 @@ Zone, 1 on Harmont's side, blended over 60 m across `PERIMETER_X`). The
 affinity is 0.6 on all low ground, falls to zero over 22-45 m of surface height
 so the hills stay clear, and is higher over water and its banks (the marsh, the
 coast and the lake basin), the quarry basin and the three dense woods
-(`canopy::wood`). `sample_fog` multiplies the layer by that place mask, frayed
+(`canopy::wood`). `sample_fog` (the library's) multiplies the layer by that place mask, frayed
 by the drifting banks noise, so saturated air decides when fog forms and the
 field decides where. In the Zone a second noise opens small clear patches,
 and the layer's top lies between 1.25 and 2.6 m above the surface with
 visibility inside of 1 to 5 two-metre ground tiles. On Harmont's side (the
-town, the hangar yard, the Institute) the `GroundFog::harmont` uniform gives a
+town, the hangar yard, the Institute) the `GroundFog::settled` uniform gives a
 thinner fog, 90-150 m visibility, densest on the ground and thinning upward,
 whose top rises and falls between 1.5 and 8 m with a 210 m noise. The hangar
 hall is a fog-free box. The density fades out above 140-520 m of camera height.
 
-The same pass marches three cloud layers (`cloud_layer` in `ground_fog.wesl`:
+The same pass marches three cloud layers (`cloud_layer` in the library's `clouds`:
 bases near 170, 450 and 1,050 m, each a slab with its own cell size, drift and
 cover). `cloud_density` shapes value-noise cells into domes with billowed
 edges. `light_cloud` takes two light probes toward the sun or moon
@@ -772,12 +776,15 @@ phase and a sky ambient, and rain darkens it. `march_clouds` visits the slabs in
 ray order with 18 steps each, fades clouds within 20-120 m of the camera and
 beyond 7 km, and stops once the ray is opaque. The fragment composites both
 marches in the order the ray meets them: clouds first looking down, the ground
-fog first looking up. `update_ground_fog` feeds the cover in
+fog first looking up. `gt_atmos::feed_ground_fog` (after `feed_zone_fog`, in `AtmosSystems::Fog`) feeds the cover in
 `GroundFog::clouds`, 0.3 on a clear day up to 0.6 in rain
 (`Weather::cloud`).
+The two feeds are ordered after the game's `ViewPlacement` set (the focus
+placement, after `OrbitCameraPlace`), so the mist and overview fade can use one
+camera/focus sample.
 
 The pass also draws the fog of war. Where the depth buffer meets unsurveyed
-ground (`shroud_at`: the survey mask at the hit, its edge wobbled), the ground
+ground (`shroud_at`, in Roadside's fragment: the overlay at the hit, its edge wobbled), the ground
 and the fog over it give way to opaque, drifting black smoke (`smoke_at`) under
 the clouds. Drawing it here rather than in the terrain and water shaders keeps
 it black from any height: Bevy's `render_sky` lays the atmosphere's aerial
@@ -1047,8 +1054,11 @@ it after a supported get-up or lifecycle reset.
 A dying body's motion (`Dying`, `player/animation/dying.rs`) is a pure curve per
 `DeathMotion`, laid over the clip by `DeathPoseSystems` in `PostUpdate`
 (`player/animation/death_rig.rs`). Bone names are a second asset contract: each
-mortal model carries a `DeathRig(Rig)` whose table names its bones by role, and
-`every_role_resolves_on_each_rig` reads them from the GLBs. A system writing a
+mortal model carries a `gt_anim::OverlayRig` (`death_rig(Rig)`) whose table
+names its bones by role, and `every_role_resolves_on_each_rig` reads them from
+the GLBs. `write_dying_poses` turns each `Dying` body's curve into a
+`gt_anim::RolePose` on the body; the crate's `OverlaySystems::{Capture, Lay}`
+hold and lay it (and give it back when the `RolePose` goes). A system writing a
 character model's root transform in `PostUpdate` must run before `DeathPoseSystems`.
 `player/death.rs` starts the motion on the body a `Died` names (`start_dying`,
 `motion(cause)`), freezes its clips, times it on the `DeathClock` (which stops
@@ -1327,15 +1337,15 @@ about two of every three 24 s slots, veering it a little while they blow.
 `Wind::seconds` (the flutter clock) drive every consumer:
 
 - `canopy::update_canopy_motion` leans trees downwind and stirs them,
-- `plants::bend_plants` writes the wind, now and a frame ago, into one storage
-  buffer shared by every plant material, read by `shaders/plant_wind.wesl`, a
+- `gt_atmos::bend_wind` (`AtmosSystems::Bend`) writes the wind, now and a frame ago, into one storage
+  buffer (`WindBuffer`) shared by every plant material, read by `shaders/plant_wind.wesl`, a
   vertex shader: each vertex moves by its height above the instance's origin
   (the root), so roots stay put and tips bend furthest; a motion-vector prepass
   (dormant: no camera runs one today) bends them again with last frame's wind. It runs while paused too,
   so their motion settles,
 - `plants::sway_full_plants` sways the nearest plant's full scan from its root
   (its scene keeps the scan's own materials),
-- `ground_fog::update_ground_fog` drifts the fog with the wind and churns it in
+- `gt_atmos::feed_ground_fog` drifts the fog with the wind and churns it in
   gusts,
 - `player::animation::swing_coat` swings coat bones when the rig has them
   (`rig_stalker.py --coat`; the soldier rig has none),
@@ -1353,7 +1363,7 @@ Useful query relationships:
 - the HUD reads `ZoneRun`,
 - FPS reads Bevy's smoothed frame-time diagnostic,
 - the position line reads the `Player` transform (the car carries it while driving),
-- the vehicle prompt checks `Seat::can_enter` (the car and the Institute
+- the vehicle prompt checks `gt_drive::Seat::can_enter` (`Seat` is the crate's, the car's is `CAR_SEAT`) (the car and the Institute
   carrier both carry a `Seat`; `interact_vehicle` boards the nearest open one);
   the same line shows F's stash-locker prompt within 2 m and a tip up to 4 m
   (`locker::Use::now`, `locker::tip`), after the vehicle prompt (an artifact
@@ -1609,7 +1619,7 @@ Important paths:
     `Assets::get_mut` on a material marks it changed, and Bevy re-extracts and
     re-specializes every mesh drawn with it. On the plants' materials that cut
     the frame rate from about 26 FPS to 7. Write only on a real change, or put
-    per-frame values in a shared `ShaderBuffer` (`plants::bend_plants`) or the
+    per-frame values in a shared `ShaderBuffer` (`gt_atmos`'s `bend_wind`) or the
     view globals.
 
 24. **Stream UHD scans and keep large meshes out of shared slabs.**
@@ -1998,6 +2008,24 @@ and its tiles are seamless (tested in the crate).
    (the forward pass defines `MOTION_VECTOR_PREPASS` too), or the upscaler smears
    the moving surface.
 
+## How to add a key
+
+A key the player may rebind is an action: add a `GameAction` variant and one row of `TABLE` in `player/controls.rs`
+(group, file name, label from `ui/text.rs`, today's key; a default may not be a key reserved for that action). Use `row` for
+mode-specific movement and `concurrent` for actions that must not share a key with either mode. The latter
+adds both movement groups as conflict scopes with `also_conflicts_with`, without changing its screen heading.
+A swap is refused if more than one conflicting holder exists or the exchanged key is invalid. Then read it in the system with `Res<Actions<GameAction>>` (`just_pressed`, `pressed`). A system that
+takes the press from the ones after it calls `actions.consume(..)` (it takes `ResMut`) in place of
+`ButtonInput::clear_just_pressed`, and a key another reader takes raw (the digits) hides its press from the actions
+bound to it with `controls::consume_key`. The actions are read in `PreUpdate` after `InputCapture`, so a note or a
+cut scene that takes the keyboard hides the keys from them too. The cut scene
+keeps the current Mute binding, after `SettingsSystems::Apply`. A cut scene entering after `PreUpdate`
+resets the cached actions as well in `begin_cutscene`, before gameplay reads them. A system that reads a `KeyboardInput` event orders
+itself `.after(SettingsSystems::Actions)`. A headless test app that runs a system reading actions adds
+`controls::test_actions()`. Fixed keyboard and pointer controls must be reserved in `controls.rs`. The map and rescue menu own the digits;
+`reserve_except` lets only forward roll use 2 and only back roll use 3.
+Name it in `controls_hint` (`ui/text.rs`), which still spells the default keys.
+
 ## How to add gameplay events
 
 Use Bevy messages for one-shot communication, matching the existing patterns:
@@ -2184,7 +2212,7 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 
 - **An NPC** (guard, townsperson, scientist) is its own entity with its own
   marker. Copy the nearest of `world/guards.rs` (fixed posts and beats) or
-  `world/townsfolk.rs` (roles walking routes).
+  `world/townsfolk.rs` (roles walking routes: a `WalkRoute` and a `Body` on `gt_npc`, the pauses and the kerb the game's).
 - **A companion** that the anomalies and the guns may kill (Arthur) is an NPC
   with `Mortal(Who)` and a `Stride`, not a second `Player`; Chapter 4's
   (`story/expedition/arthur.rs`) follows the stalker's recorded footstep trail
@@ -2330,8 +2358,8 @@ car's type exactly, so grep for `Vehicle` and `Carrier` to find each place:
 | What | Where | Why |
 |---|---|---|
 | Marker with `#[require(Seat)]`, spawned in `OnEnter(AppState::InGame)` | its own module under `player/vehicle/` | `Seat` is the shared contract: `interact_vehicle` (F), the HUD prompt and the Golden Sphere's reflections take any `Seat` |
-| Size, speeds, steering, ford depth, grip grade | constants beside the marker (the car's are at the top of `vehicle.rs`) | one place to tune |
-| Tyre contact points | `TIRE_POINTS` in `vehicle/contact.rs` for a new wheeled chassis | the car's are hard-coded there |
+| Size, speeds, steering, ford depth, grip grade | a `gt_drive::Build` beside the marker (the car's is `CAR_BUILD` at the top of `vehicle.rs`: `DriveRules::STOCK` and the model's `Chassis`) | one place to tune |
+| Tyre contact points | `Chassis::tires` (and the wheel travel, the crest probes) in the new `Build` | the car's are in `CAR_BUILD`; `gt_drive::sample` fits the four tyres |
 | Mass | a `Crusher` constant, like `CAR` | it flattens plants and knocks down anything lighter (`world/crush.rs`); without a `Weight` it never moves when hit |
 | Click-to-drive footprint | its arm in the router choice in `player/orders.rs` (`CAR` or `CARRIER_ROUTING`) | the A* grid depends on the hull's width and turning |
 | Engine sound | its arm in `sync_engine` (`src/audio/mod.rs`) and an `engine_load` | the engine loop pitches with load |
