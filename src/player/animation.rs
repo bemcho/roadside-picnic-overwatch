@@ -1365,6 +1365,8 @@ mod tests {
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(1.0 / 60.0));
+        // The actions are read in `PreUpdate`.
+        app.world_mut().run_schedule(PreUpdate);
         app.world_mut().run_schedule(Update);
 
         let distance = start.xz().distance(
