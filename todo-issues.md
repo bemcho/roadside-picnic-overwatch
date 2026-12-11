@@ -62,6 +62,35 @@ suggested fix.
   for the galosh (a lifeboat has none), and an "own rust" amount measured once per atlas
   and used as the growth's starting point.
 
+## Weathering round 1 delta-review nits (none blocking)
+
+- **What and how it shows:** the independent delta review of fix-4, fix-5 and h3
+  (`reports/review-delta.md`, Opus 5.5) accepted with nits, none fixed in round 1:
+  1. `across_the_face` (`assets/shaders/weathering/common.wesl` ~242-244) is a hard
+     `select` at |n.x| = |n.z|: a cordon panel at exactly 45 degrees could pick a
+     different coordinate per pixel (column stipple). Check whether any layout segment is
+     within 1e-4 rad of 45 degrees, or use the panel's along-wall lane.
+  2. `vertical_fbm` / `biplanar_fbm` average two independent noises over a 27 degree band of
+     azimuth (31.6-58.5), so a facade turned that far is wholly blended and its spread drops
+     by 0.71 (masonry's dirt columns about 19 % down to 10 %, streaks 35 % to 29 %), at
+     2 `fbm` per pixel. Cheap fix: divide the blended sum by `sqrt(sum of squared shares)`;
+     at least say "wide band", not "narrow corner band" (doc ~5045/5068).
+  3. The doc's "continuous ... slope under 2" holds away from the cube diagonals (near them
+     the shares turn through all three planes, slope about 1/theta); stale comments at
+     `common.wesl` ~70-71 and ~98-99.
+  4. The azimuth text pin (`src/world/weathering/shared.rs` ~498-532) leaves out
+     `cutaway.wesl` and catches only the literals `dot(world.xz` / `side` / `atan`; the
+     `plane_shares` pin does not pin the final renormalisation or the epsilon.
+  5. `RUST_RATIO_MAX` also caps the model's own rust and wrecks' set texels (docs
+     ~5172-5173 and the `hull.wesl` ~132 comment say "the grown rust"); the doc's "a quarter
+     to a third" for the upper body is "a third to a half" (7/14, 14/43, 25/76 %).
+  6. The derivative test (`tests/terrain_shader.rs` ~449-469) checks the callers of the
+     shell's own functions only; a library function that wraps `band`/`stripes`/`grating`
+     would pass. It is an `#[ignore]` test: the gate does not run it, `pwq test --test
+     terrain_shader --ignored` does.
+- **Found:** 2026-12-11, weathering round 1 review-delta.
+- **Fix:** each is a few lines; take 1 and 2 together with a walk of a 45 degree facade.
+
 ## Out-of-memory recovery leaves a dropped scan's parts in the upload queue
 
 - **What:** `gt_stream::recover_from_out_of_memory` (`plugin/recovery.rs` in the
