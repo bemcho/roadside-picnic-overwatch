@@ -67,23 +67,6 @@ suggested fix.
 - **Fix:** read the `Bend` users, reword the comment to what it does now (name `gt_vfx`
   and `zone/wreck.rs`) or delete the "design 4" pointer.
 
-## Per-model flags for the hull look: glass and own-rust
-
-- **What and how it shows:** `metal_paint` tells glass, rubber and leaves from paint by the
-  atlas colour only (weathering round 1, fix-3 and fix-5). Measured over the vehicle
-  atlases (`reports/2026-12-10-procedural-buildings-round1/fix-5/b3-atlas-table.csv`): the
-  galosh's dark and mid blue-grey (14.8 % of its surface) and the sedan's blue-grey door
-  paint in speckles (about 2.2 % of its atlas) still read as glass, so they take no grown
-  rust, chips or wreck state; the grown rust does not look at how much rust the scan
-  already has, so a rusty scan still grows the same amount (the amount is lowered and its
-  tone capped, but the starting point is not the model's own rust).
-- **Where:** `assets/shaders/weathering/hull.wesl` (`metal_paint`, `rust_cover`),
-  `src/world/weathering/hull.rs`.
-- **Found:** 2026-12-10, weathering round 1 review-hull and fix-5.
-- **Fix:** a per-model (or per-look) flag from Rust in the `HullMetal` extension: "no glass"
-  for the galosh (a lifeboat has none), and an "own rust" amount measured once per atlas
-  and used as the growth's starting point.
-
 ## Weathering round 1 delta-review nits (none blocking)
 
 - **What and how it shows:** the independent delta review of fix-4, fix-5 and h3
