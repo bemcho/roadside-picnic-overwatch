@@ -6,7 +6,7 @@ import gt_surface::plugin::filter::{
     band, grating, groove, inside, line_cover, roughen, shows, specular_aa, stripes,
 };
 import gt_surface::plugin::noise::{fbm, hash2, worley};
-import gt_surface::plugin::wet::{hollow_at, puddle_cover, puddle_rim, ripples, wet_surface};
+import gt_surface::plugin::wet::{hollow_at, puddle_cover, puddle_rim, ripples, wet_surface, Wetted};
 // The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
 @if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
 
@@ -148,6 +148,17 @@ const RUST: vec3<f32> = vec3<f32>(0.26, 0.095, 0.03);
 const STREAK_TINT: vec3<f32> = vec3<f32>(0.62, 0.38, 0.26);
 // Rust streaks run in columns this wide.
 const STREAK_COLUMN: f32 = 0.05;
+// Streaks show only where a pixel (meters) is finer than this: full under the first, none past the second.
+const STREAK_FADE_FROM: f32 = 0.003;
+const STREAK_FADE_TO: f32 = 0.004;
+// One octave of noise spreads 0.176 (the standard deviation of `gnoise`; octaves of amplitude 1, 1/2,
+// 1/4) where two spread 0.197 and three 0.202: a noise that dropped its finer octaves is scaled by
+// the ratio, so the share above and below its thresholds (the damp patches, the large chips) stays
+// near what it was. The floor's noises had three octaves (1.146, kept at 1.14), the wall's two (1.118).
+const FLOOR_OCTAVE_GAIN: f32 = 1.14;
+const WALL_OCTAVE_GAIN: f32 = 1.12;
+// The height above which no rust streak starts from a chip (see `rust_streaks`).
+const CHIP_STREAK_TOP: f32 = 0.6;
 // Paint barely drinks: how much the rain darkens it.
 const PAINT_POROSITY: f32 = 0.2;
 
@@ -205,54 +216,90 @@ fn car_tracks(p: vec2<f32>) -> f32 {
     return (1.0 - smoothstep(0.1, 0.32, abs(abs(across) - TRACK_HALF))) * ends;
 }
 
+// Where the oil clusters have faded to less than this, there is no spot worth the Worley search
+// (at most 5 % of the cells would hold one, 3.8 m from the bay or the stand; about three small
+// spots of the whole hall lie beyond).
+const OIL_FAR: f32 = 0.05;
+
 // Oil spots (Worley cells with a random few holding one), common near the bay
 // and the repair stand, rare elsewhere. `w` is the pixel's footprint; the
 // edges stay soft at 2 cm.
 fn oil_spots(p: vec2<f32>, w: f32) -> f32 {
-    let cells = worley(p / OIL_CELL);
     let to_bay = p - bay_pose.xy;
     let to_stand = p - REPAIR_STAND;
     let cluster = max(
         exp(-dot(to_bay, to_bay) / (OIL_REACH * OIL_REACH)),
         exp(-dot(to_stand, to_stand) / (OIL_REACH * OIL_REACH)),
     );
+    if cluster < OIL_FAR {
+        return 0.0;
+    }
+    let cells = worley(p / OIL_CELL);
     let present = step(cells.random.x, 0.85 * cluster);
     let radius = mix(0.1, 0.3, cells.random.y);
     return present * shows(0.06, w) * inside((cells.near - radius) * OIL_CELL, max(w, 0.02));
 }
 
+// What the floor's antialiased marks cover at a point: today's lines and bay, the hazard band
+// and its stripes, the trench grate and its bars. They take derivatives (`fwidth`), so
+// `floor_paint` runs for every fragment, in uniform control flow, and `floor_surface` reads it.
+struct FloorPaint {
+    lines: f32,
+    hazard: f32,
+    hazard_stripes: f32,
+    grate: f32,
+    bars: f32,
+}
+
+@if(SURFACE_PROCEDURAL)
+fn floor_paint(p: vec2<f32>) -> FloorPaint {
+    let in_door = band(p.x, DOOR_HALF_WIDTH);
+    var paint: FloorPaint;
+    paint.lines = max(max(walkway(p, WEST_WALKWAY), walkway(p, EAST_WALKWAY)), bay(p));
+    paint.hazard = band(p.y - 0.5 * (HAZARD.x + HAZARD.y), 0.5 * (HAZARD.y - HAZARD.x)) * in_door;
+    paint.hazard_stripes = stripes((p.x + p.y) / 0.6);
+    paint.grate = band(p.y - 0.5 * (GRATE.x + GRATE.y), 0.5 * (GRATE.y - GRATE.x))
+        * band(p.x, DOOR_HALF_WIDTH - 0.8);
+    paint.bars = grating(p, 0.08, 0.015);
+    return paint;
+}
+
+// The plate's tread normal from its map's bump (a raw sample, 0 to 1 rescaled to -1 to 1). The
+// normal map's +x runs along world +X and its +y along -Z. The bump's length is what the mips
+// lost of the tread.
+fn tread_of(bump: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(bump.x, bump.z, -bump.y) / max(length(bump), 0.05);
+}
+
+fn plate_bump(uv: vec2<f32>, uv_dx: vec2<f32>, uv_dy: vec2<f32>) -> vec3<f32> {
+    return textureSampleGrad(plate_normal, plate_normal_sampler, uv, uv_dx, uv_dy).rgb * 2.0 - 1.0;
+}
+
 // The worn steel floor: the baked plates, each plate with its own tone and
 // wear, polished along the car's tracks and the walkways, dirt in the grooves
 // (more toward the walls and the door), oil under the bay and the stand, rust
-// in the damp, today's lines, bay, hazard band and grate worn by the same mask,
-// and rain blown in at the door standing in the grooves. It takes derivatives,
-// so call it in uniform control flow.
+// in the damp, today's lines, bay, hazard band and grate (`paint`) worn by the same mask,
+// and rain blown in at the door standing in the grooves. It takes no derivative
+// (`p_dx` and `p_dy` are the fragment's, taken in uniform control flow), so it may run in a branch.
 //
 // Today's (classic) floor: steel plates, cooler and less brown than the swatch,
 // with a worn sheen, then the yellow lines, the hazard band and the trench
 // grate, from the old 128 px maps.
 @if(SURFACE_PROCEDURAL)
-fn floor_surface(p: vec2<f32>) -> FloorSurface {
-    // What takes a derivative comes first: the maps, the paint and the
-    // footprint. The live layers after it branch.
+fn floor_surface(p: vec2<f32>, p_dx: vec2<f32>, p_dy: vec2<f32>, paint: FloorPaint) -> FloorSurface {
     let uv = p / PLATE_TILE;
-    let tex = textureSample(plate_albedo, plate_albedo_sampler, uv).rgb;
-    let maps = textureSample(plate_surface, plate_surface_sampler, uv);
-    let bump = textureSample(plate_normal, plate_normal_sampler, uv).rgb * 2.0 - 1.0;
-    let sharp = max(length(bump), 0.05);
-    // The normal map's +x runs along world +X and its +y along -Z. Its length
-    // is what the mips lost of the tread.
-    let tread_normal = vec3<f32>(bump.x, bump.z, -bump.y) / sharp;
-    let normal_dx = dpdx(tread_normal);
-    let normal_dy = dpdy(tread_normal);
-    let w = max(fwidth(p).x, fwidth(p).y);
-    let lines = max(max(walkway(p, WEST_WALKWAY), walkway(p, EAST_WALKWAY)), bay(p));
-    let in_door = band(p.x, DOOR_HALF_WIDTH);
-    let hazard = band(p.y - 0.5 * (HAZARD.x + HAZARD.y), 0.5 * (HAZARD.y - HAZARD.x)) * in_door;
-    let grate = band(p.y - 0.5 * (GRATE.x + GRATE.y), 0.5 * (GRATE.y - GRATE.x))
-        * band(p.x, DOOR_HALF_WIDTH - 0.8);
-    let hazard_stripes = stripes((p.x + p.y) / 0.6);
-    let bars = grating(p, 0.08, 0.015);
+    let uv_dx = p_dx / PLATE_TILE;
+    let uv_dy = p_dy / PLATE_TILE;
+    let tex = textureSampleGrad(plate_albedo, plate_albedo_sampler, uv, uv_dx, uv_dy).rgb;
+    let maps = textureSampleGrad(plate_surface, plate_surface_sampler, uv, uv_dx, uv_dy);
+    let bump = plate_bump(uv, uv_dx, uv_dy);
+    let tread_normal = tread_of(bump);
+    let w = max(abs(p_dx.x) + abs(p_dy.x), abs(p_dx.y) + abs(p_dy.y));
+    let lines = paint.lines;
+    let hazard = paint.hazard;
+    let grate = paint.grate;
+    let hazard_stripes = paint.hazard_stripes;
+    let bars = paint.bars;
 
     // The plate's own luck: tone within 8 %, some plates newer.
     let cell = plate_cell(p);
@@ -269,8 +316,8 @@ fn floor_surface(p: vec2<f32>) -> FloorSurface {
     let toward_edges = max(near_door, 1.0 - smoothstep(0.0, 5.0, from_wall));
     let blown = (1.0 - smoothstep(RAIN_REACH - 1.0, RAIN_REACH, behind_door))
         * (1.0 - smoothstep(0.0, 1.5, off_door));
-    let broad = fbm(p, 6.0, 3, w).x;
-    let fine = fbm(p + 13.0, 0.4, 3, w).x;
+    let broad = FLOOR_OCTAVE_GAIN * fbm(p, 6.0, 1, w).x;
+    let fine = FLOOR_OCTAVE_GAIN * fbm(p + 13.0, 0.4, 1, w).x;
     let traffic = max(car_tracks(p), 0.6 * max(walkway_lane(p, WEST_WALKWAY), walkway_lane(p, EAST_WALKWAY)));
     let polished = saturate(traffic * (1.0 + 0.8 * fine));
     let worn = saturate(mix(0.1, 0.45, luck.y) * (1.0 - fresh) + 0.75 * polished);
@@ -288,9 +335,13 @@ fn floor_surface(p: vec2<f32>) -> FloorSurface {
     var metallic = 0.1;
 
     // Rust, only where it is damp, and not on the polished.
+    // Nowhere else, so the noise is not even sampled there.
     let damp = max(near_door, near_wall);
-    let rust_patch = smoothstep(0.0, 0.18, fbm(p + 71.0, 1.4, 3, w).x + 0.2 * damp);
-    let rust = damp * rust_patch * (0.35 + 0.65 * cavity) * (1.0 - polished);
+    var rust = 0.0;
+    if damp > 0.0 {
+        let rust_patch = smoothstep(0.0, 0.18, FLOOR_OCTAVE_GAIN * fbm(p + 71.0, 1.4, 1, w).x + 0.2 * damp);
+        rust = damp * rust_patch * (0.35 + 0.65 * cavity) * (1.0 - polished);
+    }
     color = mix(color, FLOOR_RUST, 0.8 * rust);
     roughness = mix(roughness, 0.85, rust);
     metallic = mix(metallic, 0.0, rust);
@@ -327,14 +378,21 @@ fn floor_surface(p: vec2<f32>) -> FloorSurface {
     roughness = mix(roughness, mix(1.0, 0.45, bars), grate);
     metallic = mix(metallic, 0.8 * bars, grate);
 
-    // What the tread's mips and its turning normal take from the highlight is
-    // given back to the roughness, before the water, which stays mirror-flat.
+    // What the tread's mips take from the highlight is given back to the roughness (Toksvig), before
+    // the water, which stays mirror-flat. The floor has no other specular antialiasing: the tread's
+    // turn over a pixel is not read (two taps were dropped, H2), and the flat floor's geometric
+    // normal does not turn.
     let lost = 0.5 * max(1.0 - length(bump), 0.0) / max(length(bump), 0.1);
-    roughness = specular_aa(roughen(roughness, lost), normal_dx, normal_dy);
+    roughness = roughen(roughness, lost);
 
     // Rain blown in at the door stands in the grooves.
     let standing = saturate(surface_weather.y * blown * smoothstep(0.5, 0.85, cavity));
-    let wetted = wet_surface(color, roughness, tread_normal, STEEL_POROSITY, surface_weather.x * blown, standing);
+    // Away from the door nothing is wet or standing, and `wet_surface` would leave the surface as it
+    // is (to float rounding: its `pow(c, 1.0)` and `normalize`).
+    var wetted = Wetted(color, roughness, tread_normal);
+    if blown > 0.0 {
+        wetted = wet_surface(color, roughness, tread_normal, STEEL_POROSITY, surface_weather.x * blown, standing);
+    }
     return FloorSurface(wetted.albedo, wetted.roughness, metallic, wetted.normal, maps.r);
 }
 
@@ -400,8 +458,8 @@ fn shell_uv(in: VertexOutput) -> vec2<f32> {
 }
 
 // How damp the wall is at `q` (along, up) meters: patches of it, more near the floor. 0 to 1.
-fn dampness(q: vec2<f32>, height: f32, octaves: i32, w: f32) -> f32 {
-    let patches = fbm(q + vec2<f32>(41.0, 17.0), 3.0, octaves, w).x + 0.5;
+fn dampness(q: vec2<f32>, height: f32, octaves: i32, gain: f32, w: f32) -> f32 {
+    let patches = gain * fbm(q + vec2<f32>(41.0, 17.0), 3.0, octaves, w).x + 0.5;
     return smoothstep(0.5, 0.8, patches + 0.3 * (1.0 - smoothstep(0.0, 2.0, height)));
 }
 
@@ -414,7 +472,7 @@ fn chip_chance(
     let at_seam = 1.0 - smoothstep(0.0, 0.15, seam_gap);
     let kick = 1.0 - smoothstep(0.4, 0.9, height);
     let fray = max(max(0.6 * at_seam, 0.5 * kick), max(0.7 * door, 0.4 * damp));
-    let scatter = fbm(q + vec2<f32>(7.0, 53.0), 0.35, 2, w).x + 0.5;
+    let scatter = WALL_OCTAVE_GAIN * fbm(q + vec2<f32>(7.0, 53.0), 0.35, 1, w).x + 0.5;
     let large = smoothstep(0.62, 0.8, scatter);
     return saturate((0.012 + 0.22 * fray) * mix(0.4, 1.6, scatter) + 0.4 * large * fray);
 }
@@ -434,20 +492,47 @@ fn streak_below(q: vec2<f32>, origin_y: f32, w: f32) -> f32 {
 
 // The share of rust streaks at `q`: from the damp stretches of the horizontal seam above it, and
 // from the damp spots above it where the paint is likely to have chipped. Only a few columns
-// carry one (their hash), and none runs where nothing is damp.
+// carry one (their hash), and none runs where nothing is damp. A streak is a thin line, so most
+// pixels lie on none: the gates, which cost noise, are looked at only where one passes.
 fn rust_streaks(q: vec2<f32>, w: f32) -> f32 {
-    let column_x = (floor(q.x / STREAK_COLUMN) + 0.5) * STREAK_COLUMN;
+    let column = floor(q.x / STREAK_COLUMN);
+    let column_x = (column + 0.5) * STREAK_COLUMN;
     let seam_y = ceil(q.y / PANEL.y) * PANEL.y;
-    let seam_gate = smoothstep(0.6, 0.75, dampness(vec2<f32>(column_x, seam_y), seam_y, 1, w))
-        * step(0.6, hash2(vec2<f32>(floor(q.x / STREAK_COLUMN), seam_y) + 11.0).x);
-    // A row of possible chips every 0.45 m up the wall.
+    var from_seam = streak_below(q, seam_y, w);
+    if from_seam > 0.0 {
+        // The hash says whether the column carries a streak at all; the noise is for the ones that do.
+        let carries = step(0.6, hash2(vec2<f32>(column, seam_y) + 11.0).x);
+        var damp_gate = 0.0;
+        if carries > 0.0 {
+            damp_gate = smoothstep(0.6, 0.75, dampness(vec2<f32>(column_x, seam_y), seam_y, 1, 1.0, w));
+        }
+        from_seam *= carries * damp_gate;
+    }
+    // A row of possible chips every 0.45 m up the wall. The gate below needs a chance above 0.35,
+    // which the kick zone's 0.5 reaches (with the damp and the scatter) in the row at 0.45 m. From
+    // 0.9 m up the fray is at most 0.4 and the chance reaches 0.35 only where the one-octave noise
+    // is 3.8 sigma out (scatter >= 1.25, noise >= 0.67; a 4 million point count found 2 in 100,000),
+    // and the gate is then at most 0.23: the rows above 0.6 m run nothing and lose about a quarter
+    // of one faint streak over the hall's roughly 44,000 origins up there.
     let chip_y = (floor(q.y / 0.45) + 1.0) * 0.45;
-    let origin = vec2<f32>(column_x, chip_y);
-    let origin_damp = dampness(origin, chip_y, 1, w);
-    let chip_gate = smoothstep(0.35, 0.5, chip_chance(origin, chip_y, 1.0, 0.0, origin_damp, w))
-        * smoothstep(0.5, 0.7, origin_damp)
-        * step(0.7, hash2(vec2<f32>(floor(q.x / STREAK_COLUMN), chip_y) + 23.0).y);
-    return max(seam_gate * streak_below(q, seam_y, w), chip_gate * streak_below(q, chip_y, w));
+    var from_chip = 0.0;
+    if chip_y < CHIP_STREAK_TOP {
+        from_chip = streak_below(q, chip_y, w);
+    }
+    if from_chip > 0.0 {
+        let carries = step(0.7, hash2(vec2<f32>(column, chip_y) + 23.0).y);
+        var chip_gate = 0.0;
+        if carries > 0.0 {
+            let origin = vec2<f32>(column_x, chip_y);
+            let origin_damp = dampness(origin, chip_y, 1, 1.0, w);
+            let damp_gate = smoothstep(0.5, 0.7, origin_damp);
+            if damp_gate > 0.0 {
+                chip_gate = smoothstep(0.35, 0.5, chip_chance(origin, chip_y, 1.0, 0.0, origin_damp, w)) * damp_gate;
+            }
+        }
+        from_chip *= chip_gate;
+    }
+    return max(from_seam, from_chip);
 }
 
 // The gradient of a quantity over the surface, from its screen derivatives (Mikkelsen's surface
@@ -461,30 +546,71 @@ fn surface_gradient(
     return (d_value_x * r1 + d_value_y * r2) * (sign(det) / max(abs(det), 1.0e-12));
 }
 
-// The painted walls, the scan's lumps traded for the paint set and the live layers.
+// What the screen's derivatives say about a fragment. All of them are taken at the top of the
+// fragment, in uniform control flow, so the layers may run in a branch (a derivative there is
+// invalid): `world_*` are the world position's, `lit_*` the lit normal's, and the shell's own UV
+// (where the grime mask lies) comes with its pair.
+struct Screen {
+    world_dx: vec3<f32>,
+    world_dy: vec3<f32>,
+    lit_dx: vec3<f32>,
+    lit_dy: vec3<f32>,
+    grime_uv: vec2<f32>,
+    grime_dx: vec2<f32>,
+    grime_dy: vec2<f32>,
+}
+
+// The coordinate the wall runs along: x on the walls that face along z, else z.
+fn wall_along(local: vec3<f32>, normal: vec3<f32>) -> f32 {
+    return select(local.x, local.z, abs(normal.x) > abs(normal.z));
+}
+
+// The kick band at the walls' foot: x its cover and y its stripes. They take derivatives, so
+// this runs for every fragment, in uniform control flow, like `floor_paint`.
+@if(SURFACE_PROCEDURAL)
+fn wall_kick(local: vec3<f32>, normal: vec3<f32>) -> vec2<f32> {
+    return vec2<f32>(
+        band(local.y - 0.5 * KICK_BAND, 0.5 * KICK_BAND),
+        stripes((wall_along(local, normal) + local.y) / 0.5),
+    );
+}
+
+// The painted walls, the scan's lumps traded for the paint set and the live layers. It takes no
+// derivative (`screen` and `kick` come from the top of the fragment), so it may run in a branch.
 @if(SURFACE_PROCEDURAL)
 fn wall_surface(
-    in: VertexOutput, local: vec3<f32>, normal: vec3<f32>, lit_normal: vec3<f32>, base: vec3<f32>,
+    local: vec3<f32>, normal: vec3<f32>, lit_normal: vec3<f32>, screen: Screen, kick: vec2<f32>,
 ) -> Wall {
-    // The derivatives first: all of this runs for every fragment, in uniform control flow.
-    let along = select(local.x, local.z, abs(normal.x) > abs(normal.z));
+    let along_z = abs(normal.x) > abs(normal.z);
+    let along = select(local.x, local.z, along_z);
     let q = vec2<f32>(along, local.y);
-    let world_dx = dpdx(in.world_position.xyz);
-    let world_dy = dpdy(in.world_position.xyz);
-    let w = max(length(world_dx), length(world_dy));
+    // The wall's own (along, up) derivatives, and its footprint.
+    let q_dx = vec2<f32>(select(screen.world_dx.x, screen.world_dx.z, along_z), screen.world_dx.y);
+    let q_dy = vec2<f32>(select(screen.world_dy.x, screen.world_dy.z, along_z), screen.world_dy.y);
+    let w = max(length(screen.world_dx), length(screen.world_dy));
     // Image rows run down, so the map's up is the wall's up.
     let uv = vec2<f32>(along, -local.y) / PAINT_TILE;
-    let uv_dx = dpdx(uv);
-    let uv_dy = dpdy(uv);
+    let uv_dx = vec2<f32>(q_dx.x, -q_dx.y) / PAINT_TILE;
+    let uv_dy = vec2<f32>(q_dy.x, -q_dy.y) / PAINT_TILE;
     let paint = textureSampleGrad(paint_albedo, paint_sampler, uv, uv_dx, uv_dy).rgb;
-    let micro = textureSampleGrad(paint_normal, paint_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
+    let micro_tap = textureSampleGrad(paint_normal, paint_sampler, uv, uv_dx, uv_dy).xyz * 2.0 - 1.0;
+    let micro = micro_tap.xy;
     let maps = textureSampleGrad(paint_surface, paint_sampler, uv, uv_dx, uv_dy);
+    // The chip field one pixel along x and along y: its turn over the pixel. Only a pixel the coarse
+    // chips still resolve (`grain`) uses it: past that the chips are the share chipped, `chance`.
     let field = maps.a;
-    let field_step = max(fwidth(field), CHIP_EDGE_MIN);
+    let grain = shows(CHIP_GRAIN, w);
+    var field_turn = vec2<f32>(0.0);
+    if grain > 0.0 {
+        let field_x = textureSampleGrad(paint_surface, paint_sampler, uv + uv_dx, uv_dx, uv_dy).a;
+        let field_y = textureSampleGrad(paint_surface, paint_sampler, uv + uv_dy, uv_dx, uv_dy).a;
+        field_turn = vec2<f32>(field_x - field, field_y - field);
+    }
+    let field_step = max(abs(field_turn.x) + abs(field_turn.y), CHIP_EDGE_MIN);
 
     // The scan's own tone survives only as a slow grime, plus or minus GRIME_RANGE; the foot of
     // the wall is darker still.
-    let mask = textureSample(shell_grime, grime_sampler, shell_uv(in)).r;
+    let mask = textureSampleGrad(shell_grime, grime_sampler, screen.grime_uv, screen.grime_dx, screen.grime_dy).r;
     let toward_floor = 1.0 - 0.45 * (1.0 - smoothstep(0.2, 1.4, local.y));
     let grime = (1.0 + GRIME_RANGE * (2.0 * mask - 1.0)) * toward_floor;
 
@@ -500,25 +626,35 @@ fn wall_surface(
     // it is the share chipped (the mip-blurred field under-counts the fine chips of 6 to 25 mm).
     let door = (1.0 - smoothstep(0.0, 1.5, abs(abs(local.x) - DOOR_HALF_WIDTH)))
         * smoothstep(12.0, 14.0, local.z);
-    let damp = dampness(q, local.y, 2, w);
+    let damp = dampness(q, local.y, 1, WALL_OCTAVE_GAIN, w);
     let chance = chip_chance(q, local.y, seam_gap, door, damp, w);
     let excess = chance - field;
-    let grain = shows(CHIP_GRAIN, w);
     let lost = mix(chance, smoothstep(-field_step, field_step, excess), grain);
     let bare = mix(
         saturate(chance - PRIMER_RING),
         smoothstep(PRIMER_RING - field_step, PRIMER_RING + field_step, excess),
         grain,
     );
-    // The edge of the paint's layer, from the chip mask's own derivatives.
-    let edge = surface_gradient(world_dx, world_dy, normal, dpdx(lost), dpdy(lost));
+    // The edge of the paint's layer: where `lost` turns, the field turns it (the chance varies
+    // slowly beside it), by the smoothstep's slope.
+    let across_edge = saturate(0.5 * excess / field_step + 0.5);
+    let edge_slope = -grain * 3.0 * across_edge * (1.0 - across_edge) / field_step;
+    let edge = surface_gradient(
+        screen.world_dx, screen.world_dy, normal, edge_slope * field_turn.x, edge_slope * field_turn.y,
+    );
 
     // Colour: the paint, grimed, streaked by rust below damp chips and seams, over the kick band;
     // then the chips: a primer ring (oxide or grey, by place), bare steel, and rust in the large
     // chips of the damp.
     var color = paint * grime;
-    color = mix(color, color * STREAK_TINT, 0.7 * rust_streaks(q, w));
-    color = mix(color, kick_band(along, local.y), band(local.y - 0.5 * KICK_BAND, 0.5 * KICK_BAND));
+    // A streak is a line a few millimeters wide: it is drawn only where a pixel is under 4 mm,
+    // faded in from 3 mm so no edge shows on a receding wall. `w` is the world footprint, so the
+    // gate holds in the unfiltered build too (the shimmer control draws no streaks either).
+    let streak_show = 1.0 - smoothstep(STREAK_FADE_FROM, STREAK_FADE_TO, w);
+    var streaks = 0.0;
+    if streak_show > 0.0 { streaks = streak_show * rust_streaks(q, w); }
+    color = mix(color, color * STREAK_TINT, 0.7 * streaks);
+    color = mix(color, mix(HAZARD_BLACK, SAFETY_YELLOW * 0.8, kick.y), kick.x);
     color *= 1.0 - 0.5 * seam;
     let rust = bare * damp * smoothstep(0.25, 0.5, chance);
     let primer = mix(PRIMER_GREY, PRIMER_OXIDE, step(0.5, hash2(floor(q / 0.6)).x));
@@ -529,17 +665,41 @@ fn wall_surface(
     let metallic = bare * (1.0 - rust) * 0.9;
 
     // The lit normal: the scan's, the paint's grain, the seam grooves and the paint's edge.
-    let across = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(normal.x) > abs(normal.z));
+    let across = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), along_z);
     let tangent = normalize(across - normal * dot(across, normal));
     let up_raw = vec3<f32>(0.0, 1.0, 0.0) - normal * normal.y;
     let up = up_raw * inverseSqrt(max(dot(up_raw, up_raw), 1.0e-4));
     var n = lit_normal + tangent * (micro.x - seam_x.y) + up * (micro.y - seam_y.y);
     n = normalize(n + PAINT_THICKNESS * edge);
-    roughness = specular_aa(roughness, dpdx(n), dpdy(n));
+    // How the normal turns over a pixel: the scan's, and the seam grooves' slopes a pixel along
+    // (the paint's grain is mip-filtered, and the edge's step is a fraction of a millimeter).
+    // A groove has no slope beyond its width, so away from a seam these are zero and not called.
+    let seam_wide = max(SEAM_HALF, w);
+    var seam_dx = vec2<f32>(0.0);
+    var seam_dy = vec2<f32>(0.0);
+    if abs(to_seam.x) < seam_wide + max(abs(q_dx.x), abs(q_dy.x)) {
+        seam_dx.x = groove(to_seam.x + q_dx.x, SEAM_HALF, SEAM_DEPTH, w).y - seam_x.y;
+        seam_dy.x = groove(to_seam.x + q_dy.x, SEAM_HALF, SEAM_DEPTH, w).y - seam_x.y;
+    }
+    if abs(to_seam.y) < seam_wide + max(abs(q_dx.y), abs(q_dy.y)) {
+        seam_dx.y = groove(to_seam.y + q_dx.y, SEAM_HALF, SEAM_DEPTH, w).y - seam_y.y;
+        seam_dy.y = groove(to_seam.y + q_dy.y, SEAM_HALF, SEAM_DEPTH, w).y - seam_y.y;
+    }
+    let n_dx = screen.lit_dx - tangent * seam_dx.x - up * seam_dx.y;
+    let n_dy = screen.lit_dy - tangent * seam_dy.x - up * seam_dy.y;
+    // The paint's micro-normal, which the lit normal takes in full and is metallic where chipped
+    // (spec 4's Toksvig): the tap's length is what filtering left of it, `(1 - l) / l`.
+    let micro_length = clamp(length(micro_tap), 0.5, 1.0);
+    roughness = specular_aa(roughen(roughness, (1.0 - micro_length) / micro_length), n_dx, n_dy);
 
     // Rain darkens the paint and glosses it on the shell's outer faces only: the hall is dry.
     let outer = smoothstep(0.1, 0.5, dot(normal.xz, local.xz) / max(length(local.xz), 1.0));
-    let wetted = wet_surface(color, roughness, n, PAINT_POROSITY, surface_weather.x * outer, 0.0);
+    // Dry weather, or the inside of the hall: nothing to wet (`wet_surface` would change nothing but
+    // float rounding).
+    var wetted = Wetted(color, roughness, n);
+    if surface_weather.x * outer > 0.0 {
+        wetted = wet_surface(color, roughness, n, PAINT_POROSITY, surface_weather.x * outer, 0.0);
+    }
 
     var wall: Wall;
     wall.color = wetted.albedo;
@@ -565,21 +725,11 @@ fn wall_surface(
     return wall;
 }
 
-// The wall's normal where it is a wall. Classic leaves the scan's.
-@if(SURFACE_PROCEDURAL)
-fn with_wall_detail(lit_normal: vec3<f32>, wall: Wall, on_wall: f32) -> vec3<f32> {
-    return normalize(mix(lit_normal, wall.normal, on_wall));
-}
-@else
+// The wall's normal and occlusion in a classic shell: the scan's own.
 fn with_wall_detail(lit_normal: vec3<f32>, wall: Wall, on_wall: f32) -> vec3<f32> {
     return lit_normal;
 }
 
-@if(SURFACE_PROCEDURAL)
-fn wall_occlusion(wall: Wall, on_wall: f32) -> f32 {
-    return mix(1.0, wall.occlusion, on_wall);
-}
-@else
 fn wall_occlusion(wall: Wall, on_wall: f32) -> f32 {
     return 1.0;
 }
@@ -640,7 +790,10 @@ fn apron_concrete(p: vec2<f32>, world: vec2<f32>, w: f32, dx: vec2<f32>, dy: vec
     );
 
     // Cracks: the baked field where a macro layer lets a few of them show.
-    let broken = smoothstep(CRACK_GATE.x, CRACK_GATE.y, fbm(p + 23.0, 3.0, 3, w).x);
+    var broken = 0.0;
+    if maps.a > 0.0 {
+        broken = smoothstep(CRACK_GATE.x, CRACK_GATE.y, fbm(p + 23.0, 3.0, 3, w).x);
+    }
     let crack = maps.a * broken;
     if crack > 0.0 {
         // A crack is a groove: the normal leans down its two sides, as far as a pixel resolves it.
@@ -653,11 +806,19 @@ fn apron_concrete(p: vec2<f32>, world: vec2<f32>, w: f32, dx: vec2<f32>, dy: vec
     }
 
     // The car's tyres, rubbing the slabs dark and smooth where it drives out.
-    let tyres = apron_tracks(p, fbm(p + 5.0, 2.2, 3, w).x) * saturate(0.6 + 3.0 * fbm(p, 0.4, 3, w).x);
+    // The tyres' band is TRACK_HALF_GAUGE either side of the bay's middle, 0.45 m wide and wandering
+    // by at most 0.3 times the noise: beyond 0.9 m from a track it is 0 and its noises are not read.
+    var tyres = 0.0;
+    if abs(abs(p.x - bay_pose.x) - TRACK_HALF_GAUGE) < 0.9 {
+        tyres = apron_tracks(p, fbm(p + 5.0, 2.2, 3, w).x) * saturate(0.6 + 3.0 * fbm(p, 0.4, 3, w).x);
+    }
     // Dirt along the front wall's foot, off the door.
     let foot = (1.0 - smoothstep(0.0, 0.9, p.y - APRON_Z))
         * smoothstep(DOOR_HALF_WIDTH - 0.3, DOOR_HALF_WIDTH + 0.3, abs(p.x));
-    let dirt = saturate(foot * (0.6 + 1.6 * fbm(p + 13.0, 0.8, 3, w).x));
+    var dirt = 0.0;
+    if foot > 0.0 {
+        dirt = saturate(foot * (0.6 + 1.6 * fbm(p + 13.0, 0.8, 3, w).x));
+    }
     let oil = apron_oil(p, w);
 
     var color = grain * (1.0 - 0.4 * tyres);
@@ -695,25 +856,34 @@ fn apron_concrete(p: vec2<f32>, world: vec2<f32>, w: f32, dx: vec2<f32>, dy: vec
     return apron;
 }
 
-// `deck`, with the concrete apron laid over it past the door. `w` is the pixel's footprint in
-// meters, `dx` and `dy` the screen derivatives of `p`.
+// The floor of the hall and the yard: the steel plates, and the concrete apron laid over them
+// past the door. `world` is the fragment's world xz, `screen` its derivatives and `paint` the
+// floor's antialiased marks, both from the top of the fragment. Only the layers a pixel shows
+// run: the plates stay out where the apron covers them whole, and the apron out of the hall.
 @if(SURFACE_PROCEDURAL)
-fn apron_over(
-    deck: FloorSurface, p: vec2<f32>, world: vec2<f32>, w: f32, dx: vec2<f32>, dy: vec2<f32>,
-) -> FloorSurface {
-    let weight = saturate((p.y - APRON_Z) / max(w, 0.002) + 0.5);
-    if weight <= 0.0 {
-        return deck;
+fn deck_surface(p: vec2<f32>, world: vec2<f32>, screen: Screen, paint: FloorPaint) -> FloorSurface {
+    let p_dx = screen.world_dx.xz;
+    let p_dy = screen.world_dy.xz;
+    let footprint = max(length(p_dx), length(p_dy));
+    let weight = saturate((p.y - APRON_Z) / max(footprint, 0.002) + 0.5);
+    if weight >= 1.0 {
+        return apron_concrete(p, world, footprint, p_dx, p_dy);
     }
-    let apron = apron_concrete(p, world, w, dx, dy);
+    let plates = floor_surface(p, p_dx, p_dy, paint);
+    if weight <= 0.0 {
+        return plates;
+    }
+    let apron = apron_concrete(p, world, footprint, p_dx, p_dy);
     var floor_out: FloorSurface;
-    floor_out.color = mix(deck.color, apron.color, weight);
-    floor_out.roughness = mix(deck.roughness, apron.roughness, weight);
-    floor_out.metallic = mix(deck.metallic, apron.metallic, weight);
-    floor_out.normal = normalize(mix(deck.normal, apron.normal, weight));
-    floor_out.occlusion = mix(deck.occlusion, apron.occlusion, weight);
+    floor_out.color = mix(plates.color, apron.color, weight);
+    floor_out.roughness = mix(plates.roughness, apron.roughness, weight);
+    floor_out.metallic = mix(plates.metallic, apron.metallic, weight);
+    floor_out.normal = normalize(mix(plates.normal, apron.normal, weight));
+    floor_out.occlusion = mix(plates.occlusion, apron.occlusion, weight);
     return floor_out;
 }
+
+// The classic floor is the plates alone: `deck` as it is.
 @else
 fn apron_over(
     deck: FloorSurface, p: vec2<f32>, world: vec2<f32>, w: f32, dx: vec2<f32>, dy: vec2<f32>,
@@ -721,6 +891,83 @@ fn apron_over(
     return deck;
 }
 
+// The fragment of a procedural shell. A pixel runs one layer: the weights of the floor and the
+// wall come first, from the geometry, and `wall_surface` and `deck_surface` run only where theirs
+// is above zero (they are exclusive: the floor faces up, the wall stands). Every derivative is
+// taken before them, in uniform control flow, as the layers take none themselves.
+@if(SURFACE_PROCEDURAL)
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    if in.world_position.y > cutaway.x {
+        discard;
+    }
+    var pbr_input = pbr_input_from_standard_material(in, is_front);
+    pbr_input.material.base_color = alpha_discard(
+        pbr_input.material.flags,
+        pbr_input.material.alpha_cutoff,
+        pbr_input.material.base_color,
+    );
+
+    let local = in.world_position.xyz - hall_floor.xyz;
+    let p = local.xz;
+    let normal = normalize(in.world_normal);
+    let on_floor = smoothstep(0.8, 0.9, normal.y) * (1.0 - smoothstep(0.15, 0.3, local.y));
+    let on_wall = 1.0 - smoothstep(0.35, 0.55, abs(normal.y));
+
+    // For every fragment, in uniform control flow: the derivatives, and the marks that take them.
+    let grime_uv = shell_uv(in);
+    var screen: Screen;
+    screen.world_dx = dpdx(in.world_position.xyz);
+    screen.world_dy = dpdy(in.world_position.xyz);
+    screen.lit_dx = dpdx(pbr_input.N);
+    screen.lit_dy = dpdy(pbr_input.N);
+    screen.grime_uv = grime_uv;
+    screen.grime_dx = dpdx(grime_uv);
+    screen.grime_dy = dpdy(grime_uv);
+    let paint = floor_paint(p);
+    let kick = wall_kick(local, normal);
+
+    var color = pbr_input.material.base_color.rgb;
+    var roughness = pbr_input.material.perceptual_roughness;
+    var metallic = pbr_input.material.metallic;
+
+    // Walls: the scan's panels and grime repainted in steel grey, darker
+    // toward the floor, with a hazard band along their foot.
+    if on_wall > 0.0 {
+        let wall = wall_surface(local, normal, pbr_input.N, screen, kick);
+        color = mix(color, wall.color, on_wall);
+        roughness = mix(roughness, wall.roughness, on_wall);
+        metallic = mix(metallic, wall.metallic, on_wall);
+        pbr_input.N = normalize(mix(pbr_input.N, wall.normal, on_wall));
+        pbr_input.diffuse_occlusion *= mix(1.0, wall.occlusion, on_wall);
+    }
+
+    // Floor: steel plates with their paint, and past the door the apron's concrete.
+    if on_floor > 0.0 {
+        let deck = deck_surface(p, in.world_position.xz, screen, paint);
+        color = mix(color, deck.color, on_floor);
+        roughness = mix(roughness, deck.roughness, on_floor);
+        metallic = mix(metallic, deck.metallic, on_floor);
+        pbr_input.N = normalize(mix(pbr_input.N, deck.normal, on_floor));
+        pbr_input.diffuse_occlusion *= mix(1.0, deck.occlusion, on_floor);
+    }
+
+    pbr_input.material.base_color = vec4<f32>(color, pbr_input.material.base_color.a);
+    pbr_input.material.perceptual_roughness = roughness;
+    pbr_input.material.metallic = metallic;
+
+    var out: FragmentOutput;
+@if(PREPASS_PIPELINE) {
+    out = deferred_output(in, pbr_input);
+} @else {
+    out.color = apply_pbr_lighting(pbr_input);
+    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+}
+    return out;
+}
+// A classic shell's fragment: every surface is cheap, and the golden trace
+// (`tests/fixtures/surface_shader_trace.csv`) pins its text, so it stays as it was.
+@else
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     if in.world_position.y > cutaway.x {

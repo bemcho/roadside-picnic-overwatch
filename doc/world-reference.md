@@ -844,7 +844,39 @@ the stalker stands still.
   side of the wall's line (`HOLE_FLOOR.x`), wider than the wall, and a crawler
   passes under the bags' discs as under the wall's.
   Scenery keeps `FOOT_REACH` (the sandbags' front) plus its clearance from the
-  wall's line. Both checkpoints use
+  wall's line.
+  *The weathered cordon* (a procedural detail only; classic keeps today's
+  `StandardMaterial` and swaps nothing): 1,266 identical panels of one atlas
+  repeat the same stains every 7.4 m, so the concrete box is drawn through
+  `CordonConcrete` (`world/weathering/cordon.rs`, `shaders/weathering/cordon.wesl`,
+  an `ExtendedMaterial` over the box's own material, which keeps its atlas colour,
+  normal map and relief parallax: the shader starts from
+  `pbr_input_from_standard_material`). The wire, the sandbags, the booms and the
+  checkpoints keep their plain paint. `WallModel::batch` writes the box's second
+  UV lane once, where the chunk is built (`WallModel::weathered`; the wire's and
+  the bags' batches have none): x the panel's number (`Panel::index`, 0 to 1,265
+  in `wall_chunks` order, plus `TALL_PANEL_FLAG` 4096 for a Perimeter panel, which
+  the shader reads for the wall's top: `WALL_TOP` 3.037 m, three times that), y the
+  vertex's height up from the panel's foot in meters (`y * rise`, 0 at the foot);
+  positions, normals, tangents and UV0 are what they were (a test). Each panel
+  gets a tone of its own (plus or minus 6 %), water stains hanging from the top
+  edge in columns 0.45 m wide (45 % of the columns, 0.25 to 2.2 m long, faded
+  under blotches of low noise), grime within 0.6 m of the foot (darker, more
+  where damp), moss on the face that looks west (the Zone's, on the Perimeter;
+  on the other walls it is simply their west face), and the baked `concrete` set
+  (4 m tile, the hangar apron's maps) projected on the world on its two dominant
+  planes (`biplanar_grad`): it only lightens and darkens the box's colour by its
+  luminance ratio (`modulate`, 0.3 of it), leans the normal a little (`whiteout`,
+  0.35), and mixes its roughness in 35 %, all faded by `shows(0.02 m, w)` so none of
+  it is sampled past about 30 m. Rain (`surface_weather`, as the terrain's)
+  darkens it as porous (porosity 1) and glosses the faces that look up
+  (`facing_wet`), with rain streaks down the vertical faces while it falls
+  (`rain_streaks`, faded an octave early; see *Rain streaks*). The chunks' distance fade
+  (`VisibilityRange`) is the stock shader's discard, which the custom fragment
+  repeats (`fade_with_distance`). `CordonConcrete` binds `surface_weather` at 100
+  and the three `concrete` maps at 101-104, loaded by `base::concrete_maps` (the
+  same handles the hangar's apron holds, preloaded by `preload_concrete`).
+  Both checkpoints use
   the UHD scan; re-measure `src/world/pillars/uhd_checkpoint.rs` with
   `tools/sample_landmark_ground.py`. The old 2,875-triangle panel is in the
   assets archive zip.
@@ -894,6 +926,50 @@ the stalker stands still.
   raycast for the glass's depth, posed with `sites::borscht_pose`. Their glow
   is `1 - daylight` (`light_borscht_windows`, touching the shared material
   only when it moves).
+  *The weathered buildings* (a procedural detail only; classic keeps each scan's
+  `StandardMaterial` and swaps nothing): the 14 `Ground::Level` kinds (Institute,
+  the two Borschts, the evacuated houses, the school, the cemetery, the Old and the
+  Brick factory, the silos, both substations, the Garage, the motor pool and the
+  roundhouse's locomotive) and both checkpoints are drawn through `Masonry`
+  (`world/weathering/masonry.rs`, `shaders/weathering/masonry.wesl`), an
+  `ExtendedMaterial` over the scan's own material, which keeps its atlas colour (the
+  Institute's metallic-roughness map too) and starts from
+  `pbr_input_from_standard_material`. The dioramas (`Ground::Relief`) are ground, not
+  buildings, and are never swapped (`Kind::masonry` is `None` for them; a test).
+  The scans already carry their bricks, courses and windows, so the new sets are
+  courseless and only lighten and darken the colour the scan has (`modulate`, 0.35 of
+  the luminance ratio), lean its normal (`whiteout`, 0.5) and mix their roughness in
+  35 %, all faded by `shows(0.02 m, w)` (none sampled past about 30 m). **Walls
+  versus roof is decided by facing and height, per fragment:** a face is roof by
+  `smoothstep(0.55, 0.8, n.y)` times `smoothstep(1, 2 m, height above the floor)`, so a
+  scan's pad and its steps keep the wall set and the two sets meet in a ramp, not a
+  step. The wall set is `plaster` (2 m tile) for the Institute, the Borschts, the
+  houses, the school and the cemetery, and `concrete` (4 m, the hangar apron's maps)
+  for the rest and the checkpoints; the Old and the Brick factory use `concrete` (no
+  `fired_clay`); the roofs take `bitumen` (2 m). Each set is sampled only where it
+  holds a share of the face above 0.02. The floor is the kind's `Ground::Level`
+  datum in the scan's own units; the shader takes it through the mesh's transform
+  (`instance_floor`: `get_world_from_local(instance_index) * (0, datum, 0, 1)`, so
+  one material serves every placement of a kind; it assumes the scene's nodes carry
+  no rotation about a horizontal axis, and the checkpoints' floor is `CHECKPOINT_DATUM`).
+  Layers on top: a tone of its own per building (plus or minus 3 %, from the hashed
+  translation of the mesh's instance: the four evacuated houses differ), dirt in
+  columns 0.35 m wide down vertical faces (stretched 1:10 noise from 0.6 m above the
+  floor; a scan has no top edge in its data to hang them from, so they are not under
+  the roof edge), grime within 0.6 m of the foot (darker, and a hair greener the
+  damper), moss on faces that look up in the damp, and the weather (`facing_wet`,
+  porosity concrete 1, plaster 0.8, bitumen 0.3, with rain streaks while it falls).
+  A kind's `SiteLook` (walls, floor) is part of the mesh's `Weatherable::Masonry` tag,
+  so each kind gets its own material (`PaintCache`, keyed by the scan's source
+  material: two placements and a re-stream share it). A full scan's root carries
+  `MasonryScan(look)`; the global observer `weather_scan` (on `WorldInstanceReady`)
+  tags every mesh under it and draws it through the shop that frame; a stand-in is
+  tagged where `spawn_sites` spawns it, one material per kind; the checkpoints carry
+  `MasonryScan(CHECKPOINT_LOOK)` from `spawn_checkpoints`. `Masonry` binds
+  `surface_weather` at 100, `site` (x the floor, y 1 for plaster) at 101, the wall set
+  at 102-105 (the sampler at 103) and `bitumen` at 106-108 (the same sampler);
+  a procedural start preloads plaster and bitumen with the tier's sampler
+  (`preload_game_assets`) and concrete by `preload_concrete`.
 - **Quarry ramp** (`src/world/{quarry_ramp,ramp_cut}.rs`, `roads.rs`, `terrain.rs`,
   `sites.rs`, `assets/shaders/ramp_cut.wesl`, `tools/plan_quarry_ramp.py`): a haul
   road winds down the Quarry rim diorama's pit (48 m deep) to its floor, walkable
@@ -2916,6 +2992,8 @@ the stalker stands still.
   dressed by DressingLab's forced `maze_plug` item: dead groves end to end
   along each plug, flush with its ends, past the caps (152 rows in the
   2026-12-02 bake of 1 207).
+  In a procedural detail the ten vehicle looks draw as weathered paint and rust
+  (`LookKit::draw` tags both tiers; see *Weathered paints*, *Hull metal*).
   Every look but weeds and nuts has a tooltip (`Place::Dressing(Sight)`,
   `text::DRESSING_COPY`). Glassy trees are the dead tree with a clear-coated
   glass paint, nuts of old trails rusted dull, marks the decal atlas's
@@ -3013,7 +3091,7 @@ the stalker stands still.
   shape, as before by the item's own radius; a bald's own tells and
   pancakes (`inside_kinds`) lie inside by design, and a tell ring starts
   past the outline's extent. Rebake after any change to the footprints.
-- **Vehicles judged and wrecked** (`src/zone/{hulls,wreckage}.rs`; design 4,
+- **Vehicles judged and wrecked** (`src/zone/{hulls,wreckage}.rs`; the wrecks' metal: `world/weathering/wreck.rs`; design 4,
   plan `2026-12-01-zone-vehicle-wrecks`, tasks 2-3). The stalker's car, the
   galosh and the carrier he has taken are judged as hulls, apart from whoever
   rides them (`hull_effect`, `occupant_effect`, pure, every kind against every
@@ -3137,6 +3215,9 @@ the stalker stands still.
   vehicle root; `deformed_mesh(&Mesh, ..)` returns a clone, never touching the
   shared GLB mesh. The armored car, carrier, patrol, sedan and helicopter GLBs
   carry baked tangents and no vertex colours (the galosh has no tangents).
+  In a procedural detail a scorched or sunk wreck's metal also shows what
+  happened (*Wreck states* under *Weathered paints*, *Surface detail*): none of
+  the bends, colours or morph targets change, only the material.
 - **Zone artifacts** (`src/zone/{artifacts,collect,artifact_bake}.rs`; design
   9): 246 artifacts lie in the Zone (156 born of the anomalies, 12 loose, 78 by human leftovers; the seven placeholder
   spheres are gone). Each anomaly kind breeds a few of the 14 kinds (`brood`:
@@ -4068,9 +4149,10 @@ the stalker stands still.
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
   have their own voices (see Rescue helicopter and Machines); a landing nut
   clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
+  *Primed one-shots*: every one-shot clip (footsteps, calls, nuts, blasts, bursts, the menu's cues, the wind's gusts) begins with 512 silent samples (`gt_synth::primed`, 1,024 bytes, 23 ms at 22,050 Hz). Bevy's audio makes the player on the mixer and appends the decoder after it, so the converter is built on rodio's empty queue, which always reports 512 samples at 48,000 Hz whatever the output's rate, so the first 512 samples of a 22,050 Hz clip played unconverted (too fast, a fast head on short sounds); the silence takes that hit. Loops are not primed. The lead goes (and the trace is re-recorded) once Bevy appends before the mixer add.
   *Menu tick* (`audio/menu.rs`): a tick (`gt_synth::menu_tick`, 35 ms, a short
-  low-passed click, 1,586 bytes) plays whenever the focus moves in a list, and a
-  soft two-note ping (`menu_confirm`, 0.22 s, 9,746 bytes) for Enter or a click
+  low-passed click, 2,610 bytes) plays whenever the focus moves in a list, and a
+  soft two-note ping (`menu_confirm`, 0.22 s, 10,770 bytes) for Enter or a click
   that picks. `gt_settings` writes `MenuMoved` from the dialogs (the splash, save,
   load and pause lists and their questions: a step is `Step`, the pointer
   entering another row `Hover`, Enter or a click that picks `Confirm`, Esc or a no
@@ -4874,7 +4956,9 @@ the stalker stands still.
   classic|procedural|unfiltered` overrides both (`unfiltered` is procedural
   without the fade by pixel footprint, the shimmer measurement's control).
   Chosen in `PreStartup` after the tier settles, again on each preset change,
-  and logged as `Surfaces: <detail> (tier <tier>)`. The detail is part of both
+  and logged as `Surfaces: <detail> (tier <tier>)`. A third family, the weathered
+  paints (below), is swapped onto models in a procedural detail and removed again in
+  classic. The detail is part of both
   surface materials' pipeline key (`gt_surface::SurfaceKey`, `#[bind_group_data]` on
   `GroundLayers` and `Cutaway`; `specialize` sets the shader defs
   `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED`), each built with the detail of
@@ -4909,6 +4993,215 @@ the stalker stands still.
   puddles draining past the ground's drying; the sync writes only in a
   procedural detail, snaps a lane that should be exactly 0 or 1, and writes the
   hangar shell's uniform the same way (its floor and apron read it).
+  *Weathered paints* (`src/world/weathering.rs`, `weathering/{shared,cordon,masonry,hull}.rs`,
+  `assets/shaders/weathering/{common,cordon,masonry,hull}.wesl`): the third family of
+  procedural-detail materials, for models that ship as one atlas on a plain
+  `StandardMaterial` (the cordon's box, the site buildings' scans and the abandoned vehicles'
+  hulls and the wrecks'; the wrecks' own materials are *Wreck states* below). Nothing is swapped in classic, which keeps its pixels and
+  loads none of the new maps. A mesh spawns with its `StandardMaterial`, a
+  `Weatherable` tag (`Cordon`, `Masonry(SiteLook)` and `Hull`) and a
+  `PlainPaint` (the original handle: `weatherable(family, &paint)`). A family is an
+  extension implementing `Weathering` (`FAMILY`, `drawn_at(server, detail)`, the
+  detail and water lanes; `draws(tag)` says which tags it owns, by variant, and
+  `drawn_for(server, detail, tag)` makes the extension for a mesh whose tag carries
+  data: both default to the plain forms). `weather_new_paint` draws a tagged mesh through the
+  extended material the frame it appears, and `follow_surface_detail` restores
+  every `PlainPaint` mesh when the detail turns classic and swaps them again in a
+  procedural one (and a change between `Procedural` and `Unfiltered` reaches the
+  made materials). One extended material is made for each source paint
+  (`PaintCache`, keyed by the source `AssetId<StandardMaterial>`; it keeps ids, not
+  handles, so a scan that streams out takes its material and its textures with it
+  while a re-stream with a mesh still standing finds it). The weather's water
+  reaches every family's materials as `surface_weather` (`sync_weathering_weather`
+  in `surface_sync.rs`, procedural only, like the terrain's). The family's shader
+  imports `package::shaders::weathering::common`, which holds what the families
+  share: `footprint` (the world position's derivatives, taken first),
+  `biplanar_grad` and `biplanar_tilt_grad` (a world-projected set on its two
+  dominant planes, none under share 0.02), `modulate` (luminance ratio only, so
+  the model's colour stays), `whiteout`, `facing_wet`, `rain_streaks`,
+  `foot_grime`, `instance_seed(instance_index)` (the instance's translation,
+  hashed, through `get_world_from_local`) and `instance_floor(instance_index, y)` (a
+  model-space height as the instance's transform puts it in the world). The rules are the cost rules: take
+  derivatives of the world position only, at the top, in uniform control flow; never
+  `dpdx` a computed value (the hangar's `wall_surface` does, and so runs every
+  layer on every fragment); skip a layer where its weight or fade is 0 and sample
+  with `textureSampleGrad`; whole functions per `@if/@else`, and no statement-level `@if`
+  but the one block at the end of a fragment that picks the output (`@if(PREPASS_PIPELINE) {
+  deferred_output } @else { lighting }`: it declares nothing, so nothing collides; the cordon's,
+  masonry's and hull's fragments end with it, as the hangar shell's does). `tests/terrain_shader.rs` compiles the cordon's, the masonry's and the hull's three
+  variants each (and the masonry's without the visibility-range dither) and a
+  shader that calls every function of `common` (`weathering_common_compiles_*`),
+  and its trace is `tests/fixtures/weathering_shader_trace.csv`, recorded at integration (the
+  stock fixture is never edited).
+  A mesh whose plain paint has not loaded when it appears is left plain and tried again only
+  when the detail changes (`weather_new_paint` sees a mesh once; the vehicles', scans' and cordon's
+  materials are loaded with them, so it does not happen there); the swaps are `try_` commands, so a
+  mesh that despawns in `Update` is not an error.
+  *Rain streaks* (`rain_streaks` in `common.wesl`, the cordon's and the sites' rain): 0.12 m wide
+  (`STREAK_WIDTH`), twelve times as long (`STREAK_STRETCH`, along the height), only on faces that
+  do not look up, octaves faded an octave early. The coordinate across a streak is the world's own
+  horizontal coordinate of the vertical plane the face looks at most (`plane_shares` of the
+  normal with its height dropped: a face looking along x takes z, one looking along z takes x; a
+  narrow band at a corner takes both and averages), one `fbm` per pixel and two in that band, never
+  one built from the normal's azimuth (`weathering-fix-4`): that one moved by the position's size
+  times the normal's turn, so a turn of 0.002 rad (a scan's noisy normal) moved it by 10.9 streak
+  widths at x -657, 14.5 at x 868 and 0.28 at x 17, and a site wall in the Zone stippled in rain. A
+  flat panel keeps its look (an axis-aligned face draws the same kind of noise along its own axis, on a
+  different lattice; a face at an angle takes the nearer axis, so its streaks run across the
+  world's axis, not exactly down its slope). `tests` in `weathering/shared.rs`.
+  *The plane blend* (`plane_shares` in `common.wesl`, the share of each world plane a surface takes
+  for the maps, `biplanar_fbm` and `vertical_fbm`; `weathering-fix-5`, B1 of the round 1 hull
+  review): it is continuous in the normal. The first form picked the weakest axis by a comparison and
+  dropped a plane under `PLANE_CUTOFF` (2 %) whole, which stepped the blend at the cutoff (a step of
+  0.02 times the planes' difference, about 0.01 in the noise) and, where the two smaller components
+  tie, handed the middle plane's whole share to the other (0.025 at 0.65 of the largest component, 0.12
+  at 0.8, 0.32 near the cube's diagonal: seam lines on a rounded corner and a stipple on a car yawed 45
+  degrees). Now the weakest axis's power is taken off all three (the middle plane's weight is 0 at the
+  tie, as in iq's biplanar), the cutoff is taken off every share and the rest renormalised (a plane
+  fades out to 0 at the cutoff), and a caller taps a plane whose share is above 0 (taps are still
+  skipped). A face on one axis, or within the cutoff of it, takes that plane whole as before (so the
+  flat cordon and masonry faces keep their look); the cube's diagonal takes a third each. The
+  steepest slope along the tested arcs fell from 270 to 9,000 per radian to under 2 (offline
+  numbers, the test mirrors them: `the_plane_blend_has_no_step_at_the_cutoff_or_at_the_tie_of_the_smaller_components`).
+  *Columns on a wall* (`vertical_fbm`, `across_the_face`; `weathering-fix-5`, B2): the masonry's dirt
+  columns (`dirt_streaks`) and the rain streaks lay `fbm` on the vertical plane the face looks at
+  (`vertical_fbm`: z for a face looking along x, x for one looking along z, both in the narrow
+  corner band), the cordon's stains and moss, which cut the wall into columns and cannot blend,
+  take that coordinate through `across_the_face` (the dominant horizontal axis of the normal; a face
+  at 45 degrees stretches its columns by up to 1.4). The along-the-face coordinate they had, built
+  from the normal's azimuth, moved by 1.1 to 5.5 columns at the sites' distances (x 853, 868,
+  -657) for a turn of 0.002 rad, which the walk-a 4x luma difference showed as zigzag chevrons on
+  the Garage's and the brick factory's walls and a stipple on the Institute. No weathering shader
+  builds a coordinate from the normal's azimuth (a text pin over all five:
+  `no_weathering_shader_builds_a_coordinate_from_the_normals_azimuth`).
+  *Hull metal* (`weathering/hull.rs` `HullMetal`, `shaders/weathering/hull.wesl`): the
+  abandoned vehicles in a procedural detail. The ten vehicle props
+  (`ZoneProp::is_vehicle`: sedan, station wagon, quarry truck, crawler, galosh, boxcar,
+  tanker, tank wagon, flatbed, bogie wreck) are tagged `Weatherable::Hull` on both tiers
+  by `LookKit::draw` (one extended material per look, shared by its rows and tiers), and
+  the yard's four vehicles (`YARD_VEHICLES`, scenes) by `tag_hull_meshes` on their
+  `WorldInstanceReady`; classic keeps the plain material. Bindings: 100 `surface_weather`,
+  101 `wreck: Vec4` (zero for an abandoned vehicle: look, amount, seed, ground height; the
+  wreck states fill it), 102-105 the `painted_steel` set, 106-108 the `rust` set (one
+  sampler). The model's colour is the base and the sets only modulate its luminance. Each
+  car draws its own rust and tone from `instance_seed` (its translation): `rusty` 0.3 to 1.
+  The model's own rust is read from its base colour per pixel (hue between red and
+  yellow, saturation and brightness bands, `own_rust`: a texel the fragment has fetched,
+  cheaper than a mask map), and rust that the colour does not have grows as noise patches,
+  thickest on the lower body and on a rustier car, in the rust set's colour (a departure from
+  spec decision 3, below). The patches' and the mud splash's noise is laid on the world's own
+  coordinates on the two planes the surface faces (`biplanar_fbm` in `common.wesl`, the maps'
+  `plane_shares`, a plane whose share is 0 not tapped), never on an along-the-face coordinate built
+  from the normal: that one moved with the normal's azimuth times the position's size, so at the
+  Zone's distances (x -657, 862) one low-poly facet or a few pixels of a tyre shifted it by more
+  than a patch's 0.8 m, which cut a car into straight-edged chevrons and scattered a stipple
+  (the round 1 walk, fixed in `weathering-fix-3`; `rain_streaks`, which the cordon and the sites
+  use, had the same coordinate and was fixed in `weathering-fix-4`, see *Rain streaks*).
+  *The metal mask* (`metal_paint`, from the model's base colour, `weathering-fix-3`): the vehicle
+  models are one atlas under one material, so a hull has no material, node or vertex flag that
+  names its glass, tyres or plants; the colour is all there is. A texel is "not metal" where it is
+  near black (rubber: brightness from 0.03 to 0.065 in linear, `NOT_RUBBER`), a bright, saturated
+  green or yellow-green (a plant: saturation over 0.65 to 0.78 and green over the larger of red and
+  blue over 0.05 to 0.12 of the brightness, with the brightness over 0.10 to 0.17: `LEAF_SATURATION`,
+  `LEAF_GREEN`, `LEAF_BRIGHT`; the crawler's tufts read 0.8, 0.2 and 0.2, its olive paint under
+  0.6 in saturation; the rule catches 99 % of the tufts' texels in the atlas and flags 1 % of
+  the rest) or a cool
+  grey (glass: blue over the larger of red and green over 0.02 to 0.08 of the brightness, and
+  saturation under 0.35 to 0.5, and dark: brightness under 0.20 to 0.30, `GLASSY`,
+  `GLASS_SATURATION`, `GLASS_BRIGHT`; paint more saturated than that, such
+  as the sedan's own blue-grey, stays metal, and so does pale blue-grey paint). Where it is not metal the grown patches are 0 (so no
+  chips: they need rust starting), and a wreck's scorch and jelly are not laid on (they are mixed in
+  by the mask, so the jelly's etch no longer turns the tyres silver). The model's own rust is
+  not masked: it keys on an orange hue that rubber, plants and glass do not have. Limits: the
+  rule is a colour rule, so a dark paint under about 0.05 reads as rubber and takes no grown rust
+  (56 % of the sedan's surface and 65 % of the crawler's: mostly underbody, interior and black rust),
+  and a dark or mid blue-grey paint reads as glass, because the vehicle atlases hold a base colour
+  only (no ARM map, one material, one mesh), and the sedan's windows (median sRGB 79, 85, 90) and
+  the galosh's deck (86, 89, 96) are the same colour; a neutral grey and any warm or green paint is
+  metal. The numbers are tested against sample colours of the sedan's and crawler's atlases
+  (`rubber_plants_and_glass_are_not_metal_and_every_paint_is`). *Measured on the atlases*
+  (`weathering-fix-5`, the shader's rules ported to Python over mesh-area-weighted samples of the
+  workspace GLBs; the game's KTX2 atlases are these ones compressed): share of the surface read as
+  rubber / plant / glass, and of the pale texels (linear brightness over 0.25) read as glass before
+  `GLASS_BRIGHT`:
+
+  | model | rubber % | plant % | glass % (before) | pale % of surface | pale read as glass (before) |
+  |---|---|---|---|---|---|
+  | sedan | 56.2 | 0 | 6.4 | 17.2 | 0.8 % |
+  | station wagon | 40.8 | 0 | 0.03 | 26.4 | 0 |
+  | quarry truck | 51.2 | 0 | 0.03 | 11.1 | 0 |
+  | crawler | 64.8 | 1.1 | 0.2 | 8.7 | 0 |
+  | galosh | 19.3 | 0 | 21.9 | 16.9 | **41 %** |
+  | boxcar / tanker / tank wagon / flatbed / bogie wreck / train | 19 to 65 | 0 to 0.1 | 0 to 0.01 | 0 to 19 | 0 |
+
+  The galosh is a lifeboat with no glass: its blue-grey deck and gunwale were read as glass, and a
+  pale part of it got no grown rust, no chips and no wreck state. The glass rule now has a brightness
+  bound (`GLASS_BRIGHT`): the sedan's windows read 0.11 at the median and 0.21 at the 95th percentile, so the
+  sedan keeps 6.3 % glass and the galosh's pale texels read as paint (glass 21.9 to 14.8 % of its
+  surface). What stays: the galosh's dark and mid blue-grey (14.8 %) and the sedan's blue-grey door
+  paint in speckles (2.2 % of its atlas), which no colour tells from a window. A per-model flag
+  (a vehicle without windows has no glass) would, and is queued (`todo-issues.md`). A wreck takes the model's own rust and none that grows, and no
+  bare-steel chip: it keeps its paint except where it is burnt or etched (`is_wreck()`, the
+  lane's x above 0.5, gates `rust_cover` and `bare_metal`; spec decision 5). Paint is the
+  `painted_steel` micro-detail with roughness about 0.5 (the catalogue's flat 0.9 made
+  cars clay), rust is the `rust` set's flakes and scale, rough and not metallic; where
+  rust is starting the paint's chip field exposes bare steel (metallic 0.8, roughness at
+  least 0.45, the car's brightness without its hue); a mud splash darkens the lower
+  0.7 m of vertical faces; rain darkens through `facing_wet` (porosity paint 0.1, rust
+  0.6) with no streaks. Shimmer guards: small micro-normals (paint 0.25, rust 0.5), their
+  fade widening the highlight (`roughen`), and `specular_aa` from the world normal's
+  derivatives, taken at the top. `wreck_on_hull` hands the colour, roughness and
+  metallic of `HullSurface` (the struct the layers hand on: those, the normal, rust and
+  paint weights, the chip and flake fields, `burn_edge`) to `wreck_layers` of
+  `wreck.wesl` (the one implementation: the hull imports it and keeps no copy), only
+  where the lane's x is above 0.5. The numbers are first values to tune by eye; the compile rows are
+  in `tests/terrain_shader.rs`. A procedural start preloads the two sets with the tier's sampler
+  (`preload_game_assets`, with the other procedural maps).
+  *Departure from spec decision 3 (round 1, the user is told and may rule otherwise):* the
+  spec makes each set only the normaliser of the model's own colour (a luminance ratio, so a
+  green car stays green). Rust that grows where the model had none cannot work that way: a
+  luminance change alone cannot make a green car rusty. So grown rust mixes toward the rust
+  set's own mean colour (`RUST_COLOR`, pinned to the set's albedo by a test) by the share of
+  the rust that is new (`rust_layer`'s `recolor`); the model's own rust, and all paint, stay
+  luminance-only.
+  *How much rust grows* (`weathering-fix-5`, N1 and N4 of the round 1 review): the patch field's
+  threshold is `BLOOM_START - BLOOM_REACH * growth` (0.8 and 0.5; the first values, 0.8 and 0.7, were
+  tuned by guess), which covers about 43 % of the lower body of an average car (rusty 0.65) with new
+  rust, 14 % of the cleanest (0.3) and 76 % of the rustiest, and a quarter to a third of that on the
+  upper body (the first values gave 68 %, 22 % and 96 %: flat orange blobs; measured offline on
+  `fbm`'s two octaves, the test mirrors it). The rust set's texel lightens the grown rust by at most
+  twice its mean (`RUST_RATIO_MAX` 2; the library's `RATIO_RANGE` allows 4, which read lighter than
+  the scans' own brown). Not done: the growth cannot start from how rusty the scan already is (the
+  pixel knows only its own colour; the union with the model's own rust keeps a rusty pixel from
+  growing more): a per-model number is queued with the glass flag in `todo-issues.md`.
+  *Wreck states* (`world/weathering/wreck.rs`, `shaders/weathering/wreck.wesl`,
+  called by `hull.wesl`): a wreck lying in the Zone whose anomaly was lightning, a
+  heat patch (scorch, the bend's `Deformation::Scorch`) or the witch's jelly (sag)
+  draws its meshes through its own `HullMetal` materials (the vehicle metal's
+  family) in a procedural detail; a squash, a wring and a twist (and classic)
+  keep the plain paint. `bend_wreck` (`zone/wreckage.rs`) sets `WreckLook` on the
+  wreck's model once its scene is ready, from `wreck_look(record, bend, ground)`:
+  `HullMetal::wreck` x the look (1 scorch, 2 jelly), y the amount (the scorch's
+  0.4 to 1, or the sag, 0.5 m), z the wreck's own number (from its seed, so the
+  blisters of two wrecks differ), w the ground's height under the hull. `weather_wrecks`
+  swaps each mesh to a material of its own (one per source paint of that wreck, so the
+  at most 16 wrecks hold at most a few dozen), keeps the plain paint in `PlainPaint`
+  (not `Weatherable`, which would hand the mesh to the shared per-paint swap) and
+  puts it back in classic; the wreck's meshes hold the only handles, so its drop frees the materials. The swap is on
+  the material, so the bend, the crumple's morph targets and `wreck_trace` stay as they were.
+  The shader reads the burn from the scorch's own vertex colour
+  (`burn = (1 - shade) / 0.9`, `gt_vfx`'s `SOOT`; the blotch is `burn / amount` from 0.4 to
+  1): paint blisters off where the `painted_steel` chip field is under the blotch's
+  share (up to 90 % of a full scorch), the bare steel is dull, rusting a little by the
+  `rust` set's flakes, soot is rough, matte and not metal, and a straw and blue-grey
+  temper ring marks where the blotch ends (widened by the burn's screen gradient so it
+  never aliases). The jelly etches the paint below a line 1.6 sags (0.8 m) over the
+  ground, wobbling by up to 25 cm: steel pitted by the flake field, a film of roughness
+  0.15 with a faint green cast. No derivative is taken in `wreck.wesl`; the caller
+  passes `burn_slope` (`burn_slope_of_shade_edge(fwidth(in.color.r))`, the derivative of the raw vertex colour taken at the top of the fragment, never of the computed burn); sets are sampled
+  in branches (`biplanar_grad`, taps gone under 2 % share, blisters and pits gone with
+  `shows` before a pixel is as wide as half of one). The sets are read in world
+  space, so a fresh wreck's pattern slides while it falls and crumples (1 to 4 s).
   *The hangar floor* (`floor_surface` in `cutaway.wesl`, two whole functions
   chosen by `SURFACE_PROCEDURAL`; classic is today's code moved there
   unchanged). In the procedural detail the plate bindings (102-107) hold the
@@ -4930,18 +5223,77 @@ the stalker stands still.
   4 m belt inside the door and 1.5 m along the walls, patchy, never on the
   polish). Today's lines, bay, hazard band and grate are painted under the same
   wear (thinner where worn and in grooves). Specular anti-aliasing: Toksvig from
-  the normal map's length (what the mips lost of the tread), then
-  `specular_aa` from the tread normal's screen derivatives. Wet: steel porosity
+  the normal map's length (what the mips lost of the tread) alone; the tread's
+  turn over a pixel is not read (H2 dropped the two taps). Wet: steel porosity
   0.1; within `RAIN_REACH` (3 m) of the door and `DOOR_HALF_WIDTH` it is
   darkened and glossed by `surface_weather.x` and water stands in the grooves
   by `surface_weather.y` (`wet_surface`, mirror-flat). No ripples there. The
   map's B channel is height, not metallic as in the old swatch: metal comes
-  from the live wear. The shader takes derivatives (the walls', then the floor's
-  own, which come first in `floor_surface`) before any loop or branch; a new
-  layer must keep to that.
+  from the live wear. **One layer per fragment** (H1, 2026-12-10): the procedural
+  shell used to run the floor, the wall and the apron for every pixel and blend
+  them by weight, 3 to 4 times the budget at 4K (`reports/c0-hangar.md`: +11 to
+  +12.6 ms of `opaque_ms` in rain over classic). Now the procedural `fragment`
+  takes every derivative first (the world position's, the lit normal's, the
+  shell UV's, and the marks that take `fwidth`: `floor_paint`, `wall_kick`; a
+  `Screen` struct carries them) and then runs `wall_surface` only where
+  `on_wall` is above 0 and `deck_surface` only where `on_floor` is (the two are
+  exclusive: a roof, a ceiling or a cut edge runs neither). The layers take no
+  derivative, so they sit in branches: maps are read with `textureSampleGrad`;
+  what was a derivative of a computed value is a finite difference (the chip
+  field is read one pixel along x and along y, where its coarse chips show; the
+  edge's slope is the field's turn times the chip smoothstep's slope; the wall's
+  specular variance is the lit normal's turn plus the seam grooves' slopes a
+  pixel along). A new layer must keep to that: derivatives at the top of the
+  fragment, none inside `floor_surface`, `wall_surface` or `apron_concrete`.
+  Cuts that change nothing the eye can see: the plates are skipped where the
+  apron covers them whole (`deck_surface`), the rust's noise is not sampled
+  where there is no damp, a rust streak's gates only where its thin line is,
+  and the oil's Worley search only within 3.8 m (`OIL_FAR` 0.05, was 5.5 m at
+  0.002) of the bay and the stand (beyond it about three tiny spots are lost).
+  The classic `fragment` is a separate `@else` twin, text unchanged (the golden
+  trace pins it).
+  **H2 (2026-12-10, `reports/weathering-h2.md`).** Measured at 4K, procedural
+  minus classic `opaque_ms` (17 s median, interleaved A B A B, 3 reps): rain v0
+  +5.9, rain v1 +5.8, dry v1 +2.6 (budget +3.5 / +3.5 / +3.0; H1 left +8.4 /
+  +7.6 / +3.4). Of that, about +2.9 (v0), +1.9 (v1) and +1.1 (dry v1) stay with
+  the shell layers all off: the procedural terrain and its sets, outside the
+  hall's budget. The shell part is then about 3.0 / 3.9 / 1.5. The layers'
+  worth (shell on vs off, clock-normalised, rain v0 / v1): plates 6.8 / 6.0,
+  walls 6.4 / 3.9, apron 0.9 / 1.1; the marks (`floor_paint`, `wall_kick`) cost
+  nothing measurable. What was cut (each exact, to float rounding, unless said):
+  the floor's three noises (`broad`, `fine`, rust) and the wall's damp and chip
+  scatter run one octave instead of three and two, each scaled to keep the
+  spread of the octaves it lost (one octave spreads 0.176, two 0.197, three
+  0.202): `FLOOR_OCTAVE_GAIN` 1.14 (1.146 would keep the spread) and `WALL_OCTAVE_GAIN`
+  1.12; the share above a threshold also depends on the tail, so the look is
+  judged by walk crops, and the large-scale tone is a little smoother; the
+  floor's two extra tread normal taps are gone (the specular antialiasing is
+  Toksvig alone, a shimmer risk for the meter to judge); **approximate, a look
+  cost for the user's ruling:** wall rust streaks run only where a pixel is
+  under 4 mm (faded in from 3 mm, `STREAK_FADE_FROM`/`_TO`, so no line cuts a
+  receding wall; the gate is the world footprint `w`, so the unfiltered shimmer
+  control drops streaks too). At the default 1.5 to 2 cm pixels there are none,
+  where they covered about 0.15 to 0.5 of their line before. **Approximate:** a
+  chip's streak is evaluated only below `CHIP_STREAK_TOP` (0.6 m); above 0.9 m
+  its gate reaches at most 0.23, and about a quarter of one faint streak is lost
+  over the hall. Exact: the wall's seam AA reads and the chip field's extra taps
+  run only where they matter; `wet_surface` runs only where the floor is blown
+  on (`blown`) and the wall's outer face is wet (identical to float rounding:
+  its `pow(c, 1.0)` and `normalize`); the apron's `broken` noise, tyres and dirt
+  run only where their weights are above 0 (the tyre gate fails only if the
+  three-octave noise is under -1.5, bound 1.75).
+  Tried and dropped (no gain): back-face
+  culling (already on), anisotropy 2 on the hangar's own maps or the concrete.
+  Anisotropy 2 on every repeating map took 2 to 5 ms more off the procedural
+  walk, all of it in the terrain's sets (out of scope: a ruling for the user).
+  Not done: classic for a family on Strong, a baked macro-mask texture in place
+  of the floor and wall noises. Debug switches off a layer by folding its
+  constants downstream, so a layer's "off" delta overstates and the deltas are
+  not additive; the GPU clock moves 1000 to 1800 MHz between runs, so compare
+  interleaved runs only.
   *Hangar walls* (`Procedural` and `Unfiltered`; `cutaway.wesl`'s `wall_surface`,
   one call from `fragment`; classic keeps the old code in its `@else`
-  twin, and `with_wall_detail` and `wall_occlusion` return what the scan had):
+  twin, and `with_wall_detail` and `wall_occlusion` are classic-only, the procedural fragment not calling them):
   the walls (`on_wall`) are the `painted_steel` set (2 m tile on the wall's own
   (along, up) meters, not stochastic: the chip field must keep its edges) under
   a grime read from `textures/hangar/shell_grime.ktx2` (BC4, 512 px, in the
@@ -4963,8 +5315,10 @@ the stalker stands still.
   same mask; rust streaks run in 5 cm columns below damp seam stretches and damp
   chip-prone spots (`rust_streaks`, a few columns by hash). The shell's outer faces
   (normal away from the hall's middle) darken and gloss in rain through
-  `wet_surface` (`PAINT_POROSITY` 0.2); the hall stays dry. Roughness gets
-  `specular_aa` from the final normal. Bindings 110-115 of `Cutaway`
+  `wet_surface` (`PAINT_POROSITY` 0.2); the hall stays dry. Roughness gets Toksvig
+  (`roughen`, `(1 - l) / l` of the paint micro-normal tap's length, `.xyz` of the read the
+  lean already makes: first values for the shimmer meter to judge) and `specular_aa` from the
+  final normal. A rust streak's column hash is looked at before its noise gates, and streaks run only where a pixel is under 4 mm (faded in from 3 mm). Bindings 110-115 of `Cutaway`
   (`paint_albedo/normal/surface`, `shell_grime`) hold the default image in
   classic and load on the first procedural detail (`Cutaway::set_detail`).
   Rebake the mask with `python3 tools/prepare_hangar_textures.py --shell-grime
@@ -4985,7 +5339,7 @@ the stalker stands still.
   loaded and dropped with the detail, preloaded at start-up when procedural.
   Walk: V4 dry and rain (`-x 845 -z -85`).
   *Surface maps* (the bake; `gt_surface::bake`, run by `bake_surface_maps` in `src/surface/mod.rs`, `tools/encode_surface_maps.py`,
-  `assets/textures/surface/`): seven generated sets, `steel_plate` (3 m tile,
+  `assets/textures/surface/`): ten generated sets, seven stock and three of Roadside's own (below), `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
   field), `concrete` (4 m, 1.95 mm, A the crack depth), `soil` (3 m, 1.46 mm,
   A the share that is stone), `grass` (3 m, 1.46 mm, A the moss), `mud` (3 m,
@@ -5004,7 +5358,22 @@ the stalker stands still.
   `painted_steel` sets, with the tier's sampler, and `shell_grime.ktx2`, with
   the loader's default, and the apron's `concrete` by `preload_concrete`), so the splash waits for them; a
   switch to procedural at run time cannot, so `GroundLayers::set_detail` logs
-  `Surfaces: loading the ... ground maps` and the ground draws once they are in. `soil` and `grass` keep the
+  `Surfaces: loading the ... ground maps` and the ground draws once they are in. Roadside's own three
+  sets (`src/surface/sets.rs`, `sets::ROADSIDE`, baked by `bake_surface_maps` after the stock ones,
+  encoded by the same `encode_surface_maps.py`; `Masonry` loads plaster and bitumen, the hulls read `rust`) are `plaster` (2 m tile, 2048
+  squared: 0.98 mm; sand grain 1 to 3 mm, trowel swirl, mottle and crazing; A the cracks, 3 mm wide in
+  slabs of 0.7 m, with a gentle noise (the mottle) under them, spread evenly: the cracks are about 1 %
+  of the texels and take only the top ranks, so they are A above about 0.99, and everything below is
+  mottle, not cracks: a threshold of 0.1 to 0.3 would draw the mottle as blotches; mean albedo 0.42), `bitumen` (2 m, 1024 squared: 1.95 mm; granules 2 to 4 mm, blisters 2 to 6 cm,
+  splits; A the blisters and splits, 0 elsewhere; mean 0.05) and `rust` (1.5 m, 2048 squared: 0.73 mm;
+  scale plates 6 to 20 mm, flakes 3 to 8 mm, pits, a bloom; A the flake field with the bloom under it,
+  spread evenly; mean (0.20, 0.10, 0.05)). They are courseless and meant to modulate the model's own
+  brightness only (the shaders take a set's relative luminance), so the mean albedo is a normaliser.
+  No `fired_clay`: the brick and the Old Factory use `concrete`. Golden trace:
+  `tests/fixtures/surface_bake_trace_roadside.csv` (3 sets x 3 runs x 6 files), separate from the stock
+  `surface_bake_trace.csv`, which is never touched; it and `weathering_shader_trace.csv` are recorded
+  at integration, after the bake and the shader compiles pass (until then their tests are ignored or
+  fail on the missing file). `soil` and `grass` keep the
   scales the terrain shader reads from the swatches they
   replace: R (occlusion) with a mean of 0.45 (`occlusion_mean`, about the
   classic maps' 0.41 earth and 0.46 grass: the cavities alone leave 0.93 and

@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use gt_synth::{Note, XorShift64, render, voice};
+use gt_synth::{Note, XorShift64, primed, render, voice};
 
 use crate::world::CreatureKind as Kind;
 
@@ -117,13 +117,13 @@ pub(super) fn deer_alarm() -> Arc<[u8]> {
 pub(super) fn wing_rustle() -> Arc<[u8]> {
     let mut rng = XorShift64::new(0xFA7E);
     let mut low = 0.0;
-    render(0.62, |t| {
+    primed(&render(0.62, |t| {
         let white = rng.next_f32() * 2.0 - 1.0;
         low += (white - low) * 0.085;
         let flutter = (TAU * 5.1 * t + 0.6).sin().max(0.0).powi(2);
         let envelope = (t * 29.0).min(1.0) * (1.0 - t / 0.62);
         (low * 1.85 + (white - low) * 0.17) * flutter * envelope
-    })
+    }))
 }
 
 /// A Mutt uneasy by an anomaly: a thin nasal whine, rising then sagging.

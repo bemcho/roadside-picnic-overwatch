@@ -11,7 +11,8 @@
 //! the `painted_steel` set with seams, chips and rust, grimed by a mask baked
 //! from the shell's own colour. The flat faces past the door are the apron:
 //! slabs of the baked `concrete` set, with joints, cracks, tyre stains, oil and
-//! the weather's water (`apron_over` in `cutaway.wesl`).
+//! the weather's water (`deck_surface` in `cutaway.wesl`). A procedural shell
+//! runs one of these layers per fragment, not all of them.
 
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
@@ -141,7 +142,9 @@ impl Cutaway {
 }
 
 /// The `concrete` set's three maps (`tools/encode_surface_maps.py`).
-fn concrete_maps(server: &AssetServer) -> (Handle<Image>, Handle<Image>, Handle<Image>) {
+pub(in crate::world) fn concrete_maps(
+    server: &AssetServer,
+) -> (Handle<Image>, Handle<Image>, Handle<Image>) {
     (
         assets::load_repeating(server, assets::SURFACE_CONCRETE_ALBEDO, true),
         assets::load_repeating(server, assets::SURFACE_CONCRETE_NORMAL, false),
@@ -324,6 +327,51 @@ mod tests {
         let shader = include_str!("../../../assets/shaders/cutaway.wesl");
         let numbers = |name| crate::surface::shader_numbers(shader, name);
         assert_eq!(numbers("DOOR_Z"), [DOOR_Z * MODEL_SCALE]);
+    }
+
+    /// The wall's paint micro-normal is metallic where the paint chips, and the lit normal takes
+    /// it in full: its roughness is widened by what filtering left of the tap's length (Toksvig,
+    /// spec 4) before the geometric `specular_aa`, and a rust streak's noise gates come after its
+    /// column's hash. Without the change neither of these lines exists.
+    #[test]
+    fn the_wall_guards_its_micro_normal_and_hashes_before_it_noises() {
+        let shader = include_str!("../../../assets/shaders/cutaway.wesl");
+        assert!(shader.contains(
+            "specular_aa(roughen(roughness, (1.0 - micro_length) / micro_length), n_dx, n_dy)"
+        ));
+        assert!(shader.contains("paint_normal, paint_sampler, uv, uv_dx, uv_dy).xyz * 2.0 - 1.0"));
+        let (_, streaks) = shader
+            .split_once("fn rust_streaks(")
+            .expect("the rust streaks");
+        let hashed = streaks
+            .find("if carries > 0.0 {")
+            .expect("a gate on the hash");
+        let noised = streaks.find("dampness(").expect("the noise gate");
+        assert!(hashed < noised, "the hash is looked at before the noise");
+    }
+
+    /// The wall's rust streaks fade out between 3 and 4 mm pixels: a bare `if w < 0.004` switched
+    /// them off at full strength, a hard line across a receding wall that popped with the zoom.
+    #[test]
+    fn the_wall_fades_its_rust_streaks_out_and_does_not_cut_them() {
+        let shader = include_str!("../../../assets/shaders/cutaway.wesl");
+        let numbers = |name| crate::surface::shader_numbers(shader, name);
+        let [from] = numbers("STREAK_FADE_FROM")[..] else {
+            panic!("one start");
+        };
+        let [to] = numbers("STREAK_FADE_TO")[..] else {
+            panic!("one end");
+        };
+        assert!(
+            0.0 < from && from < to,
+            "a fade has a width: {from} to {to}"
+        );
+        assert!(shader.contains("1.0 - smoothstep(STREAK_FADE_FROM, STREAK_FADE_TO, w)"));
+        assert!(shader.contains("streaks = streak_show * rust_streaks(q, w)"));
+        assert!(
+            !shader.contains("if w <"),
+            "no bare cut on the pixel's footprint"
+        );
     }
 
     #[test]

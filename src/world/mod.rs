@@ -50,6 +50,7 @@ mod tree_fall;
 mod trees;
 mod turrets;
 mod water;
+mod weathering;
 mod wildlife;
 
 pub(crate) use base::{ArtifactDisplay, parked_car};
@@ -123,6 +124,7 @@ pub(crate) use terrain::{MeshPatch, TILE_RADIUS, TILE_SIZE};
 pub(crate) use townsfolk::BODY as TOWNSFOLK_BODY;
 pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
+pub(crate) use weathering::{WreckLook, WreckLookKind, wreck_lane};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use wildlife::placing;
 pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKind};
@@ -176,6 +178,7 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<base::CutawayMaterial>::default(),
             MaterialPlugin::<ramp_cut::RampCutMaterial>::default(),
             MaterialPlugin::<plants::PlantMaterial>::default(),
+            weathering::WeatheringPlugin,
             MaterialPlugin::<wildlife::ColloidMaterial>::default(),
             gt_atmos::AtmosPlugin::new(sky::atmos()),
             ground_fog::GroundFogRenderPlugin,

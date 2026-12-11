@@ -27,6 +27,7 @@ use super::collision::{Collider, Pillar, Unclimbable};
 use super::hydrology::{WATER_LEVEL, Wetlands};
 use super::places::{Describe, Place};
 use super::terrain::{BASE, HALF_SIZE, SPACING, TILE_SIZE, Terrain, lerp, smoothstep};
+use super::weathering::{MasonryScan, SiteLook, Walls, Weatherable, weatherable};
 use super::{
     StreamAnchor, Streamed, WorldRoot, anchor_distance, anchor_tiles, detail_range, near_anchor,
     neighborhoods,
@@ -105,6 +106,9 @@ const WALL_HEIGHT_SCALE: f32 = 7.4;
 /// The Perimeter stands this many times as high as the other cordons.
 const PERIMETER_RISE: f32 = 3.0;
 const PANEL_SPAN: f32 = 0.86;
+/// What a Perimeter panel's number carries over its place in the wall, so the weathered concrete
+/// shader (`cordon.wesl`, `TALL_PANELS`) knows how high that panel stands.
+const TALL_PANEL_FLAG: f32 = 4096.0;
 const SINK: f32 = 0.09;
 /// The sandbag row's reach out from the wall's line and its height in model units, as
 /// `tools/bake_cordon_wall.py` prints them. It lies on the ground rather than standing in it.
@@ -539,6 +543,39 @@ fn checkpoint_pose(terrain: &Terrain, at: Vec2, yaw: f32) -> Transform {
     .with_scale(Vec3::splat(CHECKPOINT_SCALE))
 }
 
+/// How a checkpoint's scan is weathered in a procedural detail: concrete walls, bitumen on its roof,
+/// its floor at the datum it stands on.
+const CHECKPOINT_LOOK: SiteLook = SiteLook {
+    walls: Walls::Concrete,
+    floor: CHECKPOINT_DATUM,
+};
+
+/// The two checkpoints, under `root`.
+fn spawn_checkpoints(
+    commands: &mut Commands,
+    server: &AssetServer,
+    terrain: &Terrain,
+    root: Entity,
+) {
+    for (name, at, yaw) in [
+        ("Hangar checkpoint", CHECKPOINT, CHECKPOINT_YAW),
+        ("Perimeter checkpoint", PERIMETER_CHECKPOINT, 0.0),
+    ] {
+        commands.spawn((
+            ChildOf(root),
+            Name::new(name),
+            WorldAssetRoot(
+                server.load(GltfAssetLabel::Scene(0).from_asset(assets::SITE_CHECKPOINT)),
+            ),
+            checkpoint_pose(terrain, at, yaw),
+            Collider(CHECKPOINT_PILLARS),
+            Unclimbable,
+            detail_range(400.0, 40.0),
+            MasonryScan(CHECKPOINT_LOOK),
+        ));
+    }
+}
+
 pub(super) fn prepare_cordon(
     mut commands: Commands,
     server: Res<AssetServer>,
@@ -550,22 +587,7 @@ pub(super) fn prepare_cordon(
     let root = commands
         .spawn((WorldRoot, Transform::IDENTITY, Visibility::default()))
         .id();
-    for (name, at, yaw) in [
-        ("Hangar checkpoint", CHECKPOINT, CHECKPOINT_YAW),
-        ("Perimeter checkpoint", PERIMETER_CHECKPOINT, 0.0),
-    ] {
-        commands.spawn((
-            ChildOf(root),
-            Name::new(name),
-            WorldAssetRoot(
-                server.load(GltfAssetLabel::Scene(0).from_asset(assets::SITE_CHECKPOINT)),
-            ),
-            checkpoint_pose(&terrain, at, yaw),
-            Collider(CHECKPOINT_PILLARS),
-            Unclimbable,
-            detail_range(400.0, 40.0),
-        ));
-    }
+    spawn_checkpoints(&mut commands, &server, &terrain, root);
     let (wall, mut concrete) =
         wall_part(&server, &meshes, &gltf_materials, assets::CORDON_WALL_BOX);
     // Relief mapping shifts the blocks and joints with the view, along the baked tangents.
@@ -581,6 +603,7 @@ pub(super) fn prepare_cordon(
         &gltf_materials,
         assets::CORDON_WALL_SANDBAGS,
     );
+    let [wall, wire, bags] = wall_models(wall, wire, bags);
     commands.insert_resource(Cordon {
         root,
         chunks: wall_chunks(),
@@ -595,10 +618,16 @@ pub(super) fn prepare_cordon(
             paint: materials.add(steel),
         },
         sandbags: WallPart {
-            model: bags.sandbags(),
+            model: bags,
             paint: materials.add(cloth),
         },
     });
+}
+
+/// The wall's three models as the cordon runs them: only the box is weathered (its batches carry
+/// the panel lane), and the sandbags lie on the ground.
+fn wall_models(wall: WallModel, wire: WallModel, bags: WallModel) -> [WallModel; 3] {
+    [wall.weathered(), wire, bags.sandbags()]
 }
 
 /// The preloaded model and paint of one of the wall's GLBs.
@@ -721,6 +750,9 @@ pub(super) fn lift_booms(
 
 #[derive(Clone, Copy, Debug)]
 struct Panel {
+    /// This panel's place among all the wall's, from 0: what tells the weathered concrete's panels
+    /// apart.
+    index: u32,
     center: Vec2,
     along: Vec2,
     length: f32,
@@ -734,6 +766,17 @@ struct Panel {
 impl Panel {
     fn across(self) -> Vec2 {
         self.along.perp()
+    }
+
+    /// The number the weathered concrete reads in the box's second UV lane: the panel's `index`,
+    /// and `TALL_PANEL_FLAG` more where it stands as high as the Perimeter.
+    fn lane_number(self) -> f32 {
+        let tall = if self.rise > 1.0 {
+            TALL_PANEL_FLAG
+        } else {
+            0.0
+        };
+        self.index as f32 + tall
     }
 
     /// The collider of the pillar at `at`, one of this panel's.
@@ -827,6 +870,7 @@ fn end_lap(runs: &[Run], index: usize, end: Vec2) -> f32 {
 fn wall_chunks() -> HashMap<IVec2, Vec<Panel>> {
     let runs = wall_runs();
     let mut chunks: HashMap<_, Vec<_>> = HashMap::default();
+    let mut next_index = 0;
     for (index, run) in runs.iter().enumerate() {
         let span = run.from.distance(run.to);
         let along = (run.to - run.from) / span;
@@ -838,7 +882,10 @@ fn wall_chunks() -> HashMap<IVec2, Vec<Panel>> {
         );
         for i in 0..count {
             let center = run.from + (i as f32 + 0.5) * length * along;
+            let number = next_index;
+            next_index += 1;
             chunks.entry(tile_at(center)).or_default().push(Panel {
+                index: number,
                 center,
                 along,
                 length,
@@ -1002,11 +1049,13 @@ fn spawn_wall_chunk(
             range.clone(),
         )
     };
+    // Only the concrete box is weathered; the wire and the sandbags keep their plain paint.
     let mut root = commands.spawn((
         ChildOf(cordon.root),
         Name::new("Concrete cordon"),
         Transform::from_xyz(origin.x, 0.0, origin.y),
         batched(&cordon.wall),
+        weatherable(Weatherable::Cordon, &cordon.wall.paint),
     ));
     let overlays = [
         ("Razor wire", batched(&cordon.wire)),
@@ -1077,6 +1126,9 @@ struct WallModel {
     /// Whether a run that stops short of a corner (a negative lap) shortens this model too. The box does; the
     /// sandbags run on to the outer corner instead, since no wall's cap stands over their foot.
     insets: bool,
+    /// Whether the batch carries the second UV lane the weathered concrete reads (the box does):
+    /// each vertex's panel number and its height above the panel's foot, in meters.
+    lanes: bool,
 }
 
 impl WallModel {
@@ -1086,6 +1138,15 @@ impl WallModel {
         Self {
             sink: BAG_SINK,
             insets: false,
+            ..self
+        }
+    }
+
+    /// The concrete box: its batches carry each panel's number and each vertex's height in the second
+    /// UV lane, once, where the chunk is built.
+    fn weathered(self) -> Self {
+        Self {
+            lanes: true,
             ..self
         }
     }
@@ -1120,6 +1181,7 @@ impl WallModel {
             half_size,
             sink: SINK,
             insets: true,
+            lanes: false,
             uv: uv.clone(),
             indices: mesh
                 .indices()
@@ -1142,6 +1204,7 @@ impl WallModel {
         let mut normals = Vec::with_capacity(capacity);
         let mut tangents = Vec::with_capacity(self.tangents.len() * panels.len());
         let mut uv = Vec::with_capacity(capacity);
+        let mut lanes = Vec::with_capacity(if self.lanes { capacity } else { 0 });
         let mut indices = Vec::with_capacity(self.indices.len() * panels.len());
         for &panel in panels {
             // Model x = 0 stands `shift` along the run from the center.
@@ -1188,6 +1251,9 @@ impl WallModel {
                 let normal = Vec3::new(normal.x, vertical, normal.y).normalize();
                 positions.push([at.x - origin.x, height, at.y - origin.y]);
                 normals.push(normal.to_array());
+                if self.lanes {
+                    lanes.push([panel.lane_number(), y * rise]);
+                }
                 if let Some(&[tx, ty, tz, w]) = self.tangents.get(i) {
                     let along_run =
                         panel.along * (tx * scale_x) + panel.across() * (tz * WALL_HEIGHT_SCALE);
@@ -1213,6 +1279,9 @@ impl WallModel {
         .with_inserted_indices(Indices::U32(indices));
         if !tangents.is_empty() {
             mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
+        }
+        if self.lanes {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, lanes);
         }
         mesh
     }
@@ -1305,10 +1374,12 @@ mod tests {
 
     use bevy::mesh::MeshVertexAttribute;
     use bevy::time::TimeUpdateStrategy;
+    use bevy::world_serialization::WorldSerializationPlugin;
 
     use super::*;
     use crate::player::Player;
     use crate::player::vehicle::{Driving, Vehicle, blocked, drive_vehicle};
+    use crate::world::weathering::PlainPaint;
     use crate::world::{Body, PILLARS, posed_pillars};
 
     const STANDING: Body = Body {
@@ -1459,6 +1530,204 @@ mod tests {
         }
     }
 
+    /// The second UV lane of a batched mesh: each vertex's panel number and height above the foot.
+    fn lanes(mesh: &Mesh) -> Vec<Vec2> {
+        let Some(VertexAttributeValues::Float32x2(values)) = mesh.attribute(Mesh::ATTRIBUTE_UV_1)
+        else {
+            panic!("the batch has the second UV lane");
+        };
+        values.iter().map(|&v| Vec2::from(v)).collect()
+    }
+
+    /// Four panels of the east edge and one of the Perimeter, which stands three times as high.
+    fn standard_and_tall_panels(terrain: &Terrain) -> Vec<Panel> {
+        let mut panels = sloped_stretch(terrain);
+        panels.push(
+            wall_chunks()
+                .into_values()
+                .flatten()
+                .find(|panel| panel.rise > 1.0)
+                .expect("the Perimeter has panels"),
+        );
+        panels
+    }
+
+    #[test]
+    fn every_panel_carries_its_index_in_uv1() {
+        let terrain = Terrain::new();
+        let panels = standard_and_tall_panels(&terrain);
+        let model = test_wall().weathered();
+        let lanes = lanes(&model.batch(&terrain, Vec2::ZERO, &panels));
+        let per_panel = model.positions.len();
+        assert_eq!(lanes.len(), per_panel * panels.len());
+        let mut numbers = Vec::new();
+        for (panel, lanes) in panels.iter().zip(lanes.chunks(per_panel)) {
+            assert!(
+                lanes.iter().all(|lane| lane.x == panel.lane_number()),
+                "one number within a panel"
+            );
+            numbers.push(panel.lane_number());
+            // The model stands 0.4 high, so the lane runs from 0 at the foot to the wall's height.
+            let (foot, top) = lanes
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(low, high), lane| {
+                    (low.min(lane.y), high.max(lane.y))
+                });
+            assert!(foot.abs() < 1e-4, "the foot is 0, not {foot}");
+            let height = 0.4 * WALL_HEIGHT_SCALE * panel.rise;
+            assert!(
+                (top - height).abs() < 1e-3,
+                "the top is {height}, not {top}"
+            );
+        }
+        numbers.sort_by(f32::total_cmp);
+        numbers.dedup();
+        assert_eq!(
+            numbers.len(),
+            panels.len(),
+            "each panel has a number of its own"
+        );
+    }
+
+    #[test]
+    fn the_panels_are_counted_from_zero_and_only_the_perimeters_are_flagged() {
+        let mut panels = wall_chunks().into_values().flatten().collect::<Vec<_>>();
+        panels.sort_by_key(|panel| panel.index);
+        assert!(
+            panels
+                .iter()
+                .enumerate()
+                .all(|(place, panel)| panel.index as usize == place),
+            "the numbers run 0..n without a gap or a repeat"
+        );
+        assert!(
+            (panels.len() as f32) < TALL_PANEL_FLAG,
+            "the flag stays clear of the numbers"
+        );
+        assert!(panels.iter().any(|panel| panel.rise > 1.0));
+        for panel in &panels {
+            assert_eq!(panel.lane_number() >= TALL_PANEL_FLAG, panel.rise > 1.0);
+        }
+    }
+
+    #[test]
+    fn uv1_leaves_the_wall_where_it_was() {
+        let terrain = Terrain::new();
+        let panels = standard_and_tall_panels(&terrain);
+        let plain = test_wall().batch(&terrain, Vec2::ZERO, &panels);
+        let weathered = test_wall().weathered().batch(&terrain, Vec2::ZERO, &panels);
+        assert!(plain.attribute(Mesh::ATTRIBUTE_UV_1).is_none());
+        for attribute in [
+            Mesh::ATTRIBUTE_POSITION,
+            Mesh::ATTRIBUTE_NORMAL,
+            Mesh::ATTRIBUTE_TANGENT,
+            Mesh::ATTRIBUTE_UV_0,
+        ] {
+            assert_eq!(
+                plain.attribute(attribute.id),
+                weathered.attribute(attribute.id),
+                "{}",
+                attribute.name
+            );
+        }
+        assert_eq!(plain.indices(), weathered.indices());
+    }
+
+    #[test]
+    fn the_shader_reads_the_walls_height_and_the_perimeters_flag() {
+        let shader = include_str!("../../assets/shaders/weathering/cordon.wesl");
+        let numbers = |name| crate::surface::shader_numbers(shader, name);
+        assert_eq!(numbers("TALL_PANELS"), [TALL_PANEL_FLAG]);
+        assert_eq!(numbers("PERIMETER_RISE"), [PERIMETER_RISE]);
+        let top = numbers("WALL_TOP")[0];
+        let wall = WALL_TOP * WALL_HEIGHT_SCALE;
+        assert!(
+            (top - wall).abs() < 1e-3,
+            "the shader's wall is {top} high, the model's {wall}"
+        );
+    }
+
+    #[test]
+    fn only_the_box_is_weathered() {
+        // The box's batches carry the lane; the wire's and the bags' do not (they keep plain paint).
+        // The models are made the way `prepare_cordon` makes them.
+        let [wall, wire, bags] = wall_models(test_wall(), test_wall(), test_bags());
+        assert!(wall.lanes);
+        assert!(!wire.lanes);
+        assert!(!bags.lanes);
+    }
+
+    #[test]
+    fn a_wall_chunk_tags_its_box_and_nothing_else_for_weathering() {
+        let terrain = Terrain::new();
+        let mut world = World::new();
+        let root = world.spawn_empty().id();
+        let part = |model| WallPart {
+            model,
+            paint: Handle::default(),
+        };
+        let cordon = Cordon {
+            root,
+            chunks: HashMap::default(),
+            shown: HashMap::default(),
+            solid: HashMap::default(),
+            wall: part(test_wall().weathered()),
+            wire: part(test_wall()),
+            sandbags: part(test_bags()),
+        };
+        let panels = sloped_stretch(&terrain);
+        let mut meshes = Assets::<Mesh>::default();
+        let chunk = spawn_wall_chunk(
+            &mut world.commands(),
+            &mut meshes,
+            &terrain,
+            &cordon,
+            IVec2::ZERO,
+            &panels,
+        );
+        world.flush();
+        assert_eq!(world.get::<Weatherable>(chunk), Some(&Weatherable::Cordon));
+        assert!(
+            world.get::<PlainPaint>(chunk).is_some(),
+            "it keeps its plain paint"
+        );
+        let overlays = world.get::<Children>(chunk).expect("wire and sandbags");
+        assert_eq!(overlays.len(), 2);
+        for &overlay in overlays {
+            assert!(world.get::<Weatherable>(overlay).is_none());
+        }
+    }
+
+    #[test]
+    fn both_checkpoints_are_weathered_as_concrete_scans_standing_on_their_datum() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            WorldSerializationPlugin,
+        ));
+        let root = app.world_mut().spawn_empty().id();
+        let server = app.world().resource::<AssetServer>().clone();
+        spawn_checkpoints(
+            &mut app.world_mut().commands(),
+            &server,
+            &Terrain::new(),
+            root,
+        );
+        app.update();
+        let mut scans = app.world_mut().query::<(&Name, &MasonryScan)>();
+        let scans: Vec<_> = scans
+            .iter(app.world())
+            .map(|(name, scan)| (name.as_str().to_owned(), scan.0))
+            .collect();
+        assert_eq!(scans.len(), 2, "{scans:?}");
+        for (name, look) in scans {
+            assert!(name.ends_with("checkpoint"), "{name}");
+            assert_eq!(look.walls, Walls::Concrete);
+            assert_eq!(look.floor, CHECKPOINT_DATUM, "{name} floor");
+        }
+    }
+
     #[test]
     fn a_model_without_tangents_batches_without_them() {
         let terrain = Terrain::new();
@@ -1485,6 +1754,7 @@ mod tests {
         for along in [Vec2::X, Vec2::Y] {
             for side in [-1.0, 1.0] {
                 let panel = Panel {
+                    index: 0,
                     center: along.abs() * 100.0 + along.perp().abs() * past(side),
                     along,
                     length: 7.4,
@@ -1673,6 +1943,7 @@ mod tests {
         for along in [Vec2::X, Vec2::Y] {
             for side in [-1.0, 1.0] {
                 panels.push(Panel {
+                    index: 0,
                     center: along.abs() * 100.0 + along.perp().abs() * past(side),
                     along,
                     length: 7.4,
@@ -2116,6 +2387,7 @@ mod tests {
                 half_size: Vec2::new(0.4, 0.0),
                 sink: SINK,
                 insets: true,
+                lanes: false,
             },
             paint: Handle::default(),
         };

@@ -142,8 +142,8 @@ and writes nothing.
 `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "6a89f18497f308df0e2340b99109d816c97162ba"` (tagged
-`roadside-pin-2026-12-10` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
+`rev = "ebff09875ca4992f5797a68cf41fc35e60417d04"` (tagged
+`roadside-pin-2026-12-10-2` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
 the stride curves, the bone roles, the leg binding and the unseen-rig freeze; `gt_atmos` owns the clock, the
 sun and moon, the climate, the wind, the water on the ground and the sky's light (`world/sky.rs` keeps
 the numbers, the sky's spawn and the T key); `gt_surface` the surfaces' bake, WESL library, `SurfaceDetail` and
@@ -189,7 +189,7 @@ helpers, the footsteps by `Surface` and `Tread`, the step, door, engine, ready c
 fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; Roadside keeps its creature, anomaly,
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events (plus the menu's `menu_tick` and
-`menu_confirm`, appended at the end of its fixture). `gt_settings` also writes `MenuMoved` when a menu's focus moves and
+`menu_confirm`, appended at the end of its fixture; re-recorded once, on purpose, when the one-shots were primed). `gt_settings` also writes `MenuMoved` when a menu's focus moves and
 `MenuSoundPlugin` plays `MenuSounds` for it (see **Audio**). `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
@@ -316,8 +316,8 @@ flowchart LR
 | Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest, never the base map's own marks, `AUTHORED_MARKS`, and every cover must hide all of a painted site's lettering, `SITE_LETTERING`; the Ridge's mark covers its peaks, hill body and foothills to the drawing's last stroke) |
 | Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
 | Streaming | `src/world/landscape.rs`, `scenery.rs` | Async terrain build, LOD swaps, 3x3 scenery/collider streaming |
-| Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
-| Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`) |
+| Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/`, `weathering/masonry.rs` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
+| Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`); the box's batch also writes a second UV lane (panel number, height above the foot) that the weathered concrete reads (`world/weathering/cordon.rs`) |
 | Vegetation | `src/world/trees.rs`, `canopy.rs`, `plants.rs` | Imported trees, dense woods and weeds/bushes (no procedural ones), LOD tiers, wind, fall |
 | Map dressing | `src/world/map.rs`, `town.rs`, `railway.rs`, `marsh.rs`, `rocks.rs` | Harmont map projection, New Harmont, kit-laid railway, marsh props, big rocks |
 | Cordon guards | `src/world/guards.rs` | Two pacing, rigged UN soldiers at each gate and five sentries by the checkpoints |
@@ -338,7 +338,7 @@ flowchart LR
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur on `gt_npc`'s `Follow`, his orders (X, Z), pace and the trail line (`arthur.rs`, `arthur/look.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
-| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points |
+| Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`, `masonry.wesl`, `hull.wesl`, `wreck.wesl` for a wreck's scorch and jelly) |
 
 ## State and lifecycle
 
@@ -832,6 +832,14 @@ the instance is ready, and despawns the instance again past `FULL_SCAN_KEEP`,
 or if the scan leaves the GPU (that is when the GPU frees it), and the
 stand-in shows again.
 
+In a procedural detail a building's scan is weathered (`world/weathering/masonry.rs`):
+`Kind::masonry` gives each `Ground::Level` kind a `SiteLook` (plaster or concrete
+walls, the datum as the floor) and a diorama none; the full scan's root carries
+`MasonryScan(look)`, the stand-in its `Weatherable::Masonry(look)` tag from
+`spawn_sites`, and a checkpoint `MasonryScan(CHECKPOINT_LOOK)`. Add a building kind
+to `Kind::masonry`'s `match` and it is weathered; the test over `LANDMARKS` says a
+`Level` kind with no look, or a diorama with one, is a defect.
+
 Changing a placement can affect several subsystems at once:
 
 ```text
@@ -872,7 +880,9 @@ polish, groove dirt, oil, rust, rain at the door; `doc/world-reference.md`,
 `painted_steel` set, seams, chips and rust, grimed by
 `textures/hangar/shell_grime.ktx2`, a mask baked from the shell's own colour by
 `tools/prepare_hangar_textures.py --shell-grime`. The paint is antialiased with
-`fwidth` and computed for every fragment, so derivatives stay in uniform control flow.
+`fwidth`; a procedural shell runs one layer per fragment (the weights first, then
+`wall_surface` or `deck_surface` only where theirs is above zero), so every derivative is
+taken at the top of the fragment and the layers take none (`Screen`, `floor_paint`).
 The car's bay comes from `parked_vehicle` as a uniform. The walkway lines,
 grate and door band are shader constants in hall meters (+Z toward the door),
 so moving the exhibit rows or the door means moving them too.
@@ -1416,7 +1426,12 @@ the WAV encoder (`audio/mod.rs`'s `encode_wav` is a wrapper at the game's
 rate), `XorShift64`, `render`, `once` and `seamless`, the footsteps (a
 `Footing` sounds as a stock `Surface`, `audio/footsteps.rs`), the step, door,
 engine, ready chime and call voice, the blast, the bursts of fire, the rotor
-loop and the wind's one-shots and `GustScheduler`. The content is Roadside's:
+loop and the wind's one-shots and `GustScheduler`. **One-shots are primed:** every one-shot clip starts with
+`gt_synth::PRIME_SAMPLES` (512) silent samples (`primed(&bytes)`; the crate's own one-shots, `once` and Roadside's nuts,
+`wing_rustle` and wind gusts), because `bevy_audio` makes the rodio player on the mixer and only then appends the
+decoder, so the converter is set up on rodio's empty queue, which always reports 512 samples at 48 000 Hz whatever the output's rate, and the first 512 samples of a 22 050 Hz clip
+play unconverted, too fast. Loops are not primed (`seamless`, `engine`, `rotor_loop`, the ambience stems: a lead would
+break the loop and a loop hides the fast head). The prime goes once Bevy appends before the mixer add. Evidence: the template's `gt_synth` docs (`wav.rs`, `PRIME_SAMPLES`). The content is Roadside's:
 creature calls (`effects.rs`), anomaly hums and cues, nut sounds and the
 ambience stems, built on those helpers. So are all the playback rules.
 `audio/clip_trace.rs` pins every clip's bytes and the scheduler's events
@@ -1843,7 +1858,8 @@ defines `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED` and a change of detail
 specializes them again (`world/surface_sync.rs`). Put procedural code in
 whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 @else fn ...` (a statement-level `@if` block is flattened and its `let`s
-collide), take derivatives at the top of the fragment. A new library function is
+collide; the one exception is the block at the end of a fragment that picks the output,
+`@if(PREPASS_PIPELINE) { ... } @else { ... }`, which declares nothing), take derivatives at the top of the fragment. A new library function is
 added in the template, with the crate's `tests/library.wesl`, so its offline test
 type-checks it; bump the pin to get it.
 The weather's water reaches the terrain and the hangar shell as the
@@ -1856,13 +1872,49 @@ floor's three plate bindings hold the baked `steel_plate` set or today's swatch,
 the shell grime the first time a procedural detail asks), which the sync calls,
 and `preload_game_assets` loads the procedural ones for a procedural start. The
 shell's `floor_surface` and `wall_surface` (`cutaway.wesl`) are the model: a whole
-classic function and a whole procedural one behind one call site, derivatives
-first. The apron is a third layer on the floor: `apron_over(deck, ...)` takes
-the floor's layers (`FloorSurface`) and, from `SURFACE_PROCEDURAL` on, lays the
-baked `concrete` set over them past the door (`apron_concrete`; classic returns
-`deck` untouched). The shell holds the set's three maps (bindings 130-133) only
+classic function and a whole procedural one, and a classic and a procedural
+`fragment` (the golden trace pins the classic text). The procedural one takes
+every derivative first and runs a layer only where its weight is above zero, so
+a layer takes none, reads maps with `textureSampleGrad` and turns a derivative
+of a computed value into a read one pixel along. The apron is a third layer on
+the floor: `deck_surface` lays the baked `concrete` set (`apron_concrete`) over
+the plates past the door and skips the plates where it covers them whole
+(classic's `apron_over` returns the deck untouched). The shell holds the set's three maps (bindings 130-133) only
 in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
 shell binds the fallback image.
+
+A model that ships as one atlas on a plain `StandardMaterial` (the cordon's box,
+the site scans, the abandoned vehicles and the wrecks) gets its procedural look through a weathered
+paint instead (`world/weathering.rs`): an extension of `StandardMaterial` that
+implements `Weathering`, a shader that starts from `pbr_input_from_standard_material`
+(the model's own colour, normal map, vertex colour and parallax stay) and imports
+`package::shaders::weathering::common` (world-projected sets that only modulate
+luminance, the footprint, `facing_wet`, `rain_streaks`, `foot_grime`,
+`instance_seed`; `rain_streaks` and `biplanar_fbm` lay their noise on the world's own coordinates, never on one built from the pixel's normal: its lever is the position's size times the normal's turn), and a `Weatherable` tag on the meshes it draws. Spawn the mesh with
+its `StandardMaterial`, the tag and `PlainPaint` (`weatherable(family, &paint)`); the
+shared systems swap it to the family's material while the detail is procedural
+and restore the plain paint in classic, so classic is today's pixels by construction
+and costs nothing. Register the family with a `MaterialPlugin`, `add_family::<E>` and
+`sync_weathering_weather::<E>` in `WeatheringPlugin` (and preload the sets it binds with the tier's
+sampler, in `preload_game_assets`'s procedural list; tag the meshes where they spawn: `LookKit::draw` for dressing,
+an observer on `WorldInstanceReady` for a scene, `tag_hull_meshes`), and add its variants to
+`WEATHERING` in `tests/terrain_shader.rs` (never to the stock `MATERIALS`, whose
+fixture is not edited). A family whose meshes differ by data (the buildings: which wall
+set, where the floor lies) carries it in its tag (`Weatherable::Masonry(SiteLook)`) and
+implements `Weathering::drawn_for`, and a scene's meshes are tagged and drawn from the
+scene's `WorldInstanceReady` by the family's own observer (`weather_scan`), so a
+streamed scan is never shown plain first. Take derivatives of the world position only, at the top; never
+`dpdx` a computed value.
+
+A look that belongs to one instance, not to a paint (a wreck's scorch or jelly), is a lane of
+the family's material and a material per instance: the shared swap is not used (no
+`Weatherable` tag, which would hand the mesh to the per-paint cache); the instance's
+root carries a component with the lane (`WreckLook`, set from the
+`WorldInstanceReady` observer that already knows the instance's state), one system
+(`weather_wrecks`) draws its meshes through materials of its own and gives the plain paint back
+in classic, and the meshes hold the only handles, so the instance going frees them. Its shader
+module takes and returns the surface's fields by value (`wreck.wesl`), so the family's own
+struct stays the family's.
 
 The surface maps are baked, not photographed. `gt_surface::bake` (run by the ignored
 test `bake_surface_maps` in `src/surface/mod.rs`, like the world dumps) writes each set as float
@@ -1870,7 +1922,9 @@ test `bake_surface_maps` in `src/surface/mod.rs`, like the world dumps) writes e
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
 chain, BC7; a `Recipe`'s `size`, 1024 for the mud) in `assets/textures/surface/`
-(Git LFS). Seven sets so far; the hangar floor reads `steel_plate`, the hangar
+(Git LFS). Ten sets so far: seven stock (the crate's `RECIPES`) and three of Roadside's own
+(`src/surface/sets.rs`, `sets::ROADSIDE`, baked after the stock ones; nothing reads
+them yet). The hangar floor reads `steel_plate`, the hangar
 walls `painted_steel`, the hangar apron `concrete` (the helipad's maps are baked
 from it, `tools/bake_helipad.py`) and the terrain `soil`, `grass`, `mud` and
 `asphalt` (the crack decal keeps today's file):
@@ -1882,9 +1936,18 @@ from it, `tools/bake_helipad.py`) and the terrain `soil`, `grass`, `mud` and
 | `concrete` (apron, helipad) | 4 m | 1.95 mm | the crack depth |
 | `soil` (open ground, in place of `earth_*`) | 3 m | 1.46 mm | the stone share |
 | `grass` (open ground, in place of `grass_*`) | 3 m | 1.46 mm | the moss |
-
 | `mud` (the balds) | 3 m, 1024 px | 2.9 mm | the troughs' water film |
 | `asphalt` (roads, streets, plaza) | 2 m | 0.98 mm | the polished aggregate tops |
+| `plaster` (Roadside's; rendered walls) | 2 m | 0.98 mm | the crazing cracks (the top ranks, A above about 0.99), the mottle under them, spread evenly |
+| `bitumen` (Roadside's; the scans' roofs) | 2 m, 1024 px | 1.95 mm | the blisters and splits |
+| `rust` (Roadside's; vehicle metal) | 1.5 m | 0.73 mm | the flake field, spread evenly |
+
+The three of Roadside's are courseless micro-detail made only of the crate's public `patterns` and
+`torus` functions (`stones` for grains, flakes, pits and blisters: `Sample::worley` is private),
+for a shader to modulate the model's own brightness by: a set's `albedo` is the mean the bake
+normalises to, not a colour to be seen. Their golden trace is its own fixture,
+`tests/fixtures/surface_bake_trace_roadside.csv` (`surface_bake_trace_roadside_matches_the_fixture`,
+recorded at integration, after the bake), so the stock one stays byte for byte.
 
 The terrain takes its six grass and earth maps by detail: `assets::ground_maps`
 names the swatches in classic and the baked sets otherwise, `GroundLayers::draw_ground_at`

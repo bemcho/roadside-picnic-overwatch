@@ -1,7 +1,10 @@
 //! Roadside's side of the procedural surfaces; the bake, the WESL library, the detail key and the
-//! wetness input are `gt_surface`'s, and the water ramps are `gt_atmos`'s. Here: the bake's entry
-//! and the tests that pin Roadside's shaders to the crate's sets, and the golden trace.
+//! wetness input are `gt_surface`'s, and the water ramps are `gt_atmos`'s. Here: the bake's entry,
+//! Roadside's own sets (`sets`: plaster, bitumen and rust), the tests that pin Roadside's shaders
+//! to the crate's sets, and the golden traces.
 
+#[cfg(test)]
+pub(crate) mod sets;
 #[cfg(test)]
 mod trace;
 
@@ -36,12 +39,25 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use gt_surface::bake::{ASPHALT, MUD, RECIPES, STEEL_PLATE, patterns, write_set};
+    use gt_surface::bake::{ASPHALT, MUD, RECIPES, Recipe, STEEL_PLATE, patterns, write_set};
 
     const SEED: u32 = 1972;
 
+    /// Bakes `recipes` into `SURFACE_BAKE_DIR` (or `target/surface-bake`).
+    fn bake_into_the_bake_directory(recipes: impl IntoIterator<Item = Recipe>) {
+        let dir = std::env::var_os("SURFACE_BAKE_DIR").map_or_else(
+            || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/surface-bake"),
+            PathBuf::from,
+        );
+        fs::create_dir_all(&dir).expect("create the bake directory");
+        for recipe in recipes {
+            write_set(&dir, &recipe, &recipe.bake(recipe.size, SEED)).expect("write the set");
+            println!("baked {} into {}", recipe.name, dir.display());
+        }
+    }
+
     /// The bake runs only as this ignored test, as the world dumps do; the game loads the
-    /// encoded maps.
+    /// encoded maps. It bakes the stock sets, then Roadside's own (`sets::ROADSIDE`).
     ///
     /// ```text
     /// SURFACE_BAKE_DIR=<dir> cargo test --profile playtest bake_surface_maps -- --ignored --nocapture
@@ -50,15 +66,20 @@ mod tests {
     #[test]
     #[ignore = "writes the surface maps' sources; see the doc"]
     fn bake_surface_maps() {
-        let dir = std::env::var_os("SURFACE_BAKE_DIR").map_or_else(
-            || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/surface-bake"),
-            PathBuf::from,
-        );
-        fs::create_dir_all(&dir).expect("create the bake directory");
-        for recipe in RECIPES {
-            write_set(&dir, &recipe, &recipe.bake(recipe.size, SEED)).expect("write the set");
-            println!("baked {} into {}", recipe.name, dir.display());
-        }
+        bake_into_the_bake_directory(RECIPES.into_iter().chain(sets::ROADSIDE));
+    }
+
+    /// Roadside's own sets alone, for when the stock maps stand (the encoder is not
+    /// byte-deterministic, so re-encoding the stock sets only moves their files):
+    ///
+    /// ```text
+    /// SURFACE_BAKE_DIR=<empty dir> cargo test --profile playtest bake_roadside_surface_maps -- --ignored --nocapture
+    /// python3 tools/encode_surface_maps.py <dir> assets/textures/surface --sources <png dir>
+    /// ```
+    #[test]
+    #[ignore = "writes the surface maps' sources; see the doc"]
+    fn bake_roadside_surface_maps() {
+        bake_into_the_bake_directory(sets::ROADSIDE);
     }
 
     /// The numbers of the procedural `GroundScale(...)` of the terrain shader (the first,

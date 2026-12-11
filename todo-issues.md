@@ -9,6 +9,28 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
+## The hull shader cannot tell a model's glass or own rust from its paint by colour alone
+
+- **What:** `metal_paint` and the grown-rust amount in `assets/shaders/weathering/hull.wesl` take
+  everything from the model's base colour: the vehicle atlases are one `tripo_material`, one mesh,
+  with no ARM map, so there is no flag for glass and no measure of how rusty the scan already is. The
+  sedan's windows and the galosh's blue-grey deck are the same colour (median sRGB 79, 85, 90 against
+  86, 89, 96), so after `GLASS_BRIGHT` the galosh still has 14.8 % of its surface read as glass (no
+  grown rust, chips or wreck state on its dark and mid deck) and the sedan's blue-grey door paint
+  reads as glass in speckles (2.2 % of its atlas). A car whose scan is already very rusty (the
+  sedan) takes as much grown rust as one with none (the crawler's pale deck).
+- **How it shows:** weathering-fix-5's atlas table (`doc/world-reference.md`, *Hull metal*); round 1
+  review-hull B3 and N1.
+- **Where:** `hull.wesl` (`metal_paint`, `rust_cover`), `Weatherable::Hull` (a unit tag, so a
+  look cannot say what it is) in `src/world/weathering/shared.rs`, the looks in
+  `src/world/dressing/kit.rs`, the wrecks' materials in `wreck.rs`.
+- **Found:** 2026-12-10, `weathering-fix-5`.
+- **Suggested fix:** let a hull look carry two numbers (a uniform on `HullMetal`, set where the
+  look's material is made, copied to the wrecks' own materials): `glassy` (0 for the galosh, the
+  rolling stock and the crawler; 1 for the sedan and the station wagon) and `own_rust` (the
+  atlas's measured share of rust texels, so the growth starts from it). The atlas table is the
+  source of the numbers (decode the atlases once with a script in `tools/`, or bake the share once).
+
 ## Out-of-memory recovery leaves a dropped scan's parts in the upload queue
 
 - **What:** `gt_stream::recover_from_out_of_memory` (`plugin/recovery.rs` in the

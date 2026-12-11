@@ -228,7 +228,8 @@ line of its own under it).
   (the baked `steel_plate` maps worn by live layers, `floor_surface` in
   `cutaway.wesl`; wet by the rain blown in at the door), the hangar walls (the
   `painted_steel` set, `wall_surface`), the apron (the shell's flat faces past
-  the door, poured from the baked `concrete` set, `apron_over`) and the terrain
+  the door, poured from the baked `concrete` set: `deck_surface` and `apron_concrete`; `apron_over`
+  is the classic no-op) and the terrain
   (`soil` and `grass` in place of the earth and grass swatches, `mud` on the
   balds, `asphalt` on the roads; classic loads none of them; the bake and
   encoder commands are in `arch-readme.md`).
@@ -386,9 +387,9 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Scenery (trees, rocks, reeds, tile streaming), tree falls | `world/{scenery,canopy,tree_fall}.rs` |
 | Plants (weeds, bushes, three LOD tiers) | `world/plants.rs`, `shaders/plant_wind.wesl`, `tools/build_far_plant_lods.py` |
 | Vegetation (clusters at landmarks) | `world/trees.rs` |
-| Cordons (yard, Perimeter, gates, crawl hole, belts) | `world/cordon.rs` |
+| Cordons (yard, Perimeter, gates, crawl hole, belts); the weathered cordon concrete in a procedural detail (per-panel tone and stains, the baked `concrete` grain, the weather) and Weathered paints (`Weatherable`, `PlainPaint`, the swap-and-restore, `shaders/weathering/common.wesl`); the abandoned vehicles' paint and rust (`HullMetal`, the vehicle looks in `world/dressing/kit.rs` and the yard's in `world/base.rs`) | `world/cordon.rs`, `world/weathering.rs`, `world/weathering/{shared,cordon,masonry,hull}.rs`, `shaders/weathering/{common,cordon,masonry,hull}.wesl`, `world/surface_sync.rs` |
 | Perimeter guns (laser scan, trespass, tracers, downed creatures) | `world/turrets.rs`, `turrets/{scan,fire,beam}.rs`, `wildlife/downed.rs`, `audio/guns.rs` |
-| Sites (Harmont map, 32 scan placements, stand-ins, relief, Institute lights, Borscht windows) | `world/{sites,map,institute,borscht}.rs` |
+| Sites (Harmont map, 32 scan placements, stand-ins, relief, Institute lights, Borscht windows; the buildings' weathered plaster, concrete and bitumen: `Masonry`) | `world/{sites,map,institute,borscht}.rs`, `world/weathering/masonry.rs`, `shaders/weathering/masonry.wesl` |
 | Quarry ramp (haul road, `Surface::Ramp`, collision off the cut, scan cut, `tools/plan_quarry_ramp.py`); Golden Sphere's crater road (on through the Quarry rim) | `world/{quarry_ramp,ramp_cut}.rs`, `world/{roads,terrain,sites}.rs`, `shaders/ramp_cut.wesl`, `tools/trace_crater_backdrop.py`, generated `world/pillars/{quarry_ramp,golden_crater_ramp,golden_crater_backdrop}.rs` |
 | Golden Sphere (hover, pool, ferrofluid, reflections and UHD scan per GPU tier) | `world/golden_sphere.rs`, `world/golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `shaders/{ferrofluid,golden_sphere}.wesl`, `tools/smooth_golden_sphere.py` |
 | New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
@@ -400,7 +401,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned; the saturation wave, its ghost classes, shimmer sizes and bolts); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,tells/vapor,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze,saturation}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Zone dressing (one tile index of baked models, particles and seeded environmental remains; tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved,particles}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `world/dressing/particles/rows.rs`, `zone/stash/rows.rs`, `zone/remains/{seeded,seeded_rows}.rs`, `shaders/leaf_fall.wesl` |
-| Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice; the bends are `gt_vfx`'s, `zone/wreck.rs` keeps `choose`) | `zone/{hulls,wreckage,wreck}.rs` |
+| Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice; the bends are `gt_vfx`'s, `zone/wreck.rs` keeps `choose`); the scorched and etched metal of a wreck in a procedural detail (`WreckLook`, `HullMetal::wreck`) | `zone/{hulls,wreckage,wreck}.rs`, `world/weathering/wreck.rs`, `shaders/weathering/wreck.wesl` |
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and J's throw and where dropped things lie, the hangar stash locker (E), the list on I) | `zone/{artifacts,collect,inventory,dropped,thrown,locker,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
@@ -727,7 +728,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
-`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-10`).
+`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-10-2`).
 The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
 native-only); Roadside has adopted all four, each proved bit for bit by a golden trace.
 `gt_anim` owns the stalker's leg IK (`solve_two_link`, the joint turns), the stride curves and phase,
@@ -800,7 +801,10 @@ fire, the rotor loop, the wind's gust one-shots with their `GustScheduler` and t
 `menu_confirm`; Roadside keeps its creature, anomaly,
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events (the menu's two clips
-are rows appended at the end of its fixture).
+are rows appended at the end of its fixture). Every one-shot clip leads with `gt_synth::primed`'s 512 silent samples
+(`PRIME_SAMPLES`; the crate's one-shots carry it, Roadside primes its own: the nuts, `wing_rustle` and the wind's gusts),
+so Bevy/rodio plays all of it at the right pitch; loops (`seamless`, `engine`, `rotor_loop`, the ambience stems) are never
+primed.
 `gt_settings` also says when a menu's focus moved (`MenuMoved`, from its dialogs and its settings screen) and plays it
 (`MenuSounds`, `MenuSoundPlugin`, `MenuSoundSystems`): `audio/menu.rs` registers the two clips, puts the plugin on the
 effects channel and holds `MenuSoundSystems` while `AudioMode` is `Muted`; the lists that do not use the crate's

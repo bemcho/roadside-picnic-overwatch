@@ -21,6 +21,12 @@
 //! comparison is of strings, exact by design: the crate must give the same
 //! bytes and the same events, to the last bit. Only the [`adapter`] module is
 //! ported.
+//!
+//! Re-recorded once on purpose (`audio-prime`, 2026-12-10), when the one-shots
+//! took `gt_synth`'s 512-sample lead (`primed`): the 124 one-shot rows grew by
+//! exactly 1 024 bytes and changed their hash; the loops (`engine`, the three
+//! ambience stems, `rotor`, the nine hums) and every gust event stayed
+//! byte-identical.
 
 use std::collections::HashSet;
 use std::f32::consts::PI;

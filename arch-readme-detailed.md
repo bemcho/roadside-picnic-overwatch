@@ -1520,6 +1520,19 @@ FULL_SCAN_RANGE 150`:
   because "dropping the instance releases its hold on the scan's GPU copy, which
   an evicted scan frees only then" (`:1049-1050`).
 
+In a procedural detail a building's scan is also weathered: `stream_full_sites` puts
+`MasonryScan(look)` (`Kind::masonry`, from the kind's `Ground::Level` datum and
+wall set) on the `FullSite`, and the global observer `weather_scan`
+(`world/weathering/masonry.rs`, `WeatheringPlugin`) runs on the same
+`WorldInstanceReady` as `reveal_full_site`: it tags every mesh under the root
+`Weatherable::Masonry(look)` + `PlainPaint` and draws it through `PaintShop::settle`
+that frame, so the reveal never shows the scan plain. The look rides in the tag, so
+`PaintCache` (keyed by the scan's source material) gives each kind its own
+`Masonry` material and a second placement or a re-stream makes none. The stand-ins
+are tagged in `spawn_sites` (their material is one per kind) and drawn by
+`weather_new_paint` on the next `Update`. The material holds ids only, so a scan that
+streams out frees its textures. Classic tags the meshes and swaps nothing.
+
 Sites sharing one scan spawn their own instances; `want` keeps the smallest
 distance (`StreamedModels::want`). Site colliders belong to the tile holding the
 site's centre (`sites.rs:1086`).
@@ -1544,6 +1557,21 @@ model space, or the swap jumps.
   `PERIMETER_PILLAR`, or `HOLE_PILLAR` over the crawl hole).
 - `show_with_wall` (`:949`) hides anything `OnWall` (the guns) whose chunk is
   not drawn.
+- **Weathered concrete** (procedural detail only). `wall_chunks` numbers every
+  panel (`Panel::index`); `WallModel::batch` on the box (`WallModel::weathered`)
+  also writes `ATTRIBUTE_UV_1` = (panel number, `y * rise`: height above the
+  panel's foot), a Perimeter panel's number carrying `TALL_PANEL_FLAG`. The box
+  chunk spawns with `Weatherable::Cordon` and its `PlainPaint`; `weather_new_paint`
+  and `follow_surface_detail` (`world/weathering/shared.rs`) swap it to
+  `CordonMaterial` (`shaders/weathering/cordon.wesl`) in a procedural detail and
+  back in classic. See `doc/world-reference.md` *Cordons* and *Weathered paints*.
+- **Abandoned vehicles' hulls** (procedural detail only). `LookKit::draw`
+  (`world/dressing/kit.rs`) tags both tiers of a vehicle look
+  (`ZoneProp::is_vehicle`) with `Weatherable::Hull` and its `PlainPaint`; the yard's
+  four vehicles (scenes) get the same from `tag_hull_meshes` on `WorldInstanceReady`.
+  `weather_new_paint` and `follow_surface_detail` swap them to `HullMaterial`
+  (`shaders/weathering/hull.wesl`), one extended material per look's paint. See
+  `doc/world-reference.md` *Hull metal*.
 - **Booms** (`lift_booms`, `:665`) open for an `InstitutePass` holder within
   40 m (the Institute gate) or the stalker (the yard gate, or leaving the Zone),
   and swap their collider to an empty slice once lifted past 0.7. The lowered
@@ -1558,26 +1586,31 @@ model space, or the swap jumps.
   fragments by normal into floor and wall, paints plates, walkway lines, the
   car's bay, the door band and grate on the floor (`floor_surface`, one call
   site; a classic and a procedural function) and steel-grey paint on the
-  walls (`wall_surface`, below), and computes every branch so `fwidth` stays in
-  uniform control flow.
+  walls (`wall_surface`, below). A classic shell's `fragment` computes both for
+  every pixel (cheap, and its text is pinned by the golden trace); the
+  procedural `fragment` (its `@if` twin) runs one layer per pixel: it takes
+  every derivative first (`Screen`, `floor_paint`, `wall_kick`), then calls
+  `wall_surface` where `on_wall > 0` and `deck_surface` where `on_floor > 0`,
+  so the layers take none and branch freely.
   The procedural floor reads the baked `steel_plate` maps through the same
   three plate bindings (`Cutaway::set_detail` swaps them with the detail),
   hashes each plate's cell for tone, wear and newness, and layers polish
   (`car_tracks`, `walkway_lane`), groove dirt, oil (`oil_spots`), rust, the
-  worn paint and the rain at the door (`wet_surface`) over the map. Order in
-  the function: everything that takes a derivative (maps, `band`, `stripes`,
-  `grating`, the tread normal's `dpdx`) first, then the loops (`fbm`,
-  `worley`), then the water. The walls are one call, `wall_surface(in, local,
-  normal, lit_normal, base) -> Wall`, with a classic `@else` twin that is the
-  old code verbatim; `with_wall_detail` and `wall_occlusion` are paired the
-  same way so classic's arithmetic is untouched. Procedurally it samples the
+  worn paint and the rain at the door (`wet_surface`) over the map. The
+  function takes no derivative: its maps are `textureSampleGrad` with the
+  fragment's `p_dx`, `p_dy`, the tread normal's turn is the map read one pixel
+  along x and y, and the antialiased marks (`band`, `stripes`, `grating`) arrive
+  in a `FloorPaint` from the top of the fragment. The walls are one call,
+  `wall_surface(local, normal, lit_normal, screen, kick) -> Wall`, with a classic
+  `@else` twin (a different signature, the old code verbatim); `with_wall_detail` and `wall_occlusion` are single, classic-only
+  functions now (the procedural fragment does not call them: `wall_surface` is the whole wall), so classic's arithmetic is untouched. Procedurally it samples the
   `painted_steel` maps (bindings 110-113, one repeating sampler, wall meters
   `(along, -y) / 2` so the map's up is the wall's up) and the shell grime
   (114-115, the shell's own `in.uv` through `shell_uv`), builds panel seams
   (`line_cover`, `groove`), the chip cover (`chip_chance` above the baked
-  field `a`, edges by `fwidth(field)`, averaged to the share when wider than
+  field `a`, edges by the field's turn over a pixel (two extra reads), averaged to the share when wider than
   the 5 cm chips, `CHIP_GRAIN`), primer ring, bare steel and rust, the paint-layer edge normal (the
-  surface gradient of the cover's screen derivatives), rust streaks
+  surface gradient of the cover's turn, from the field's), rust streaks
   (`rust_streaks`) and the outer faces' rain (`wet_surface`). Why not
   stochastic tiling: it would blend the chip field and lose the edges the
   threshold makes. Why the mask is baked: the scan's blotches are chart-sized
@@ -1588,9 +1621,10 @@ model space, or the swap jumps.
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
 - **Apron** (`cutaway.wesl`, procedural detail only). The floor's layers are a
   `FloorSurface` (colour, roughness, metallic, normal, AO); one call,
-  `apron_over(plates, ...)`, returns them unchanged in classic and, in a
-  procedural detail, mixes in `apron_concrete` for the fragments past
-  `APRON_Z` (14.25 m, the door) by a pixel-wide edge. `apron_concrete` reads
+  `apron_over(plates, ...)`, returns them unchanged in classic; in a
+  procedural detail `deck_surface` takes its place and mixes in `apron_concrete`
+  for the fragments past `APRON_Z` (14.25 m, the door) by a pixel-wide edge
+  (and leaves the plates out where the apron covers them whole). `apron_concrete` reads
   the baked `concrete` set (albedo, normal, surface R AO, G roughness, B height,
   A cracks; bindings 130-133, `textureSampleGrad` with the fragment's own
   derivatives, so it may sit in a branch) laid as 4 m slabs: each slab starts
@@ -2952,8 +2986,12 @@ flowchart LR
 (`Cargo.toml:14`), so the clips are 16-bit mono WAV bytes. The encoder, the noise
 (`XorShift64`), the render helpers and the stock voices are `gt_synth`'s;
 `audio/mod.rs`'s `encode_wav` wraps `gt_synth::encode_wav` at the game's rate for
-the content's clips. `audio/clip_trace.rs` records every clip's length and hash
-and the gust scheduler's events (`tests/fixtures/clip_trace.csv`) and pins them.
+the content's clips. One-shots are primed: `gt_synth::primed` puts 512 silent samples (1 024 bytes) before the data so
+rodio's converter, set up on rodio's empty queue (always 512 samples at 48 000 Hz, whatever the output's rate), spends them and plays every audible sample at the right
+pitch; Roadside primes the nuts (`audio/nuts.rs`: dry, clink, plop, slam), `wing_rustle` (`effects.rs`) and the wind's gusts
+(`wind.rs`), the crate primes the rest; loops are never primed. `audio/clip_trace.rs` records every clip's length and hash
+and the gust scheduler's events (`tests/fixtures/clip_trace.csv`) and pins them; it was re-recorded once on purpose for the
+prime (124 one-shot rows: `bytes` + 1 024 and a new hash; the loops and the 589 gust events byte-identical).
 
 ```mermaid
 flowchart TD
@@ -3917,6 +3955,17 @@ two neighbouring keyframes. The GPU blends the
 targets every frame; the CPU computes nothing per frame but the weights. At
 the end `freeze` swaps in the shared final shape, drops the targets,
 `NoFrustumCulling` and the stale `Aabb`.
+
+The same observer (`bend_wreck`) sets the wreck's look: `wreck_look(record, deformation,
+ground)` turns a `Scorch` (lightning, heat) or a `Sag` (jelly) into the lane of
+`HullMetal::wreck` (x the look, y the scorch's amount or the sag, z a number from the seed,
+w the ground under the hull) and puts it on the model as `WreckLook`; the other bends set none.
+`world/weathering/wreck.rs`'s `weather_wrecks` (in `Update`, when the surface detail changes or a
+look arrives) draws each mesh below that model through a `HullMetal` material of that wreck's
+own (one per source paint, the plain handle kept in `PlainPaint`) in a procedural detail and
+puts the plain paint back in classic. Nothing here touches a vertex, a vertex colour or a morph
+target, so `wreck_trace` and the crumple are as before; the scorch's own vertex colour is what
+the shader reads its burn from (`shaders/weathering/wreck.wesl`).
 
 **A death on the walk loads the newest save.** `die` stores `Fallen(who)` and
 stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The

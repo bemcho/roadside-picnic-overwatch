@@ -17,6 +17,7 @@ use crate::assets::{
     zone::{ZoneDecal, ZoneProp},
 };
 
+use super::super::weathering::{Weatherable, weatherable};
 use super::super::{STRATEGY_REACH, range_scene_meshes};
 use super::rows::ROWS;
 use super::{Look, Reach};
@@ -36,6 +37,15 @@ struct Files {
 }
 
 impl Look {
+    /// The family of weathered paint that draws this look in a procedural detail: the vehicles'
+    /// hulls. Every other look keeps its plain paint.
+    fn weathering(self) -> Option<Weatherable> {
+        match self {
+            Self::Prop(prop) if prop.is_vehicle() => Some(Weatherable::Hull),
+            _ => None,
+        }
+    }
+
     fn files(self) -> Option<Files> {
         let (near, far) = match self {
             // The stump's UHD scan streams only through `GpuScans`; its
@@ -113,6 +123,9 @@ pub(crate) struct LookKit {
     /// show, and they are the many (far tiers never cast, as the canopy's
     /// crown cards).
     casts: bool,
+    /// The weathered paint that draws it in a procedural detail, if it has one; both tiers
+    /// carry the tag and share one extended material per paint (`world::weathering`).
+    weathering: Option<Weatherable>,
     /// The collider's ground footprint, in model units (grounding).
     pub footprint: Option<Rect>,
     /// The collider's extent, in model units (the tooltip's reach).
@@ -137,6 +150,7 @@ impl LookKit {
                     MeshMaterial3d(material.clone()),
                     band(None, far),
                 ));
+                self.weather(item, material);
             }
             Draw::Mesh {
                 near: mesh,
@@ -147,18 +161,29 @@ impl LookKit {
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(material.clone()),
                     band(None, near),
-                ))
-                .with_child((
-                    Mesh3d(far_mesh.clone()),
-                    MeshMaterial3d(far_paint.clone()),
-                    band(Some(near), far),
-                    NotShadowCaster,
                 ));
+                self.weather(item, material);
+                item.with_children(|parent| {
+                    let mut far_tier = parent.spawn((
+                        Mesh3d(far_mesh.clone()),
+                        MeshMaterial3d(far_paint.clone()),
+                        band(Some(near), far),
+                        NotShadowCaster,
+                    ));
+                    self.weather(&mut far_tier, far_paint);
+                });
             }
             Draw::Scene(scene) => {
                 item.insert((WorldAssetRoot(scene.clone()), band(None, far)))
                     .observe(range_scene_meshes);
             }
+        }
+    }
+
+    /// Tags a tier for the look's weathered paint, if it has one.
+    fn weather(&self, tier: &mut EntityCommands, paint: &Handle<StandardMaterial>) {
+        if let Some(family) = self.weathering {
+            tier.insert(weatherable(family, paint));
         }
     }
 }
@@ -191,6 +216,7 @@ impl DressingKit {
                 },
                 reach: look.reach(),
                 casts: false,
+                weathering: look.weathering(),
                 footprint: look.solid().map(|solid| footprint(solid.pillars)),
                 size: None,
             },
@@ -259,6 +285,7 @@ impl KitInputs<'_> {
                             draw,
                             reach: look.reach(),
                             casts: look.reach() != Reach::Small,
+                            weathering: look.weathering(),
                             footprint: pillars.map(footprint),
                             size: pillars.map(extent).or(Some(SMALL_SIZE)),
                         },
@@ -402,4 +429,81 @@ fn extent(pillars: &[Pillar]) -> Vec3 {
     let size = footprint(pillars).size();
     let top = pillars.iter().map(|pillar| pillar.top).fold(0.0, f32::max);
     Vec3::new(size.x, top, size.y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::weathering::PlainPaint;
+
+    /// The entity `look`'s kit draws, and the children of it.
+    fn drawn(kit: &DressingKit, look: Look) -> (World, Entity) {
+        let mut world = World::new();
+        let item = world.spawn_empty().id();
+        let look_kit = kit.look(look).expect("the kit has the look");
+        look_kit.draw(&mut world.commands().entity(item));
+        world.flush();
+        (world, item)
+    }
+
+    fn tier_tags(world: &World, item: Entity) -> Vec<Option<Weatherable>> {
+        let children = world
+            .get::<Children>(item)
+            .map(|children| children.iter().collect::<Vec<_>>())
+            .unwrap_or_default();
+        std::iter::once(item)
+            .chain(children)
+            .map(|tier| world.get::<Weatherable>(tier).copied())
+            .collect()
+    }
+
+    #[test]
+    fn vehicle_looks_get_hull_metal_and_other_looks_do_not() {
+        for prop in ZoneProp::ALL {
+            let expected = prop.is_vehicle().then_some(Weatherable::Hull);
+            assert_eq!(Look::Prop(prop).weathering(), expected, "{prop:?}");
+        }
+        for look in [
+            Look::Weed,
+            Look::GlassyTree,
+            Look::MudBog,
+            Look::DeadGrove,
+            Look::Nut,
+        ] {
+            assert_eq!(look.weathering(), None, "{look:?}");
+        }
+    }
+
+    #[test]
+    fn a_vehicle_draws_both_its_tiers_with_the_hull_tag_and_its_plain_paint() {
+        let wagon = Look::Prop(ZoneProp::StationWagon);
+        let kit = DressingKit::test_seeded_kit([wagon]);
+        let (world, item) = drawn(&kit, wagon);
+        assert_eq!(
+            tier_tags(&world, item),
+            [Some(Weatherable::Hull), Some(Weatherable::Hull)],
+            "the near tier and the far one"
+        );
+        assert!(world.get::<PlainPaint>(item).is_some());
+        assert!(
+            world
+                .get::<MeshMaterial3d<StandardMaterial>>(item)
+                .is_some()
+        );
+
+        // A one-tier vehicle (the sedan) too.
+        let sedan = Look::Prop(ZoneProp::Sedan);
+        let kit = DressingKit::test_kit(sedan);
+        let (world, item) = drawn(&kit, sedan);
+        assert_eq!(tier_tags(&world, item), [Some(Weatherable::Hull)]);
+    }
+
+    #[test]
+    fn a_look_that_is_not_a_vehicle_keeps_its_plain_paint() {
+        let boot = Look::Prop(ZoneProp::Boot);
+        let kit = DressingKit::test_seeded_kit([boot]);
+        let (world, item) = drawn(&kit, boot);
+        assert_eq!(tier_tags(&world, item), [None, None]);
+        assert!(world.get::<PlainPaint>(item).is_none());
+    }
 }
