@@ -1309,7 +1309,7 @@ mod tests {
         let start = super::super::ground_position(&terrain, Vec3::ZERO);
         let mut app = App::new();
         app.init_resource::<Time>()
-            .add_plugins(super::controls::test_actions())
+            .add_plugins(crate::player::controls::test_actions())
             .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(terrain)
             .insert_resource(clips)

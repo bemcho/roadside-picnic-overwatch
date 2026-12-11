@@ -1391,7 +1391,7 @@ mod tests {
                 50,
             )))
             .insert_resource(terrain)
-            .add_plugins(super::controls::test_actions())
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(
                 Update,
                 (interact_vehicle, drive_vehicle, pose_wheels, sync_spotlight).chain(),
@@ -1517,7 +1517,7 @@ mod tests {
                 50,
             )))
             .insert_resource(terrain)
-            .add_plugins(super::controls::test_actions())
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(Update, drive_vehicle);
         let car = app
             .world_mut()
@@ -1590,7 +1590,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .add_plugins(super::controls::test_actions())
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(Update, drive_vehicle);
         let terrain = Terrain::new();
         let (x, z) = (40.0, -40.0);
@@ -1678,7 +1678,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .add_plugins(super::controls::test_actions())
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(Update, (replan_order, drive_vehicle).chain());
         let terrain = Terrain::new();
         let (x, z) = (40.0, -40.0);
@@ -1742,7 +1742,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .add_plugins(super::controls::test_actions())
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(Update, (replan_order, drive_vehicle).chain());
         let terrain = Terrain::new();
         let (x, z) = (40.0, -40.0);
@@ -1822,7 +1822,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .add_plugins(super::controls::test_actions())
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(Update, (replan_order, drive_vehicle).chain());
         let terrain = Terrain::new();
         let (x, z) = (40.0, -40.0);
@@ -1883,7 +1883,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .add_plugins(super::controls::test_actions())
+            .add_plugins(crate::player::controls::test_actions())
             .add_systems(Update, drive_vehicle);
         let terrain = Terrain::new();
         let start = |x: f32, z: f32| Transform::from_xyz(x, terrain.height_at(x, z), z);
