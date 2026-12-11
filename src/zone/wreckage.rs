@@ -294,7 +294,8 @@ pub(super) fn escape_wrecks(
         let Ok((pose, stowed)) = wrecks.get(driving.0) else {
             continue;
         };
-        // Taken here, so `interact_vehicle` doesn't seat them again.
+        // The wreck has no Seat, so it cannot be boarded again. Take the
+        // press so other Interact readers do not act on it.
         actions.consume(GameAction::Interact);
         let at = (pose, &stowed.seat, terrain.as_ref());
         // With every door blocked, out where the hull stands: the wreck's
