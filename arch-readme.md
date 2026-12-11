@@ -143,7 +143,7 @@ and writes nothing.
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
 `rev = "ebff09875ca4992f5797a68cf41fc35e60417d04"` (tagged
-`roadside-pin-2026-12-10-2` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
+`roadside-pin-2026-12-11` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
 the stride curves, the bone roles, the leg binding and the unseen-rig freeze; `gt_atmos` owns the clock, the
 sun and moon, the climate, the wind, the water on the ground and the sky's light (`world/sky.rs` keeps
 the numbers, the sky's spawn and the T key); `gt_surface` the surfaces' bake, WESL library, `SurfaceDetail` and
