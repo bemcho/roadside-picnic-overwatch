@@ -17,17 +17,16 @@ use bevy::render::{
     camera::ExtractedCamera,
     diagnostic::RecordDiagnostics,
     extract_component::{
-        ComponentUniforms, DynamicUniformIndex, ExtractComponent, ExtractComponentPlugin,
-        UniformComponentPlugin,
+        ComponentUniforms, DynamicUniformIndex, ExtractComponentPlugin, UniformComponentPlugin,
     },
-    extract_resource::{ExtractResource, ExtractResourcePlugin},
+    extract_resource::ExtractResourcePlugin,
     render_asset::RenderAssets,
     render_resource::{
         BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
         BlendFactor, BlendOperation, BlendState, CachedRenderPipelineId, ColorTargetState,
         ColorWrites, FilterMode, FragmentState, LoadOp, Operations, PipelineCache,
         RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor, Sampler,
-        SamplerBindingType, SamplerDescriptor, ShaderStages, ShaderType, SpecializedRenderPipeline,
+        SamplerBindingType, SamplerDescriptor, ShaderStages, SpecializedRenderPipeline,
         SpecializedRenderPipelines, StoreOp, TextureFormat, TextureSampleType, VertexState,
         binding_types::{
             sampler, texture_2d, texture_depth_2d, texture_depth_2d_multisampled, uniform_buffer,
@@ -37,56 +36,11 @@ use bevy::render::{
     texture::GpuImage,
     view::{ExtractedView, Msaa, ViewDepthStencilTexture, ViewTarget},
 };
+use gt_atmos::{FogField, GroundFog};
 
 use crate::assets;
 
 use super::super::shroud::ShroudMask;
-
-/// Per-camera fog parameters, uploaded as the shader's `GroundFog` uniform.
-#[derive(Component, Clone, Copy, Default, ExtractComponent, ShaderType)]
-#[extract_app(RenderApp)]
-pub(crate) struct GroundFog {
-    /// Field origin (x, z) and inverse extent.
-    pub(super) field: Vec4,
-    /// Fog tendency and overview fade.
-    pub(super) weather: Vec4,
-    /// Layer top range (m) and extinction range (1/m).
-    pub(super) shape: Vec4,
-    /// Wind drift (x, z) and slow churn phase.
-    pub(super) wind: Vec4,
-    /// Exposed sky light.
-    pub(super) ambient: Vec4,
-    /// Fog-free box (center x, z, half extents).
-    pub(super) clear_box: Vec4,
-    /// Cloud cover of the cloud layers (0-1) and how dark rain clouds grow.
-    pub(super) clouds: Vec4,
-    /// Shroud mask corner (x, z) and one over its extent.
-    pub(super) shroud: Vec4,
-    /// Harmont's fog: top range (m) and extinction range (1/m), thin to dense.
-    pub(super) harmont: Vec4,
-    /// Zone mist: the height none of it rises above, its extinction (1/m)
-    /// where densest, the map's edge and the Perimeter (x).
-    pub(super) mist: Vec4,
-    /// Camera distances over which the mist fades out with the far world.
-    pub(super) mist_shown: Vec4,
-    /// The view's clear pocket: the focus (x, z), the radius clear around it
-    /// and the distance clear from the camera.
-    pub(super) mist_clear: Vec4,
-    /// Dense vapor over the nearest burning fluff, where the fog
-    /// thickens: each (x, z, radius, strength), none where the strength is 0.
-    pub(super) vapor: [Vec4; VAPOR_SOURCES],
-    /// The dense vapor's top (m above the ground, 0 while none stands) and
-    /// its extinction (1/m).
-    pub(super) vapor_look: Vec4,
-}
-
-/// How many patches the fog pass thickens at once.
-pub(crate) const VAPOR_SOURCES: usize = 4;
-
-/// The fog field texture, shared with the render world.
-#[derive(Resource, Clone, ExtractResource)]
-#[extract_app(RenderApp)]
-pub(in crate::world) struct GroundFogField(pub Handle<Image>);
 
 pub(in crate::world) struct GroundFogRenderPlugin;
 
@@ -95,7 +49,7 @@ impl Plugin for GroundFogRenderPlugin {
         app.add_plugins((
             ExtractComponentPlugin::<GroundFog>::default(),
             UniformComponentPlugin::<GroundFog>::default(),
-            ExtractResourcePlugin::<GroundFogField>::default(),
+            ExtractResourcePlugin::<FogField>::default(),
             ExtractResourcePlugin::<ShroudMask>::default(),
         ));
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
@@ -261,7 +215,7 @@ fn draw_ground_fog(
     cache: Res<PipelineCache>,
     pipeline: Res<GroundFogPipeline>,
     uniforms: Res<ComponentUniforms<GroundFog>>,
-    (field, shroud): (Option<Res<GroundFogField>>, Option<Res<ShroudMask>>),
+    (field, shroud): (Option<Res<FogField>>, Option<Res<ShroudMask>>),
     images: Res<RenderAssets<GpuImage>>,
     mut ctx: RenderContext,
 ) {

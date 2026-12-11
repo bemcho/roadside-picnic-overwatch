@@ -49,25 +49,23 @@ struct GroundFog {
     clear_box: vec4<f32>,
     // Cloud cover (0-1) and how dark rain clouds grow (0-1).
     clouds: vec4<f32>,
-    // Shroud mask corner (x, z) and one over its extent.
-    shroud: vec4<f32>,
     // Harmont's fog: top range (m) and extinction range (1/m), thin to dense.
-    harmont: vec4<f32>,
-    // Zone mist: the height (m above sea level) none of it rises above, its
-    // extinction (1/m) where densest, the map's edge and the Perimeter (x).
-    mist: vec4<f32>,
-    // Camera distances over which the mist fades out with the far world
-    // (farther from a higher camera).
-    mist_shown: vec4<f32>,
-    // The clear pocket the view keeps: the focus (x, z), the radius it is
-    // clear around the focus and the distance clear from the camera (m).
-    mist_clear: vec4<f32>,
+    settled: vec4<f32>,
+    // The dense vapor's top (m above the ground, 0 while none stands) and
+    // its extinction (1/m).
+    source_look: vec4<f32>,
     // Dense vapor over the nearest burning fluff: each (x, z, radius,
     // strength), none where the strength is 0.
-    vapor: array<vec4<f32>, 4>,
-    // The vapor's top (m above the ground, 0 while none stands) and its
-    // extinction (1/m).
-    vapor_look: vec4<f32>,
+    sources: array<vec4<f32>, 4>,
+    // The game's lanes (`gt_atmos` never reads them), in order: the shroud
+    // mask's corner (x, z) and one over its extent; the Zone mist: the height
+    // (m above sea level) none of it rises above, its extinction (1/m) where
+    // densest, the map's edge and the Perimeter (x); the camera distances
+    // over which the mist fades out with the far world (farther from a higher
+    // camera); and the clear pocket the view keeps: the focus (x, z), the
+    // radius it is clear around the focus and the distance clear from the
+    // camera (m).
+    extra: array<vec4<f32>, 4>,
 }
 
 @group(1) @binding(0) var<uniform> ground: GroundFog;
@@ -138,7 +136,7 @@ fn thicken(fog: FogSample, k: f32, top_height: f32, h: f32, curl: f32) -> FogSam
     }
     let top = top_height * (0.8 + 0.4 * curl);
     let column = smoothstep(-1.6, -0.2, h) * (1.0 - smoothstep(top - 2.0, top, h));
-    let dense = ground.vapor_look.y * column * (0.7 + 0.6 * curl);
+    let dense = ground.source_look.y * column * (0.7 + 0.6 * curl);
     out.top = max(out.top, mix(out.top, top, k));
     out.extinction = max(out.extinction, mix(out.extinction, dense, k));
     return out;
@@ -150,11 +148,11 @@ fn thicken(fog: FogSample, k: f32, top_height: f32, h: f32, curl: f32) -> FogSam
 fn vapor_over_patches(p: vec3<f32>, h: f32, curl: f32, fog: FogSample) -> FogSample {
     var vapor = 0.0;
     for (var i = 0u; i < 4u; i += 1u) {
-        let source = ground.vapor[i];
+        let source = ground.sources[i];
         let across = distance(p.xz, source.xy);
         vapor = max(vapor, source.w * (1.0 - smoothstep(source.z * 0.45, source.z, across)));
     }
-    return thicken(fog, vapor, ground.vapor_look.x, h, curl);
+    return thicken(fog, vapor, ground.source_look.x, h, curl);
 }
 
 fn hash2(p: vec2<f32>) -> f32 {
@@ -234,7 +232,7 @@ fn sample_fog(p: vec3<f32>, h: f32, site: vec2<f32>) -> FogSample {
     var out: FogSample;
     out.top = mix(
         mix(ground.shape.x, ground.shape.y, thickness),
-        mix(ground.harmont.x, ground.harmont.y, rise),
+        mix(ground.settled.x, ground.settled.y, rise),
         harmont,
     ) + billow;
     // Harmont's fog is densest on the ground and thins out toward its top.
@@ -246,7 +244,7 @@ fn sample_fog(p: vec3<f32>, h: f32, site: vec2<f32>) -> FogSample {
     let dense = clamp(thickness * 0.75 + (banks - 0.5) * 0.8, 0.0, 1.0);
     let density = mix(
         mix(ground.shape.z, ground.shape.w, dense),
-        mix(ground.harmont.z, ground.harmont.w, banks),
+        mix(ground.settled.z, ground.settled.w, banks),
         harmont,
     );
     out.extinction = coverage * profile * density * puffs * outside_hall(p.xz) * ground.weather.y;
@@ -435,7 +433,7 @@ fn march_ground_fog(camera: vec3<f32>, ray: vec3<f32>, end: f32, jitter: f32) ->
     var transmittance = 1.0;
     var scattered = vec3(0.0);
     // No fog tendency leaves nothing to march, unless dense vapor stands.
-    let vapor_on = ground.vapor_look.x > 0.0;
+    let vapor_on = ground.source_look.x > 0.0;
     if ground.weather.y <= 0.0 || (ground.weather.x <= 0.0 && !vapor_on) {
         return vec4(scattered, transmittance);
     }
@@ -456,7 +454,7 @@ fn march_ground_fog(camera: vec3<f32>, ray: vec3<f32>, end: f32, jitter: f32) ->
         }
         let cell = textureSampleLevel(field_texture, field_sampler, uv, 0.0);
         let h = p.y - (cell.r + cell.g);
-        let ceiling = max(mix(ground.shape.y, ground.harmont.y, cell.a), ground.vapor_look.x * 1.3) + 0.6;
+        let ceiling = max(mix(ground.shape.y, ground.settled.y, cell.a), ground.source_look.x * 1.3) + 0.6;
         if h > ceiling {
             if descent <= 0.0 {
                 break;
@@ -522,8 +520,8 @@ fn mist_band(d: f32) -> f32 {
 fn mist_edge(xz: vec2<f32>) -> f32 {
     // Fixed to the ground: the fringes wander, they don't drift.
     let ragged = MIST_RAGGED * (noise2(xz / 700.0 + 5.3) * 0.7 + noise2(xz / 180.0 + 1.9) * 0.3 - 0.5);
-    let edge = ground.mist.z + ragged;
-    let zone = 1.0 - smoothstep(ground.mist.w, ground.mist.w + MIST_PERIMETER_FADE, xz.x);
+    let edge = ground.extra[1].z + ragged;
+    let zone = 1.0 - smoothstep(ground.extra[1].w, ground.extra[1].w + MIST_PERIMETER_FADE, xz.x);
     return max(mist_band(xz.x + edge), mist_band(edge - abs(xz.y)) * zone);
 }
 
@@ -544,7 +542,7 @@ fn mist_density(p: vec3<f32>) -> f32 {
         * (1.0 - smoothstep(top * 0.45, top, h + 25.0 * (wisps - 0.5)));
     let overview = mix(MIST_OVERVIEW, 1.0, ground.weather.y);
     // Cubed: a long, faint inner fringe, thick only near the edge.
-    return ground.mist.y * edge * edge * edge * profile * (0.35 + 1.3 * wisps) * overview;
+    return ground.extra[1].y * edge * edge * edge * profile * (0.35 + 1.3 * wisps) * overview;
 }
 
 // The ray's span through the box from `lo` to `hi`: x > y where it misses.
@@ -573,7 +571,7 @@ fn mist_light(p: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
 // way to the stalker or around them, so walking into the bank never blinds the
 // player.
 fn clear_of_view(p: vec3<f32>, t: f32) -> f32 {
-    let clear = ground.mist_clear;
+    let clear = ground.extra[3];
     let around = smoothstep(clear.z, 2.0 * clear.z, distance(p.xz, clear.xy));
     let on_the_way = smoothstep(clear.w, 1.5 * clear.w, t);
     return around * on_the_way;
@@ -584,20 +582,20 @@ fn clear_of_view(p: vec3<f32>, t: f32) -> f32 {
 fn march_mist(camera: vec3<f32>, ray: vec3<f32>, end: f32, jitter: f32) -> vec4<f32> {
     var transmittance = 1.0;
     var scattered = vec3(0.0);
-    if ground.mist.y <= 0.0 {
+    if ground.extra[1].y <= 0.0 {
         return vec4(scattered, transmittance);
     }
     let reach = MIST_OUT;
-    let inner = ground.mist.z - MIST_BAND - MIST_RAGGED;
-    let east = ground.mist.w + MIST_PERIMETER_FADE;
+    let inner = ground.extra[1].z - MIST_BAND - MIST_RAGGED;
+    let east = ground.extra[1].w + MIST_PERIMETER_FADE;
     let floor = -1000.0;
-    let ceiling = ground.mist.x;
+    let ceiling = ground.extra[1].x;
     let spans = array<vec2<f32>, 3>(
         box_span(camera, ray, vec3(-reach, floor, -reach), vec3(-inner, ceiling, reach)),
         box_span(camera, ray, vec3(-reach, floor, inner), vec3(east, ceiling, reach)),
         box_span(camera, ray, vec3(-reach, floor, -reach), vec3(east, ceiling, -inner)),
     );
-    let shown = ground.mist_shown.xy;
+    let shown = ground.extra[2].xy;
     let last = min(end, shown.y);
     var t0 = last;
     var t1 = 0.0;
@@ -637,7 +635,7 @@ fn shroud_at(p: vec2<f32>) -> f32 {
         sin(p.y * 0.043 + 2.0 * sin(p.x * 0.019)),
         cos(p.x * 0.051 + 2.0 * sin(p.y * 0.017)),
     ) * 9.0;
-    let uv = (p + wobble - ground.shroud.xy) * ground.shroud.zw;
+    let uv = (p + wobble - ground.extra[0].xy) * ground.extra[0].zw;
     let seen = textureSampleLevel(shroud_mask, shroud_sampler, uv, 0.0).r;
     return 1.0 - smoothstep(0.2, 0.8, seen);
 }

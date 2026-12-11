@@ -277,7 +277,6 @@ impl Plugin for WorldPlugin {
                 rescue::offer_rescue.before(crate::player::move_player),
                 rescue::flash_pad_beacons,
                 borscht::light_borscht_windows,
-                ground_fog::update_ground_fog,
                 ground_fog::follow_terrain_fog,
                 ground_fog::update_distance_fog,
                 base::update_cutaway,
@@ -291,6 +290,25 @@ impl Plugin for WorldPlugin {
         .configure_sets(
             Update,
             gt_atmos::AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
+        )
+        // The ground fog's feed, after the sky, while the game runs: the game gives it the
+        // ground under the view and fills the mist's lanes first.
+        .init_resource::<gt_atmos::ViewGround>()
+        .configure_sets(
+            Update,
+            gt_atmos::AtmosSystems::Fog
+                .after(gt_atmos::AtmosSystems::Sky)
+                .run_if(resource_exists::<WorldClock>)
+                .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            Update,
+            (
+                ground_fog::feed_zone_fog.before(gt_atmos::AtmosSystems::Fog),
+                gt_atmos::feed_ground_fog.in_set(gt_atmos::AtmosSystems::Fog),
+            )
+                .after(gt_atmos::AtmosSystems::Sky)
+                .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
             Update,
@@ -603,7 +621,7 @@ fn spawn_world(
         .get_mut(&source.0)
         .expect("landscape loaded before entering the Zone");
     landscape.upload(&mut meshes, &mut images);
-    commands.insert_resource(ground_fog::GroundFogField(landscape.fog_field()));
+    commands.insert_resource(gt_atmos::FogField(landscape.fog_field()));
     let root = commands
         .spawn((WorldRoot, Transform::default(), Visibility::default()))
         .id();

@@ -57,17 +57,17 @@ mod adapter {
     use bevy::shader::Shader;
     use bevy::state::app::StatesPlugin;
     use bevy::time::TimeUpdateStrategy;
-    use gt_atmos::{AtmosPlugin, AtmosSystems, SkyCamera, WindBend, WindBuffer};
+    use gt_atmos::{AtmosPlugin, AtmosSystems, SkyCamera, ViewGround, WindBend, WindBuffer};
 
     use crate::player::PlayerCamera;
     use crate::states::{AppState, InGamePhase};
 
-    use super::super::super::sky::{self, atmos};
+    use super::super::super::sky::{self, FOG, atmos};
     use super::super::super::terrain::{BASE, Terrain};
     use super::super::super::{ViewFocus, Weather, Wind, WorldClock, indoors};
     use super::super::{
-        GroundFog, VaporFog, camera_distance_fog, camera_fog, cloud_cover, fog_tendency, night_fog,
-        update_distance_fog, update_ground_fog,
+        GroundFog, VaporFog, camera_distance_fog, camera_fog, feed_zone_fog, fog_tendency,
+        update_distance_fog,
     };
     use super::{FRAME, Falloff, Snapshot};
 
@@ -129,9 +129,12 @@ mod adapter {
         atmos().weather(&WorldClock::at(hours))
     }
 
+    /// The fog tendency every night brings, whatever the weather.
+    pub(super) const NIGHT_FOG: f32 = FOG.night;
+
     /// The fog tendency of the night at `hour`.
     pub(super) fn night(hour: f32) -> f32 {
-        night_fog(hour)
+        FOG.night_fog(hour)
     }
 
     /// How readily the ground fog gathers at `hour` in a weather of `fog`.
@@ -147,7 +150,7 @@ mod adapter {
 
     /// The cloud cover for the weather's cloudiness.
     pub(super) fn cover(cloud: f32) -> f32 {
-        cloud_cover(cloud)
+        FOG.cloud_cover(cloud)
     }
 
     /// An app with the game's clock, wind, sky, fog and plant-wind systems, in
@@ -161,6 +164,7 @@ mod adapter {
             .init_asset::<ShaderBuffer>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<VaporFog>()
+            .init_resource::<ViewGround>()
             .init_resource::<ScriptedWind>()
             .insert_resource(Terrain::new())
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
@@ -175,6 +179,14 @@ mod adapter {
             .configure_sets(
                 Update,
                 AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
+            )
+            // The fog's feed, after the sky, while the game runs.
+            .configure_sets(
+                Update,
+                AtmosSystems::Fog
+                    .after(AtmosSystems::Sky)
+                    .run_if(resource_exists::<WorldClock>)
+                    .run_if(in_state(InGamePhase::Running)),
             )
             // Paused too: the plants' motion vectors settle with the wind.
             .configure_sets(
@@ -192,13 +204,16 @@ mod adapter {
                 Update,
                 script_wind
                     .after(AtmosSystems::Sky)
-                    .before(update_ground_fog)
+                    .before(AtmosSystems::Fog)
                     .before(AtmosSystems::Bend),
             )
             .add_systems(
                 Update,
-                (update_ground_fog, update_distance_fog)
-                    .chain()
+                (
+                    feed_zone_fog.before(AtmosSystems::Fog),
+                    gt_atmos::feed_ground_fog.in_set(AtmosSystems::Fog),
+                    update_distance_fog,
+                )
                     .after(AtmosSystems::Sky)
                     .run_if(in_state(InGamePhase::Running)),
             );
@@ -294,7 +309,9 @@ mod adapter {
         world.entity_mut(view.camera).remove::<indoors::Indoors>();
     }
 
-    /// The uniform's floats, in [`LANES`] order.
+    /// The uniform's floats, in [`LANES`] order (today's names): the crate's `settled` is
+    /// `harmont`, its `sources` the vapor and `source_look` the vapor's look, and the game's
+    /// four `extra` lanes the shroud and the mist's three.
     fn lanes_of(fog: &GroundFog) -> Vec<f32> {
         let GroundFog {
             field,
@@ -304,21 +321,18 @@ mod adapter {
             ambient,
             clear_box,
             clouds,
-            shroud,
-            harmont,
-            mist,
-            mist_shown,
-            mist_clear,
-            vapor,
-            vapor_look,
+            settled,
+            source_look,
+            sources,
+            extra: [shroud, mist, mist_shown, mist_clear],
         } = fog;
         [
-            field, weather, shape, wind, ambient, clear_box, clouds, shroud, harmont, mist,
+            field, weather, shape, wind, ambient, clear_box, clouds, shroud, settled, mist,
             mist_shown, mist_clear,
         ]
         .into_iter()
-        .chain(vapor.iter())
-        .chain([vapor_look])
+        .chain(sources.iter())
+        .chain([source_look])
         .flat_map(|lane| lane.to_array())
         .collect()
     }
@@ -913,14 +927,14 @@ fn the_fog_script_reaches_what_it_scripts() {
     assert!(
         night
             .iter()
-            .all(|f| f.now.uniform[WEATHER] == super::NIGHT_FOG.max(f.now.fog)),
+            .all(|f| f.now.uniform[WEATHER] == adapter::NIGHT_FOG.max(f.now.fog)),
         "the night's fog"
     );
 
     // The morning lifts it: by the end only the weather's own is left.
     let lift = trace.phase("lift");
     let (first, last) = (lift[0], lift[lift.len() - 1]);
-    assert!(first.now.uniform[WEATHER] >= super::NIGHT_FOG);
+    assert!(first.now.uniform[WEATHER] >= adapter::NIGHT_FOG);
     assert!(
         last.now.hours.rem_euclid(24.0) > 9.5,
         "the lapse reaches 10:00"

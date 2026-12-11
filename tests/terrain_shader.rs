@@ -147,8 +147,18 @@ mod adapter {
     pub(super) const FOG_MODULES: &[&str] = &["bend"];
 
     /// The reviewed renames of the swap, (today's name, the library's name), each a whole
-    /// identifier. Empty on today's single files: nothing is renamed yet.
-    pub(super) const RENAMES: &[(&str, &str)] = &[];
+    /// identifier. So far the uniform's lanes only, as the fragment reads them (`ground.` and
+    /// the lane): the crate's order and names, and the game's four lanes in `extra`. The
+    /// library's own names join the table with the library.
+    pub(super) const RENAMES: &[(&str, &str)] = &[
+        ("ground.harmont", "ground.settled"),
+        ("ground.vapor_look", "ground.source_look"),
+        ("ground.vapor", "ground.sources"),
+        ("ground.shroud", "ground.extra[0]"),
+        ("ground.mist", "ground.extra[1]"),
+        ("ground.mist_shown", "ground.extra[2]"),
+        ("ground.mist_clear", "ground.extra[3]"),
+    ];
 
     /// Writes a declaration of the composed shader as the trace records it: the library's prefix
     /// off, then each renamed identifier back to today's name.
