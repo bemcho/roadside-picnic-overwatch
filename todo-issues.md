@@ -9,6 +9,22 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
+## The map's pins are not lit or ticked under the pointer
+
+- **What:** a pin on the open map is clickable (a left drag moves it, a right click rubs it out) but,
+  unlike every menu row, button and swatch since `menu-hover`, it shows no lit look and makes no tick when
+  the pointer moves onto it. Its strokes (a right click rubs one out) are the same.
+- **How it shows:** open the map (M), drop a pin with a right click, move the pointer over it: nothing
+  changes and nothing ticks. `gt_map` finds the pin by distance (`pins.nearest(spot, pin_reach)` in
+  `press_marks`), not by picking: the pin layer is `Pickable::IGNORE`, so the shared `Hoverable` cannot see it.
+- **Where:** `rust-game-template/crates/gt_map/src/plugin/{gestures,draw,marks}.rs`; Roadside's
+  `ui/map_input.rs` for the tick.
+- **Found:** 2026-12-11, `menu-hover` audit (a pin is a world annotation, not a menu item: left out of that task).
+- **Suggested fix:** in `gt_map`, a system after `MapSystems::Input` that runs `pins.nearest` for the pointer
+  when no note is typed and no gesture is in flight, stores `MapHovered(Option<pin index>)`, draws that pin
+  with the note's bright keyline ring in `draw_pins`, and writes a message the game turns into
+  `MenuMoved { Hover }` once per pin entered.
+
 ## The hull shader cannot tell a model's glass or own rust from its paint by colour alone
 
 - **What:** `metal_paint` and the grown-rust amount in `assets/shaders/weathering/hull.wesl` take

@@ -1468,7 +1468,11 @@ Important paths:
 - the menu's tick: a game's lists say `MenuMoved` when their focus really moves
   (the crate's dialogs and settings screen write it themselves; Roadside's own
   lists write it: `ui/inventory.rs`' `choose_thing`, `ui/map_input.rs`'
-  `tick_pen_colour` for the map's swatches, keys 1-5 or a click), and the
+  `tick_pen_colour` for the map's swatches, keys 1-5 or a click; the swatches'
+  hover is `make_swatch_hoverable` and `light_swatches`, on the crate's
+  `Hoverable`/`HoverItem`: a clickable node with no cursor of its own wears
+  `Hoverable`, the crate ticks on the pointer moving onto it and the game paints
+  it while `HoverItem::is_over`), and the
   crate's `MenuSoundPlugin` plays `MenuSounds` (`gt_synth::menu_tick`, and
   `menu_confirm` for a choice taken, registered by `audio/menu.rs`'
   `load_menu_sounds`) on the `effects` channel, one cue at a time. The plugin's

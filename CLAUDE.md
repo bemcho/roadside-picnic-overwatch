@@ -115,7 +115,7 @@ line of its own under it).
   **Audio** (Master and Effects volume; the ambience beds follow Master alone),
   **Graphics** (the preset: Auto, Low, Medium and High, each capping the shadow
   ladder at once, Auto leaving the card's own limits). **Tab/Shift+Tab** switch
-  tabs, **Up/Down** move, **Left/Right** change a value, **Enter** picks **Apply**
+  tabs (the mouse lights and ticks every row, tab, arrow and Reset it moves onto), **Up/Down** move, **Left/Right** change a value, **Enter** picks **Apply**
   (a display change asks **Keep** within 10 s, else it reverts) or **Back**, and
   **Esc** closes the screen without resuming the game. While it is up the pause list
   (or the start screen's list) is hidden under it from the frame the screen opens and
@@ -176,6 +176,13 @@ line of its own under it).
   (keys 1-5 or a click). Only a real move ticks: a clamped step at the end of a row of buttons,
   the same swatch again or a lone carried thing say nothing, and nothing ticks as a menu opens.
   Esc or a "No" ticks too (the list's `Back`; closing the settings screen with Esc does not).
+  Every clickable item lights under the pointer and ticks once when the pointer *moves*
+  onto it: a list's rows and its Yes/No buttons take the list's one lit item, the settings
+  screen's rows (and the arrow or Reset in one) take the selection, and the settings tabs,
+  the arrows, the Resets, the save list's Delete button and the map's colour swatches (a
+  ring) are lit while the pointer is over them. Nothing ticks for a menu drawn under a
+  resting pointer, while the settings screen awaits a key, or while a question is asked of
+  the rows under it.
   It plays on the Effects channel (Master and Effects volume apply) and is silent while **N** has
   muted the game
 - **N** — mute / unmute game audio
