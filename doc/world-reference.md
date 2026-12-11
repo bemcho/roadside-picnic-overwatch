@@ -3719,7 +3719,7 @@ the stalker stands still.
   9 s after each stage begins, Red's line (all in `ui/text.rs`); it hides
   during cut scenes and goes once the chapter is done. Kirill and Tender are
   `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `walk_crew` keeps and a
-  `DeathRig` on their models), so the anomalies judge them as anyone: one taking
+  `death_rig` on their models), so the anomalies judge them as anyone: one taking
   either plays their death motion, the splash names them ("KIRILL IS GONE") and
   the respawn restarts the chapter with both whole. Only Kirill's brush with the
   Garage's cobweb (`GARAGE_COBWEB`, placement row 10, over the canisters) is
@@ -4498,13 +4498,14 @@ the stalker stands still.
   knees, face down (2.4 s); Shimmer, drawn out 3× along the heading (1.5 s); Jelly,
   sunk 1.2 m with soft legs (2.5 s); Slump, heart failure's buckle and fold (1.2 s).
   A body already lying is not toppled again. Each mortal model carries a
-  `DeathRig(Rig)`: `Rig::Stalker` names the bones as `tools/rig_stalker.py` does
+  `death_rig(Rig)` (a `gt_anim::OverlayRig`): `Rig::Stalker` names the bones as `tools/rig_stalker.py` does
   (Red, and the scientist and factory worker that Kirill and Tender wear),
   `Rig::Humanoid` as its `HUMANOID_BONES` (Arthur's construction worker; its chest
   role is `Chest`, under `UpperChest`). The roles are tagged when the scene is ready;
   `DeathPoseSystems` runs in `PostUpdate` after the clips and the bodies' own pitch
-  (`pose_arthur` is ordered before it), holds the pose each bone died in, and gives
-  it back when `Dying` is removed, scale included. `Dying` is timed on the
+  (`pose_arthur` is ordered before it): `write_dying_poses` puts the curve on the body
+  as a `gt_anim::RolePose`, and the crate's overlay holds the pose each bone died in,
+  lays the pose over it, and gives it back when `Dying` is removed, scale included. `Dying` is timed on the
   `DeathClock`, which runs in the Zone but stops under the pause menu (game time
   runs on there). **Starting and ending a death** (`src/player/death.rs`):
   `start_dying` puts `Dying` on the body whose `Mortal` a `Died` names, with the

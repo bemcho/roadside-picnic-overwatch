@@ -10,7 +10,7 @@ use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
 use super::Arthur;
 use crate::assets::{PreloadedAssets, TOWNSFOLK};
-use crate::player::{DeathRig, Gait, Rig, Stride};
+use crate::player::{Gait, Rig, Stride, death_rig};
 
 /// The construction worker, among `TOWNSFOLK`.
 const MODEL: usize = 2;
@@ -76,7 +76,7 @@ pub(super) fn spawn_model(arthur: &mut ChildSpawnerCommands, server: &AssetServe
     arthur
         .spawn((
             ArthurModel { pitch: 0.0 },
-            DeathRig::new(Rig::TOWNSFOLK[MODEL]),
+            death_rig(Rig::TOWNSFOLK[MODEL]),
             Transform::from_scale(Vec3::splat(MODEL_SCALE)),
             WorldAssetRoot(server.load(scene)),
         ))

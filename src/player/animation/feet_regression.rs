@@ -9,16 +9,16 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 
-use super::super::death_rig::{RigTree, tag_role_bones};
 use super::super::{
-    DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Rig, animate_stalker, capture_dying_rigs,
-    limp_maimed, pause_stalker_animation, pose_dying_bones, pose_dying_rigs, pose_stalker_body,
-    remember_stalker_pose, resume_stalker_animation, synchronize_stalker_transitions,
+    DeathClock, DeathMotion, DeathPoseSystems, Rig, animate_stalker, death_rig, limp_maimed,
+    pause_stalker_animation, pose_stalker_body, remember_stalker_pose, resume_stalker_animation,
+    synchronize_stalker_transitions, write_dying_poses,
 };
 use super::*;
 use crate::player::Player;
 use crate::states::{AppState, InGamePhase};
 use crate::world::Pillar;
+use gt_anim::{OverlayPlugin, OverlaySystems, OverlayTree};
 
 const PLATFORM: [Pillar; 1] = [Pillar {
     x: 0.0,
@@ -95,11 +95,17 @@ impl Fixture {
         )))
         .insert_resource(terrain)
         .init_resource::<DeathClock>()
+        .add_plugins(OverlayPlugin)
         .configure_sets(
             PostUpdate,
-            DeathPoseSystems
-                .after(AnimationSystems)
-                .before(TransformSystems::Propagate),
+            (
+                DeathPoseSystems
+                    .after(AnimationSystems)
+                    .before(TransformSystems::Propagate),
+                (OverlaySystems::Capture, OverlaySystems::Lay)
+                    .after(write_dying_poses)
+                    .in_set(DeathPoseSystems),
+            ),
         )
         .add_systems(
             Update,
@@ -112,13 +118,7 @@ impl Fixture {
         )
         .add_systems(
             PostUpdate,
-            (
-                limp_maimed,
-                plant_stalker_feet,
-                capture_dying_rigs,
-                pose_dying_rigs,
-                pose_dying_bones,
-            )
+            (limp_maimed, plant_stalker_feet, write_dying_poses)
                 .chain()
                 .in_set(DeathPoseSystems),
         )
@@ -178,7 +178,7 @@ impl Fixture {
         let model = world
             .spawn((
                 StalkerModel::new(owner),
-                DeathRig::new(Rig::Stalker),
+                death_rig(Rig::Stalker),
                 Transform::default(),
                 ChildOf(owner),
             ))
@@ -260,8 +260,8 @@ impl Fixture {
             world.entity_mut(animator).insert(rig.clone());
         }
         world
-            .run_system_once(move |mut commands: Commands, tree: RigTree| {
-                tag_role_bones(&mut commands, model, &tree);
+            .run_system_once(move |mut commands: Commands, tree: OverlayTree| {
+                gt_anim::tag_role_bones(&mut commands, model, &tree);
             })
             .expect("tag death-pose bones");
 

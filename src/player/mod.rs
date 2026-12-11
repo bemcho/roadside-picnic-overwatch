@@ -36,6 +36,7 @@ use bevy::pbr::{AtmosphereSettings, ScreenSpaceTransmission};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
+use gt_anim::OverlaySystems;
 use gt_collision::{RollRules, Surroundings, WalkIntent, WalkLimits, Walked, WalkerRules};
 use gt_cutscene::CutsceneCamera;
 use gt_npc::TrailMark;
@@ -48,14 +49,13 @@ use crate::world::{
 };
 
 use actions::{AvatarAction, PickupState, Posture};
-pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
+pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, Dying, Rig, death_rig};
 pub(crate) use animation::{ExclusiveAvatarPose, Gait, gait_from_mark};
 use animation::{
-    StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
-    load_stalker_animations, pause_stalker_animation, plant_stalker_feet, pose_dying_bones,
-    pose_dying_rigs, pose_effort_spine, pose_pickup_hand, pose_stalker_body,
-    prepare_stalker_animations, remember_stalker_pose, resume_stalker_animation, swing_coat,
-    synchronize_stalker_transitions, tag_death_rig,
+    StalkerModel, animate_stalker, attach_stalker_animator, limp_maimed, load_stalker_animations,
+    pause_stalker_animation, plant_stalker_feet, pose_effort_spine, pose_pickup_hand,
+    pose_stalker_body, prepare_stalker_animations, remember_stalker_pose, resume_stalker_animation,
+    swing_coat, synchronize_stalker_transitions, tag_death_rig, write_dying_poses,
 };
 use camera::{
     Ears, LOOK_HEIGHT, add_camera, heading as camera_heading, reset_heading, stalker_controls,
@@ -458,11 +458,19 @@ impl Plugin for PlayerPlugin {
             // A dying body's pose goes over its clip and its own pitch, in
             // `Dead` for the stalker and while `Running` for anyone else.
             .add_observer(tag_death_rig)
+            .add_plugins(gt_anim::OverlayPlugin)
             .configure_sets(
                 PostUpdate,
-                DeathPoseSystems
-                    .after(AnimationSystems)
-                    .before(TransformSystems::Propagate),
+                (
+                    DeathPoseSystems
+                        .after(AnimationSystems)
+                        .before(TransformSystems::Propagate),
+                    // The overlay holds and lays what `write_dying_poses` wrote.
+                    (OverlaySystems::Capture, OverlaySystems::Lay)
+                        .after(write_dying_poses)
+                        .in_set(DeathPoseSystems)
+                        .run_if(in_state(AppState::InGame)),
+                ),
             )
             .add_systems(
                 PostUpdate,
@@ -471,9 +479,7 @@ impl Plugin for PlayerPlugin {
                     pose_effort_spine,
                     plant_stalker_feet,
                     pose_pickup_hand,
-                    capture_dying_rigs,
-                    pose_dying_rigs,
-                    pose_dying_bones,
+                    write_dying_poses,
                 )
                     .chain()
                     .in_set(DeathPoseSystems)
@@ -530,7 +536,7 @@ fn spawn_player(mut commands: Commands, asset_server: Res<AssetServer>, terrain:
     commands
         .spawn((
             StalkerModel::new(player),
-            DeathRig::new(Rig::Stalker),
+            death_rig(Rig::Stalker),
             WorldAssetRoot(asset_server.load(GltfAssetLabel::Scene(0).from_asset(STALKER_MODEL))),
             Transform::from_scale(Vec3::splat(MODEL_SCALE)),
             ChildOf(player),

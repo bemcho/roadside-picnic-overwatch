@@ -16,7 +16,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::{BERTH, Chapter, ChapterGalosh, ChapterGaloshRider, Stage, StoryRoot, scene};
 use crate::assets::{PreloadedAssets, TOWNSFOLK};
-use crate::player::{DECK, DeathRig, Dying, Gait, Mortal, Player, Rig, Stride, Who};
+use crate::player::{DECK, Dying, Gait, Mortal, Player, Rig, Stride, Who, death_rig};
 use crate::world::{Describe, InstitutePass, Place, Terrain};
 use crate::zone::inventory::Helper;
 use crate::zone::{Brushes, garage};
@@ -137,7 +137,7 @@ pub(super) fn spawn_crew(
         member.with_children(|member| {
             member
                 .spawn((
-                    DeathRig::new(Rig::TOWNSFOLK[MODELS[look]]),
+                    death_rig(Rig::TOWNSFOLK[MODELS[look]]),
                     Transform::from_scale(Vec3::splat(MODEL_SCALE)),
                     WorldAssetRoot(server.load(scene)),
                 ))

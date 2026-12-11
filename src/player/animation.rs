@@ -26,8 +26,7 @@ use super::actions::RollDirection;
 use death_rig::EffortSpine;
 pub(super) use death_rig::pose_effort_spine;
 pub(crate) use death_rig::{
-    DeathPoseSystems, DeathRig, Rig, capture_dying_rigs, limp_maimed, pose_dying_bones,
-    pose_dying_rigs, tag_death_rig,
+    DeathPoseSystems, Rig, death_rig, limp_maimed, tag_death_rig, write_dying_poses,
 };
 pub(crate) use dying::{DeathClock, DeathMotion, Dying};
 pub(super) use feet::{plant_stalker_feet, remember_stalker_pose};
