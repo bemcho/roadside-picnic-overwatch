@@ -1,8 +1,8 @@
 //! The shroud over what the stalker has not surveyed yet (fog of war).
 //!
 //! Black, slowly drifting smoke covers the ground there and the fog over it:
-//! the ground fog pass (`ground_fog/render.rs`, after the sky) draws it from a
-//! mask texture of the survey grid ([`Explored`]), its linear filtering
+//! the ground fog pass (`gt_atmos`'s, after the sky; `ground_fog.wesl` draws the smoke) reads
+//! a mask texture of the survey grid ([`Explored`]), the crate's [`FogOverlay`], its linear filtering
 //! softening the edges over a cell, so nothing of that ground shows from any
 //! height. Everything else standing there is dropped from the views' and the
 //! sun's visible lists after Bevy's own culling, so it costs no draw calls or
@@ -19,9 +19,8 @@ use bevy::camera::visibility::{
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
-use bevy::render::RenderApp;
-use bevy::render::extract_resource::ExtractResource;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use gt_atmos::FogOverlay;
 
 use crate::states::{AppState, InGamePhase};
 
@@ -41,12 +40,6 @@ pub(crate) enum Shroud {
     Covered,
     Lifted,
 }
-
-/// The survey grid as a texture: 255 where surveyed, 0 elsewhere. The fog
-/// pass (`ground_fog/render.rs`) draws the shroud from it.
-#[derive(Resource, Clone, ExtractResource)]
-#[extract_app(RenderApp)]
-pub(super) struct ShroudMask(pub Handle<Image>);
 
 pub(super) struct ShroudPlugin;
 
@@ -78,7 +71,8 @@ pub(super) fn mask_bounds() -> Vec4 {
     Vec4::new(-HALF_SIZE, -HALF_SIZE, 1.0 / extent, 1.0 / extent)
 }
 
-/// A mask with nothing surveyed yet.
+/// The survey grid as a texture, the fog pass's overlay (`FogOverlay`): 255 where surveyed, 0
+/// elsewhere. This one has nothing surveyed yet.
 pub(super) fn new_mask(images: &mut Assets<Image>) -> Handle<Image> {
     let cells = SURVEY_CELLS as u32;
     let mut mask = Image::new_fill(
@@ -118,7 +112,7 @@ fn toggle_shroud(
 fn paint_shroud_mask(
     explored: Option<Res<Explored>>,
     shroud: Res<State<Shroud>>,
-    mask: Option<Res<ShroudMask>>,
+    mask: Option<Res<FogOverlay>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let (Some(explored), Some(mask)) = (explored, mask) else {

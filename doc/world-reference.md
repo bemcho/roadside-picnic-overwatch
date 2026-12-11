@@ -613,8 +613,9 @@ the stalker stands still.
   more than 1/512 or should be exactly dry (0) or full (1) and is not (the shell's
   floor reads them for the rain blown in at the door, its apron for the rain on
   the concrete).
-- **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/{field,render}.rs`,
-  `assets/shaders/ground_fog.wesl`): a custom render pass (after the main pass)
+- **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/field.rs`,
+  `assets/shaders/ground_fog.wesl`; the render pass, its WESL library, the fog law and the
+  uniform's feed are `gt_atmos`'s, see `arch-readme.md`): a custom render pass (after the main pass)
   raymarches a thin layer that follows the terrain or open water. Its top sits
   between half the armored car's height and its roof (1.25–2.6 m), and visibility
   inside ranges 1–5 two-metre ground tiles, so a crawling stalker disappears while
@@ -632,7 +633,7 @@ the stalker stands still.
   densest on the ground and thinning upward, its top rising and falling
   between 1.5 and 8 m; the two blend over 60 m across the Perimeter. Drifting
   banks fray its edges, and billows and wind break it up. Over burning fluff
-  (not heat patches: their clouds are separate puffs) the fog turns to dense vapor (`vapor_over_patches`, up to
+  (not heat patches: their clouds are separate puffs) the fog turns to dense vapor (`dense_over_sources`, up to
   four patches at a time; see **Pillars of vapor** under Anomalies). Under an upscaler
   the pass draws into the main pass's smaller render area
   (`MainPassResolutionOverride`) and maps pixels by that area, so the fog stays
@@ -701,7 +702,7 @@ the stalker stands still.
 - **Wind** (`gt_atmos`, `Wind`): the day's breeze with gusts of
   4–10 s that come and go. It leans and stirs the trees, bends the imported weeds and
   bushes in `shaders/plant_wind.wesl` (each vertex by its height above the
-  instance's root), sways the nearest plant's full scan from the root, drifts and churns the ground fog,
+  instance's root; `gt_atmos`'s `bent`, its buffer `WindBuffer`), sways the nearest plant's full scan from the root, drifts and churns the ground fog,
   and swings the coat of a rig built with coat bones (the soldier has none).
   It is heard only in its gusts, and of those only the ones that fall in a
   spell (`audio/wind.rs`, see Audio): silent in a calm and between spells, so
@@ -2648,8 +2649,8 @@ the stalker stands still.
   dry air and 4 of 14 m in saturated air. A heat patch covers no fog (user
   ruling 2026-12-05); only burning fluff does: `feed_vapor_fog` hands the 4
   fluff patches nearest the camera (within 900 m, not calm) to the fog pass
-  (`VaporFog`, the `vapor` and `vapor_look` uniform fields, `VAPOR_SOURCES`),
-  and `ground_fog.wesl` `vapor_over_patches` replaces the fog over the
+  (`VaporFog`, the crate's `DenseFog`; the `sources` and `source_look` uniform fields, `VAPOR_SOURCES`),
+  and the library's `dense_over_sources` replaces the fog over the
   footprint with dense vapor (3 m visibility, up to 7 m high, curl-noised),
   fading into the ordinary fog from 0.45 of the patch's radius out to its
   rim, so no clean line shows. Its strength is 0 in clear air and grows with
@@ -3783,7 +3784,7 @@ the stalker stands still.
   layers), EV 5, no terrain clamp, the `ViewFocus` left outdoors so Harmont
   keeps streaming, and the fogs kept on but cleared (`light_the_sky`
   (through `SkyCamera`, which `indoors.rs` takes off and gives back),
-  `update_ground_fog` and `update_distance_fog` skip an `Indoors` camera; a
+  `feed_ground_fog` (the cleared `GroundFog` keeps its `SkyCamera` off) and `update_distance_fog` skip an `Indoors` camera; a
   view that lost its `DistanceFog` mid-scene failed pipeline validation).
   The eight people (`models/borscht/medium/*.glb`, Tripo models rigged by
   `tools/rig_stalker.py --a-pose --tavern --drape`, 1.62-2.00 m at 1.84×;

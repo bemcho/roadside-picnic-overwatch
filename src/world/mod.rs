@@ -180,8 +180,14 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<plants::PlantMaterial>::default(),
             weathering::WeatheringPlugin,
             MaterialPlugin::<wildlife::ColloidMaterial>::default(),
-            gt_atmos::AtmosPlugin::new(sky::atmos()),
-            ground_fog::GroundFogRenderPlugin,
+            gt_atmos::AtmosPlugin {
+                plant_wind: Some(gt_atmos::WindBend::default()),
+                fog: Some(gt_atmos::FogPass {
+                    fragment: gt_atmos::FogFragment::Path(crate::assets::GROUND_FOG_SHADER),
+                    look: ground_fog::look(),
+                }),
+                ..gt_atmos::AtmosPlugin::new(sky::atmos())
+            },
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
             golden_sphere::GoldenSpherePlugin,
@@ -198,7 +204,6 @@ impl Plugin for WorldPlugin {
         }))
         .init_resource::<crush::Trampled>()
         .init_resource::<PlantsGrowing>()
-        .init_resource::<VaporFog>()
         .init_resource::<RescueMenu>()
         .insert_resource(UhdFiles(uhd_files()))
         .add_message::<tree_fall::TreeBreak>()
@@ -261,11 +266,9 @@ impl Plugin for WorldPlugin {
             surface_sync::sync_surface_weather.run_if(in_state(AppState::InGame)),
         )
         // Paused too: the plants' motion vectors settle with the wind.
-        .add_systems(
+        .configure_sets(
             Update,
-            plants::bend_plants
-                .after(gt_atmos::AtmosSystems::Sky)
-                .run_if(in_state(AppState::InGame)),
+            gt_atmos::AtmosSystems::Bend.run_if(in_state(AppState::InGame)),
         )
         .add_systems(
             Update,
@@ -276,7 +279,6 @@ impl Plugin for WorldPlugin {
                 rescue::offer_rescue.before(crate::player::move_player),
                 rescue::flash_pad_beacons,
                 borscht::light_borscht_windows,
-                ground_fog::update_ground_fog,
                 ground_fog::follow_terrain_fog,
                 ground_fog::update_distance_fog,
                 base::update_cutaway,
@@ -290,6 +292,20 @@ impl Plugin for WorldPlugin {
         .configure_sets(
             Update,
             gt_atmos::AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
+        )
+        // The ground fog's feed (the crate's, `AtmosSystems::Fog`) runs after the sky while
+        // the game does; the game gives it the ground under the view and fills the mist's
+        // lanes first.
+        .configure_sets(
+            Update,
+            gt_atmos::AtmosSystems::Fog.run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            Update,
+            ground_fog::feed_zone_fog
+                .after(gt_atmos::AtmosSystems::Sky)
+                .before(gt_atmos::AtmosSystems::Fog)
+                .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
             Update,
@@ -574,7 +590,7 @@ fn load_landscape_materials(
     mut standard: ResMut<Assets<StandardMaterial>>,
     (mut images, detail): (ResMut<Assets<Image>>, Res<SurfaceDetail>),
 ) {
-    commands.insert_resource(shroud::ShroudMask(shroud::new_mask(&mut images)));
+    commands.insert_resource(gt_atmos::FogOverlay(shroud::new_mask(&mut images)));
     let influence = crate::zone::influence::GroundInfluence::new(&terrain, &mut images);
     commands.insert_resource(LandscapeMaterials {
         terrain: materials.add(load_terrain_material(
@@ -602,7 +618,7 @@ fn spawn_world(
         .get_mut(&source.0)
         .expect("landscape loaded before entering the Zone");
     landscape.upload(&mut meshes, &mut images);
-    commands.insert_resource(ground_fog::GroundFogField(landscape.fog_field()));
+    commands.insert_resource(gt_atmos::FogField(landscape.fog_field()));
     let root = commands
         .spawn((WorldRoot, Transform::default(), Visibility::default()))
         .id();

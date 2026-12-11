@@ -10,7 +10,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::light::atmosphere::ScatteringMedium;
 use bevy::light::light_consts::lux;
 use bevy::prelude::*;
-use gt_atmos::{Atmos, Climate, ClockRate, Ramp, Sky, SkyLight, SunPath, WorldClock};
+use gt_atmos::{Atmos, Climate, ClockRate, FogLaw, Ramp, Sky, SkyLight, SunPath, WorldClock};
 
 use super::{SPHERE_SHADOW_LAYER, WorldRoot};
 
@@ -67,10 +67,38 @@ pub(crate) fn atmos() -> Atmos {
             glow: [1.0, 0.74, 0.38, 0.18],
             density: HAZE,
         },
-        // The crate's default law is Roadside's own numbers (its `the_default_law_is_roadsides_numbers`).
-        fog: gt_atmos::FogLaw::default(),
+        fog: FOG,
     }
 }
+
+/// The ground fog's law: when it gathers and lifts, how the sky lights it, how it drifts. The
+/// numbers are spelled out here, where the game owns them; they equal the crate's default
+/// (`roadsides_day_is_the_crates_default`).
+pub(crate) const FOG: FogLaw = FogLaw {
+    // The tendency every night brings, whatever the day's weather; the hours over which it
+    // gathers in the evening and lifts after dawn.
+    night: 0.7,
+    gathers: (19.0, 21.0),
+    lifts: (7.5, 9.5),
+    // Camera heights above the ground over which the fog thins out, so the zoomed-out map is
+    // not a white blanket.
+    overview: (140.0, 520.0),
+    // Cloud cover aloft from a clear day (a few fair-weather puffs) to a rainy one.
+    cover: (0.3, 0.6),
+    // Diffuse skylight on a clear day, in lux, and the tints of the night's and the day's sky.
+    sky_lux: 18_000.0,
+    sky_night: [0.50, 0.60, 1.0],
+    sky_day: [0.80, 0.87, 1.0],
+    moon_share: 0.3,
+    cloud_dim: 0.35,
+    // The rate of the fog's slow internal churn, and how much gusts add.
+    churn: 0.05,
+    gust_churn: 2.0,
+    // Dense vapor's top above the ground (m) and its visibility (m): thicker than the thickest
+    // bank, and taller than the layer's top.
+    source_top: 7.0,
+    source_visibility: 3.0,
+};
 
 /// Spawns the atmosphere, the sun and the moon at the hour a run starts.
 pub(super) fn spawn_sky(

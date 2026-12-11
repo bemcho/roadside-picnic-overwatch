@@ -313,9 +313,9 @@ flowchart LR
 | Quarry ramp | `src/world/quarry_ramp.rs`, `ramp_cut.rs`, `assets/shaders/ramp_cut.wesl` | The haul roads down the Quarry rim's pit and the Golden Sphere's crater: per cut scan (`CutScan`), the pillars dropped from its cut corridor (`CutScan::pillars`), and its cut image and `RampCutMaterial` that hide the scan's stone over the road (and, in the core, over its dark generated backdrop) |
 | Golden Sphere | `src/world/golden_sphere.rs`, `golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `assets/shaders/{ferrofluid,golden_sphere}.wesl` | `GoldenSpherePlugin`: the hovering Sphere and its `HoverClock`, the ferrofluid pool (vertex-shader spikes, `Collider`), the six-camera reflection probe (Strong, Exceptional and Ultra GPUs), ray-traced stand-ins (modest GPUs), the streamed UHD scan (Exceptional and Ultra GPUs), `SPHERE_LAYER` |
 | Day/night and weather | `gt_atmos` (the crate), `src/world/sky.rs` (the numbers, the spawn, the T key) | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
-| Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,render}.rs` | Fog field texture, terrain-hugging raymarch pass with the clouds, the Zone mist on the Zone's map edges and the shroud's smoke, regional distance fog |
+| Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,trace}.rs`, `assets/shaders/ground_fog.wesl`; `gt_atmos` (the pass, its WESL library, the fog law, the uniform's feed) | Fog field texture, the pass's fragment (the Zone mist and the shroud's smoke over the crate's ground fog and clouds), `feed_zone_fog`, regional distance fog |
 | Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest, never the base map's own marks, `AUTHORED_MARKS`, and every cover must hide all of a painted site's lettering, `SITE_LETTERING`; the Ridge's mark covers its peaks, hill body and foothills to the drawing's last stroke) |
-| Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
+| Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture (`gt_atmos::FogOverlay`) for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
 | Streaming | `src/world/landscape.rs`, `scenery.rs` | Async terrain build, LOD swaps, 3x3 scenery/collider streaming |
 | Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/`, `weathering/masonry.rs` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
 | Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`); the box's batch also writes a second UV lane (panel number, height above the foot) that the weathered concrete reads (`world/weathering/cordon.rs`) |
@@ -719,10 +719,11 @@ Exposure eases from EV 13 by day to EV 9 at night. Each day rolls a sky
 (clear, humid, overcast, rain) with its own temperature curve and dew point.
 Relative humidity (Magnus) therefore peaks late at night and at dawn, and
 `Weather::fog` turns near-saturated air into fog. Days blend across midnight.
-`update_ground_fog` raises that tendency to at least 0.7 every night
+`gt_atmos`'s fog law (`FogLaw::tendency`; Roadside's numbers are `sky::FOG`) raises that tendency to at least 0.7 every night
 (`night_fog`: it gathers 19:00-21:00 and lifts 07:30-09:30), whatever the day.
 
-The ground fog is a custom render pass (`ground_fog/render.rs`), not Bevy's
+The ground fog is a custom render pass (`gt_atmos`'s, `AtmosPlugin::fog`; the game's fragment is
+`ground_fog.wesl`, which imports the crate's WESL library `gt_atmos::plugin::fog`), not Bevy's
 `FogVolume`. A single box cannot follow hills, and Bevy attenuates the sun's
 in-scattering by the box's bounding radius, which turns a dense thin layer
 black. The pass runs in `Core3d` after the main pass and before early
@@ -730,8 +731,8 @@ post-processing, in the main pass's render area (smaller under an upscaler, none
 `Viewport::from_viewport_and_override`, and the shader maps pixels through
 `view.main_pass_viewport`). It binds the view's own `MeshViewBindGroup` (lights, shadow
 cascades, atmosphere transmittance), the view depth, the per-camera `GroundFog`
-uniform, the fog field and the shroud mask (`ShroudMask`, extracted from
-`shroud.rs`). `ground_fog.wesl` marches each pixel's ray from the camera to the
+uniform, the fog field (`FogField`) and the overlay, the shroud mask (`FogOverlay`, painted by
+`shroud.rs`). The library's `march_ground_fog` marches each pixel's ray from the camera to the
 depth buffer:
 
 - It jumps toward the local layer's ceiling (the Zone's or Harmont's) over
@@ -754,17 +755,17 @@ Zone, 1 on Harmont's side, blended over 60 m across `PERIMETER_X`). The
 affinity is 0.6 on all low ground, falls to zero over 22-45 m of surface height
 so the hills stay clear, and is higher over water and its banks (the marsh, the
 coast and the lake basin), the quarry basin and the three dense woods
-(`canopy::wood`). `sample_fog` multiplies the layer by that place mask, frayed
+(`canopy::wood`). `sample_fog` (the library's) multiplies the layer by that place mask, frayed
 by the drifting banks noise, so saturated air decides when fog forms and the
 field decides where. In the Zone a second noise opens small clear patches,
 and the layer's top lies between 1.25 and 2.6 m above the surface with
 visibility inside of 1 to 5 two-metre ground tiles. On Harmont's side (the
-town, the hangar yard, the Institute) the `GroundFog::harmont` uniform gives a
+town, the hangar yard, the Institute) the `GroundFog::settled` uniform gives a
 thinner fog, 90-150 m visibility, densest on the ground and thinning upward,
 whose top rises and falls between 1.5 and 8 m with a 210 m noise. The hangar
 hall is a fog-free box. The density fades out above 140-520 m of camera height.
 
-The same pass marches three cloud layers (`cloud_layer` in `ground_fog.wesl`:
+The same pass marches three cloud layers (`cloud_layer` in the library's `clouds`:
 bases near 170, 450 and 1,050 m, each a slab with its own cell size, drift and
 cover). `cloud_density` shapes value-noise cells into domes with billowed
 edges. `light_cloud` takes two light probes toward the sun or moon
@@ -773,12 +774,12 @@ phase and a sky ambient, and rain darkens it. `march_clouds` visits the slabs in
 ray order with 18 steps each, fades clouds within 20-120 m of the camera and
 beyond 7 km, and stops once the ray is opaque. The fragment composites both
 marches in the order the ray meets them: clouds first looking down, the ground
-fog first looking up. `update_ground_fog` feeds the cover in
+fog first looking up. `gt_atmos::feed_ground_fog` (after `feed_zone_fog`, in `AtmosSystems::Fog`) feeds the cover in
 `GroundFog::clouds`, 0.3 on a clear day up to 0.6 in rain
 (`Weather::cloud`).
 
 The pass also draws the fog of war. Where the depth buffer meets unsurveyed
-ground (`shroud_at`: the survey mask at the hit, its edge wobbled), the ground
+ground (`shroud_at`, in Roadside's fragment: the overlay at the hit, its edge wobbled), the ground
 and the fog over it give way to opaque, drifting black smoke (`smoke_at`) under
 the clouds. Drawing it here rather than in the terrain and water shaders keeps
 it black from any height: Bevy's `render_sky` lays the atmosphere's aerial
@@ -1331,15 +1332,15 @@ about two of every three 24 s slots, veering it a little while they blow.
 `Wind::seconds` (the flutter clock) drive every consumer:
 
 - `canopy::update_canopy_motion` leans trees downwind and stirs them,
-- `plants::bend_plants` writes the wind, now and a frame ago, into one storage
-  buffer shared by every plant material, read by `shaders/plant_wind.wesl`, a
+- `gt_atmos::bend_wind` (`AtmosSystems::Bend`) writes the wind, now and a frame ago, into one storage
+  buffer (`WindBuffer`) shared by every plant material, read by `shaders/plant_wind.wesl`, a
   vertex shader: each vertex moves by its height above the instance's origin
   (the root), so roots stay put and tips bend furthest; a motion-vector prepass
   (dormant: no camera runs one today) bends them again with last frame's wind. It runs while paused too,
   so their motion settles,
 - `plants::sway_full_plants` sways the nearest plant's full scan from its root
   (its scene keeps the scan's own materials),
-- `ground_fog::update_ground_fog` drifts the fog with the wind and churns it in
+- `gt_atmos::feed_ground_fog` drifts the fog with the wind and churns it in
   gusts,
 - `player::animation::swing_coat` swings coat bones when the rig has them
   (`rig_stalker.py --coat`; the soldier rig has none),
@@ -1613,7 +1614,7 @@ Important paths:
     `Assets::get_mut` on a material marks it changed, and Bevy re-extracts and
     re-specializes every mesh drawn with it. On the plants' materials that cut
     the frame rate from about 26 FPS to 7. Write only on a real change, or put
-    per-frame values in a shared `ShaderBuffer` (`plants::bend_plants`) or the
+    per-frame values in a shared `ShaderBuffer` (`gt_atmos`'s `bend_wind`) or the
     view globals.
 
 24. **Stream UHD scans and keep large meshes out of shared slabs.**

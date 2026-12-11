@@ -169,18 +169,16 @@ struct PlantLook {
     near_bounds: Option<Aabb>,
 }
 
-/// Every plant model's look, by kind and then variant, and their wind buffer.
+/// Every plant model's look, by kind and then variant.
 #[derive(Resource)]
 pub(super) struct PlantLooks {
     looks: [Vec<PlantLook>; Kind::ALL.len()],
-    wind: Handle<ShaderBuffer>,
 }
 
 impl Default for PlantLooks {
     fn default() -> Self {
         Self {
             looks: Kind::ALL.map(|kind| kind.models().iter().map(|_| default()).collect()),
-            wind: default(),
         }
     }
 }
@@ -188,16 +186,6 @@ impl Default for PlantLooks {
 impl PlantLooks {
     fn of(&self, site: &PlantSite) -> &PlantLook {
         &self.looks[site.kind as usize][site.variant]
-    }
-}
-
-#[cfg(test)]
-impl PlantLooks {
-    /// Looks with no plants and only the wind's buffer, for the golden trace of the fog and the
-    /// wind (`ground_fog/trace.rs`), which runs `bend_plants` without a model loaded. Compiled
-    /// in tests only, so the game's code is unchanged.
-    pub(super) fn with_wind(wind: Handle<ShaderBuffer>) -> Self {
-        Self { wind, ..default() }
     }
 }
 
@@ -226,11 +214,10 @@ pub(super) fn prepare_plant_looks(
     server: Res<AssetServer>,
     paints: Res<Assets<GltfMaterial>>,
     mut materials: ResMut<Assets<PlantMaterial>>,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    wind: Res<gt_atmos::WindBuffer>,
     meshes: Res<Assets<Mesh>>,
     influence: Res<GroundInfluence>,
 ) {
-    let wind = buffers.add(ShaderBuffer::from(vec![Vec4::ZERO; 2]));
     let bounds = |mesh: &Handle<Mesh>| meshes.get(mesh).and_then(MeshAabb::get_aabb);
     let looks = Kind::ALL.map(|kind| {
         kind.models()
@@ -254,7 +241,7 @@ pub(super) fn prepare_plant_looks(
                     paint: materials.add(PlantMaterial {
                         base,
                         extension: PlantWind {
-                            wind: wind.clone(),
+                            wind: wind.0.clone(),
                             influence: influence.image.clone(),
                             influence_grid: GroundInfluence::grid(),
                         },
@@ -263,25 +250,7 @@ pub(super) fn prepare_plant_looks(
             })
             .collect()
     });
-    commands.insert_resource(PlantLooks { looks, wind });
-}
-
-/// Hands the wind to the plants' shader, with last frame's for their motion
-/// vectors (the same on the first frame). It runs while paused too, where the
-/// wind holds still, so the plants' motion settles to none.
-pub(super) fn bend_plants(
-    wind: Res<Wind>,
-    looks: Res<PlantLooks>,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
-    mut last: Local<Option<Vec4>>,
-) {
-    let bend = wind.direction() * (0.05 + 0.18 * wind.strength());
-    let now = Vec4::new(bend.x, bend.y, wind.seconds, wind.gust);
-    let before = last.replace(now).unwrap_or(now);
-    if let Some(mut buffer) = buffers.get_mut(&looks.wind) {
-        buffer.clear();
-        buffer.extend([now, before]);
-    }
+    commands.insert_resource(PlantLooks { looks });
 }
 
 /// Sways the full scan from its root: a lean downwind and a flutter. Its
@@ -886,44 +855,6 @@ mod tests {
     use super::*;
     use crate::world::terrain::base_tile;
     use crate::world::{Collider, SWAMP};
-
-    #[test]
-    fn the_plants_wind_buffer_keeps_last_frames_wind() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-            .init_asset::<ShaderBuffer>()
-            .insert_resource(Wind {
-                velocity: Vec2::new(3.0, 1.0),
-                gust: 0.2,
-                seconds: 10.0,
-            })
-            .add_systems(Update, bend_plants);
-        let wind = app
-            .world_mut()
-            .resource_mut::<Assets<ShaderBuffer>>()
-            .add(ShaderBuffer::from(vec![Vec4::ZERO; 2]));
-        app.insert_resource(PlantLooks {
-            wind: wind.clone(),
-            ..default()
-        });
-        let read = |app: &App| -> Vec<Vec4> {
-            let buffers = app.world().resource::<Assets<ShaderBuffer>>();
-            let buffer = buffers.get(&wind).expect("the wind buffer stays");
-            buffer.cast_slice::<Vec4>().expect("vec4s").to_vec()
-        };
-        app.update();
-        let first = read(&app);
-        assert_eq!(first[0], first[1], "no motion on the first frame");
-        {
-            let mut blowing = app.world_mut().resource_mut::<Wind>();
-            blowing.seconds += 1.0;
-            blowing.gust = 0.7;
-        }
-        app.update();
-        let second = read(&app);
-        assert_ne!(second[0], first[0]);
-        assert_eq!(second[1], first[0], "last frame's wind kept");
-    }
 
     #[test]
     fn every_plant_model_ships_all_three_tiers() {
