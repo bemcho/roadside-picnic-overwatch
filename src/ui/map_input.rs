@@ -248,17 +248,24 @@ pub(super) fn make_swatch_hoverable(
 }
 
 /// The pointer over a swatch that is not the pen's colour rings it in the note's
-/// bright fill (the chosen swatch wears the crate's own ring: its look is the
-/// selection, which hover leaves alone). Every frame, after the hover is read:
-/// the crate redraws the rings only when the pen changes, and a swatch it just
-/// let go of takes hover's ring at once if the pointer is there.
+/// bright fill. The chosen swatch wears the crate's own ring, which hover leaves
+/// alone: it is not live, so it neither rings nor ticks under the pointer (its
+/// light is already on). Every frame, after the hover is read: the crate redraws
+/// the rings only when the pen changes, and a swatch it just let go of takes
+/// hover's ring at once if the pointer is there.
 pub(super) fn light_swatches(
     hover: Res<HoverItem>,
     pen: Res<MapPen>,
-    mut swatches: Query<(&MapSwatch, &Hoverable, &mut Outline)>,
+    mut swatches: Query<(&MapSwatch, &mut Hoverable, &mut Outline)>,
 ) {
-    for (swatch, item, mut outline) in &mut swatches {
-        if swatch.0 == pen.colour() {
+    for (swatch, mut item, mut outline) in &mut swatches {
+        let chosen = swatch.0 == pen.colour();
+        let live = Hoverable {
+            live: !chosen,
+            ..*item
+        };
+        item.set_if_neq(live);
+        if chosen {
             continue;
         }
         let ring = if hover.is_over(*item) {
@@ -1890,6 +1897,28 @@ mod tests {
         rest_on(&mut app, None);
         assert_eq!(ring(&app, other), plain);
         assert_eq!(ring(&app, chosen), own);
+    }
+
+    // Fails without the change: the pen's own swatch, lit already, ticked.
+    #[test]
+    fn the_pens_own_swatch_neither_rings_nor_ticks_and_follows_the_pen() {
+        let mut app = ui_app();
+        swatch_moves(&mut app);
+        let (chosen, other) = (swatch(&mut app, 0), swatch(&mut app, 3));
+        crate::ui::pointer_test::hover(app.world_mut(), chosen);
+        rest_on(&mut app, Some(chosen));
+        assert!(swatch_moves(&mut app).is_empty(), "already lit");
+        // Choosing another colour hands it over: the old one is live again.
+        app.world_mut().resource_mut::<MapPen>().choose(3);
+        rest_on(&mut app, None);
+        // (The new colour's own `Step`, from the pen's tick, is not the hover.)
+        swatch_moves(&mut app);
+        crate::ui::pointer_test::hover(app.world_mut(), chosen);
+        rest_on(&mut app, Some(chosen));
+        assert_eq!(swatch_moves(&mut app), [MenuMove::Hover]);
+        crate::ui::pointer_test::hover(app.world_mut(), other);
+        rest_on(&mut app, Some(other));
+        assert!(swatch_moves(&mut app).is_empty(), "the pen's own now");
     }
 
     // Fails without the change: a swatch the pointer moved onto said nothing.

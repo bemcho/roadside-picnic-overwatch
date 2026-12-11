@@ -4173,7 +4173,9 @@ the stalker stands still.
   frame from picking's hover map: a layer above hides what is under it): the
   tabs and arrows in the selected amber, the Delete button in the lit row
   background, a swatch other than the pen's with a 2 px ring in the note's
-  bright fill (`ui/map_input.rs`' `make_swatch_hoverable`, `light_swatches`).
+  bright fill (`ui/map_input.rs`' `make_swatch_hoverable`, `light_swatches`). The
+  shown tab and the pen's own swatch are lit already: they are not `live`, so
+  they neither light more nor tick (`light_swatches` follows the pen).
   Each says `Hover` once per item entered (the pointer going on over it says
   nothing), nothing while the settings screen awaits a key or a question is
   asked of the rows under it, and nothing from a menu under a covering layer. Not
