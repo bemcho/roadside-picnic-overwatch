@@ -15,6 +15,9 @@ use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 use gt_anim::SeenRigs;
+use gt_npc::{
+    Ends, Npc, NpcMove, NpcState, NpcSystems, PointReached, Route, WalkRoute, WhenBlocked,
+};
 
 use crate::assets::{PreloadedAssets, TOWNSFOLK, TOWNSFOLK_FAR};
 use crate::player::Player;
@@ -60,15 +63,27 @@ const PAUSE: (f32, f32) = (2.0, 8.0);
 const INSIDE: (f32, f32) = (30.0, 90.0);
 /// The door lies this far past the Institute's entrance toward the building.
 const DOOR_IN: f32 = 6.0;
-/// Something within this gap ahead (beyond its own radius) stops a pedestrian.
-const STOP_GAP: f32 = 1.2;
+/// A pedestrian's body, and the stalker's, for what each waits for.
+const BODY_RADIUS: f32 = 0.5;
+const STALKER_RADIUS: f32 = 0.4;
+/// Something within this far ahead of a pedestrian's edge stops it, as the
+/// stop distance always was: 1.2 m from the centre of a described thing, less
+/// the pedestrian's own radius (`gt_npc` measures from its edge).
+const WAY: f32 = 1.2;
+/// The `gt_npc` tag of a pedestrian: they walk through each other.
+const PEDESTRIAN: u32 = 1 << 1;
+/// How far a pedestrian arrives within a point of its route: a step lands on it.
+const ARRIVAL: f32 = 0.005;
+/// A thing this much above or below a pedestrian (a helicopter) is not in the
+/// way, nor a vehicle near the crossing.
+const LEVEL: f32 = 3.0;
+/// A described thing wider than this is no body a pedestrian waits for.
+const MAX_MIRRORED: f32 = 100.0;
 /// A pedestrian crosses a street only with no vehicle this near the crossing:
 /// a sedan cruising at 8 m/s covers it while they walk across.
 const CROSSING_CLEAR: f32 = 90.0;
 /// Described things wider than this, on the ground, count as vehicles.
 const VEHICLE_RADIUS: f32 = 1.5;
-/// Higher above or below a pedestrian than this (a helicopter) is not in the way.
-const IN_THE_WAY_HEIGHT: f32 = 3.0;
 pub(crate) const BODY: &[Pillar] = &[Pillar {
     x: 0.0,
     z: 0.0,
@@ -77,12 +92,11 @@ pub(crate) const BODY: &[Pillar] = &[Pillar {
     top: 0.98,
 }];
 
-/// A walk through town: its waypoints, whether it loops or goes there and
-/// back, and which legs cross a street.
+/// A walk through town as `gt_npc` walks it, with what the town knows of it:
+/// which legs cross a carriageway, and whether the last point is a door.
 #[derive(Clone, Debug)]
-struct Route {
-    points: Vec<Vec2>,
-    looped: bool,
+struct Layout {
+    route: Route,
     /// The legs that cross a carriageway, by the index of their far end on the
     /// way up (only there-and-back routes cross).
     crossings: Vec<usize>,
@@ -90,55 +104,29 @@ struct Route {
     door: bool,
 }
 
-impl Route {
-    /// The waypoint after `from`, turning a there-and-back route at its ends.
-    fn next(&self, from: usize, up: &mut bool) -> usize {
-        let last = self.points.len() - 1;
-        if self.looped {
-            return (from + 1) % self.points.len();
+impl Layout {
+    /// A route through `points`, which a town route always has well apart.
+    fn new(points: &[Vec2], ends: Ends, crossings: Vec<usize>, door: bool) -> Self {
+        let points = points.iter().map(|point| point.to_array()).collect();
+        Self {
+            route: Route::new(points, ends).expect("a town route's legs are longer than 10 cm"),
+            crossings,
+            door,
         }
-        if from == last {
-            *up = false;
-        } else if from == 0 {
-            *up = true;
-        }
-        if *up { from + 1 } else { from - 1 }
+    }
+
+    fn looped(&self) -> bool {
+        self.route.ends() == Ends::Loop
     }
 
     fn crosses(&self, a: usize, b: usize) -> bool {
-        !self.looped && a.abs_diff(b) == 1 && self.crossings.contains(&a.max(b))
-    }
-
-    /// Every leg as its two ends.
-    fn legs(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
-        let n = self.points.len();
-        let count = if self.looped { n } else { n - 1 };
-        (0..count).map(move |i| (i, (i + 1) % n))
-    }
-
-    /// The point `fraction` of the way along the route, and the waypoint
-    /// ahead of it when walking up (or down) the route.
-    fn start(&self, fraction: f32, up: bool) -> (Vec2, usize) {
-        let lengths: Vec<f32> = self
-            .legs()
-            .map(|(a, b)| self.points[a].distance(self.points[b]))
-            .collect();
-        let mut left = fraction.clamp(0.0, 1.0) * lengths.iter().sum::<f32>();
-        for ((a, b), length) in self.legs().zip(lengths) {
-            if left <= length {
-                let at = self.points[a].lerp(self.points[b], left / length.max(1e-3));
-                return (at, if up || self.looped { b } else { a });
-            }
-            left -= length;
-        }
-        let last = self.points.len() - 1;
-        (self.points[last], last)
+        !self.looped() && a.abs_diff(b) == 1 && self.crossings.contains(&a.max(b))
     }
 }
 
 /// The sidewalk round a town block between the streets at `x` and `z`,
 /// `SIDEWALK` in from each; `reverse` walks it the other way round.
-fn block(x: [f32; 2], z: [f32; 2], reverse: bool) -> Route {
+fn block(x: [f32; 2], z: [f32; 2], reverse: bool) -> Layout {
     let (x0, x1) = (x[0] + SIDEWALK, x[1] - SIDEWALK);
     let (z0, z1) = (z[0] + SIDEWALK, z[1] - SIDEWALK);
     let mut points = vec![
@@ -150,17 +138,12 @@ fn block(x: [f32; 2], z: [f32; 2], reverse: bool) -> Route {
     if reverse {
         points.reverse();
     }
-    Route {
-        points,
-        looped: true,
-        crossings: Vec::new(),
-        door: false,
-    }
+    Layout::new(&points, Ends::Loop, Vec::new(), false)
 }
 
 /// The town's four blocks, between the ring street, the avenue and the
 /// boulevard.
-fn blocks(reverse: bool) -> [Route; 4] {
+fn blocks(reverse: bool) -> [Layout; 4] {
     let x = [AVENUE[0].x, PLAZA.x, AVENUE[1].x];
     let z = [STREETS[1][1].y, PLAZA.y, STREETS[0][1].y];
     [(0, 0), (1, 0), (0, 1), (1, 1)]
@@ -177,23 +160,19 @@ fn institute_door() -> Vec2 {
 /// From the plaza west along the avenue's north sidewalk, across the ring
 /// street, beside the Institute road (on the town's side, never crossing it)
 /// and up the Institute's drive to its door.
-fn institute_route() -> Route {
+fn institute_route() -> Layout {
     let kerb = Vec2::new(AVENUE[0].x + SIDEWALK, PLAZA.y + SIDEWALK);
     let road = roads::INSTITUTE.x + SIDEWALK;
-    Route {
-        points: vec![
-            PLAZA + Vec2::new(-SIDEWALK, SIDEWALK),
-            kerb,
-            kerb - Vec2::X * 2.0 * SIDEWALK,
-            Vec2::new(road, PLAZA.y + SIDEWALK),
-            Vec2::new(road, roads::INSTITUTE.y - SIDEWALK),
-            LANDMARKS[0].entrance(),
-            institute_door(),
-        ],
-        looped: false,
-        crossings: vec![2],
-        door: true,
-    }
+    let points = [
+        PLAZA + Vec2::new(-SIDEWALK, SIDEWALK),
+        kerb,
+        kerb - Vec2::X * 2.0 * SIDEWALK,
+        Vec2::new(road, PLAZA.y + SIDEWALK),
+        Vec2::new(road, roads::INSTITUTE.y - SIDEWALK),
+        LANDMARKS[0].entrance(),
+        institute_door(),
+    ];
+    Layout::new(&points, Ends::BackAndForth, vec![2], true)
 }
 
 /// Where a pedestrian walks: one of the blocks (either way round), or to the
@@ -205,7 +184,7 @@ enum Walk {
 }
 
 impl Walk {
-    fn route(self) -> Route {
+    fn layout(self) -> Layout {
         match self {
             Walk::Block(i, reverse) => blocks(reverse)[i % 4].clone(),
             Walk::Institute => institute_route(),
@@ -233,139 +212,101 @@ const WALKERS: [(Role, Walk, f32, bool); 15] = [
     (Role::ConstructionWorker, Walk::Block(0, false), 0.4, true),
 ];
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Activity {
-    Walking,
-    /// Standing a while at a corner, seconds left.
-    Pausing(f32),
-    /// Inside the Institute, seconds left.
-    Inside(f32),
-}
-
-/// A townsperson walking their route.
+/// A townsperson walking their route: what the town adds to the `gt_npc`
+/// walker it is (its `Npc`, `Body` and `WalkRoute`).
 #[derive(Component, Debug)]
 #[require(Unclimbable)]
 pub(crate) struct Pedestrian {
     role: Role,
-    route: Route,
-    /// The waypoint it walks toward.
-    toward: usize,
-    /// Walking up a there-and-back route, rather than back down it.
-    up: bool,
+    layout: Layout,
     pace: f32,
-    activity: Activity,
-    /// Waiting for the way ahead, or the crossing, to clear.
-    waiting: bool,
     /// Its own seed, and the corners turned, for the pauses.
     seed: i32,
     corners: i32,
+    /// Standing a pause (a corner's or the Institute's) from the frame it was
+    /// rolled: `gt_npc` has walked a step on by then, which the step stands in.
+    pausing: bool,
+    /// Pausing inside the Institute: hidden.
+    inside: bool,
+    /// Held at a kerb for traffic.
+    held: bool,
 }
 
 impl Pedestrian {
-    fn new(index: usize, role: Role, walk: Walk, fraction: f32, up: bool) -> (Self, Vec2) {
-        let route = walk.route();
-        let (at, toward) = route.start(fraction, up);
+    /// The pedestrian, its walk, how it is steered and where it starts.
+    fn new(
+        index: usize,
+        role: Role,
+        walk: Walk,
+        fraction: f32,
+        up: bool,
+    ) -> (Self, WalkRoute, Npc, Vec2) {
+        let layout = walk.layout();
+        let (mut route, at) = WalkRoute::part_way(layout.route.clone(), fraction);
+        if !up {
+            route.turn_back();
+        }
+        let route = route.when_blocked(WhenBlocked::WaitOn);
         let seed = index as i32;
+        let pace = lerp(PACE.0, PACE.1, lattice_hash(seed, 0, 0x70C5));
         let pedestrian = Self {
             role,
-            route,
-            toward,
-            up,
-            pace: lerp(PACE.0, PACE.1, lattice_hash(seed, 0, 0x70C5)),
-            activity: Activity::Walking,
-            waiting: false,
+            layout,
+            pace,
             seed,
             corners: 0,
+            pausing: false,
+            inside: false,
+            held: false,
         };
-        (pedestrian, at)
+        let npc = Npc {
+            arrival: Some(ARRIVAL),
+            stop_gap: WAY - BODY_RADIUS,
+            ignores: PEDESTRIAN,
+            way_height: Some(LEVEL),
+            ..Npc::new(pace, pace)
+        };
+        (pedestrian, route, npc, Vec2::from_array(at))
     }
 
-    /// Moving its legs: walking and not held up.
-    fn walking(&self) -> bool {
-        self.activity == Activity::Walking && !self.waiting
+    /// Moving its legs: walking, not standing a pause.
+    fn walking(&self, state: NpcState) -> bool {
+        state == NpcState::Walking && !self.pausing
     }
 
     /// The walk clip runs at their pace; the idle one as it is.
-    fn clip_speed(&self) -> f32 {
-        if self.walking() {
+    fn clip_speed(&self, state: NpcState) -> f32 {
+        if self.walking(state) {
             self.pace / CLIP_PACE
         } else {
             1.0
         }
     }
 
-    fn inside(&self) -> bool {
-        matches!(self.activity, Activity::Inside(_))
-    }
-
-    fn target(&self) -> Vec2 {
-        self.route.points[self.toward]
-    }
-
-    /// The waypoint it last left.
-    fn leaving(&self) -> usize {
-        let n = self.route.points.len();
-        match (self.route.looped, self.up) {
-            (true, _) => (self.toward + n - 1) % n,
-            (false, true) => self.toward.saturating_sub(1),
-            (false, false) => (self.toward + 1).min(n - 1),
-        }
-    }
-
     /// At the kerb of a street it is about to cross: the middle of the crossing.
-    fn crossing_ahead(&self, at: Vec2) -> Option<Vec2> {
-        let from = self.leaving();
-        let kerb = self.route.points[from];
-        (self.route.crosses(from, self.toward) && at.distance(kerb) < 0.5)
-            .then(|| kerb.lerp(self.target(), 0.5))
-    }
-
-    /// Steps the walk by `dt` seconds from `at`, returning where it stands.
-    fn advance(&mut self, at: Vec2, dt: f32) -> Vec2 {
-        match &mut self.activity {
-            Activity::Pausing(left) | Activity::Inside(left) => {
-                *left -= dt;
-                if *left <= 0.0 {
-                    self.activity = Activity::Walking;
-                }
-                return at;
-            }
-            Activity::Walking if self.waiting => return at,
-            Activity::Walking => {}
-        }
-        let target = self.target();
-        let step = self.pace * dt;
-        if at.distance(target) > step {
-            return at + (target - at).normalize() * step;
-        }
-        self.arrive();
-        target
+    fn crossing_ahead(&self, walk: &WalkRoute, at: Vec2) -> Option<Vec2> {
+        let from = walk.last_left()?;
+        let to = walk.next_point();
+        let points = self.layout.route.points();
+        let (kerb, target) = (Vec2::from_array(points[from]), Vec2::from_array(points[to]));
+        (self.layout.crosses(from, to) && at.distance(kerb) < 0.5).then(|| kerb.lerp(target, 0.5))
     }
 
     /// Reached its waypoint: goes in at the Institute's door, or perhaps
-    /// stops a while, and heads for the next one.
-    fn arrive(&mut self) {
+    /// stops a while.
+    fn arrive(&mut self, walk: &mut WalkRoute, index: usize) {
         self.corners += 1;
         let roll = |salt| lattice_hash(self.seed, self.corners, salt);
-        let at_door = self.route.door && self.toward == self.route.points.len() - 1;
+        let at_door = self.layout.door && index == self.layout.route.points().len() - 1;
         if at_door {
-            self.activity = Activity::Inside(lerp(INSIDE.0, INSIDE.1, roll(0x1D51)));
+            self.pausing = true;
+            self.inside = true;
+            walk.pause(lerp(INSIDE.0, INSIDE.1, roll(0x1D51)));
         } else if roll(0x9A05) < PAUSE_ODDS {
-            self.activity = Activity::Pausing(lerp(PAUSE.0, PAUSE.1, roll(0x51E7)));
+            self.pausing = true;
+            walk.pause(lerp(PAUSE.0, PAUSE.1, roll(0x51E7)));
         }
-        self.toward = self.route.next(self.toward, &mut self.up);
     }
-}
-
-/// Something stands right in front of a pedestrian at `at` heading `heading`:
-/// one of `others`, each a position and radius.
-fn way_blocked(at: Vec3, heading: Vec2, others: impl IntoIterator<Item = (Vec3, f32)>) -> bool {
-    others.into_iter().any(|(other, radius)| {
-        let offset = (other - at).xz();
-        (other.y - at.y).abs() < IN_THE_WAY_HEIGHT
-            && offset.dot(heading) > 0.0
-            && offset.length() < radius + STOP_GAP
-    })
 }
 
 /// A vehicle (anything described wider than a person, on the ground) is near
@@ -373,7 +314,7 @@ fn way_blocked(at: Vec3, heading: Vec2, others: impl IntoIterator<Item = (Vec3, 
 fn traffic_near(crossing: Vec3, others: impl IntoIterator<Item = (Vec3, f32)>) -> bool {
     others.into_iter().any(|(other, radius)| {
         radius > VEHICLE_RADIUS
-            && (other.y - crossing.y).abs() < IN_THE_WAY_HEIGHT
+            && (other.y - crossing.y).abs() < LEVEL
             && other.xz().distance(crossing.xz()) < CROSSING_CLEAR
     })
 }
@@ -512,28 +453,44 @@ fn spawn_pedestrians(commands: &mut Commands, terrain: &Terrain) -> Vec<Entity> 
     WALKERS
         .into_iter()
         .enumerate()
-        .map(|(i, (role, walk, fraction, up))| {
-            let (pedestrian, at) = Pedestrian::new(i, role, walk, fraction, up);
-            let facing = heading(pedestrian.target() - at);
-            commands
-                .spawn((
-                    Name::new("Townsperson"),
-                    Transform::from_xyz(at.x, terrain.mesh_height_at(at), at.y)
-                        .with_rotation(facing)
-                        .with_scale(Vec3::splat(MODEL_SCALE)),
-                    Visibility::default(),
-                    Collider(BODY),
-                    Describe {
-                        place: Place::Townsfolk(role),
-                        radius: 0.5,
-                        height: 1.9,
-                    },
-                    pedestrian,
-                    WorldRoot,
-                ))
-                .id()
-        })
+        .map(|(i, walker)| spawn_walker(commands, terrain, i, walker))
         .collect()
+}
+
+/// Spawns pedestrian number `index`, `walker` as `WALKERS` has it.
+fn spawn_walker(
+    commands: &mut Commands,
+    terrain: &Terrain,
+    index: usize,
+    (role, walk, fraction, up): (Role, Walk, f32, bool),
+) -> Entity {
+    let (pedestrian, route, npc, at) = Pedestrian::new(index, role, walk, fraction, up);
+    let toward = Vec2::from_array(route.route().points()[route.next_point()]);
+    let pose = Transform::from_xyz(at.x, terrain.mesh_height_at(at), at.y)
+        .with_rotation(heading(toward - at))
+        .with_scale(Vec3::splat(MODEL_SCALE));
+    commands
+        .spawn((
+            Name::new("Townsperson"),
+            pose,
+            GlobalTransform::from(pose),
+            Visibility::default(),
+            Collider(BODY),
+            Describe {
+                place: Place::Townsfolk(role),
+                radius: BODY_RADIUS,
+                height: 1.9,
+            },
+            gt_npc::Body {
+                radius: BODY_RADIUS,
+                tags: PEDESTRIAN,
+            },
+            pedestrian,
+            route,
+            npc,
+            WorldRoot,
+        ))
+        .id()
 }
 
 /// Hooks a pedestrian's rig up to its animation graph once either of its
@@ -543,7 +500,7 @@ fn attach_townsfolk_animator(
     mut commands: Commands,
     looks: Res<TownsfolkLooks>,
     models: Query<(&ChildOf, Has<FarTier>)>,
-    pedestrians: Query<&Pedestrian>,
+    pedestrians: Query<(&Pedestrian, &NpcState)>,
     children: Query<&Children>,
     mut players: Query<&mut AnimationPlayer>,
 ) {
@@ -551,7 +508,7 @@ fn attach_townsfolk_animator(
         return;
     };
     let owner = parent.parent();
-    let Ok(pedestrian) = pedestrians.get(owner) else {
+    let Ok((pedestrian, state)) = pedestrians.get(owner) else {
         return;
     };
     let Some(look) = looks.0.get(pedestrian.role as usize) else {
@@ -568,14 +525,14 @@ fn attach_townsfolk_animator(
             continue;
         }
         let mut transitions = AnimationTransitions::new();
-        let walking = pedestrian.walking();
+        let walking = pedestrian.walking(*state);
         transitions
             .play(
                 &mut animation_player,
                 if walking { look.walk } else { look.idle },
                 Duration::ZERO,
             )
-            .set_speed(pedestrian.clip_speed())
+            .set_speed(pedestrian.clip_speed(*state))
             .repeat();
         rig.insert((
             transitions,
@@ -612,58 +569,105 @@ fn share_near_paint(
     }
 }
 
-/// Holds a pedestrian up while the stalker or a vehicle stands right in front
-/// of them, or while traffic is near the street they are about to cross.
-pub(super) fn watch_the_way(
-    mut pedestrians: Query<(&mut Pedestrian, &Transform)>,
-    stalkers: Query<&Transform, With<Player>>,
+/// A described thing new to the world that no walker owns and has no body yet.
+type Unmirrored = (Added<Describe>, Without<gt_npc::Body>, Without<Pedestrian>);
+
+/// Gives what a pedestrian waits for a `gt_npc` body: every described thing
+/// that is not a pedestrian (radius 0 or less is a pin, 0.01 m, as it was a
+/// disc of the stop distance; over 100 m none stands in a town's way) and the
+/// stalker. Pedestrians and the other walkers already have theirs.
+pub(super) fn mirror_bodies(
+    mut commands: Commands,
+    described: Query<(Entity, &Describe), Unmirrored>,
+    stalkers: Query<Entity, (Added<Player>, Without<gt_npc::Body>)>,
+) {
+    for (entity, describe) in &described {
+        if describe.radius <= MAX_MIRRORED {
+            commands.entity(entity).insert(gt_npc::Body {
+                radius: describe.radius.max(0.01),
+                tags: 0,
+            });
+        }
+    }
+    for stalker in &stalkers {
+        commands.entity(stalker).insert(gt_npc::Body {
+            radius: STALKER_RADIUS,
+            tags: 0,
+        });
+    }
+}
+
+/// Holds a pedestrian at the kerb of a street it is about to cross while a
+/// vehicle is near the crossing, and lets it go when none is.
+pub(super) fn hold_at_kerbs(
+    mut pedestrians: Query<(&mut Pedestrian, &mut WalkRoute, &Transform)>,
     others: Query<(&GlobalTransform, &Describe), Without<Pedestrian>>,
 ) {
-    let others: Vec<(Vec3, f32)> = stalkers
-        .iter()
-        .map(|stalker| (stalker.translation, 0.4))
-        .chain(
-            others
-                .iter()
-                .map(|(pose, describe)| (pose.translation(), describe.radius)),
-        )
-        .collect();
-    for (mut pedestrian, transform) in &mut pedestrians {
-        if pedestrian.activity != Activity::Walking {
-            continue;
-        }
+    for (mut pedestrian, mut walk, transform) in &mut pedestrians {
         let at = transform.translation;
-        let ahead = (pedestrian.target() - at.xz()).normalize_or_zero();
-        let crossing = pedestrian.crossing_ahead(at.xz());
-        let waiting = way_blocked(at, ahead, others.iter().copied())
-            || crossing.is_some_and(|middle| {
-                traffic_near(middle.extend(at.y).xzy(), others.iter().copied())
+        let held = pedestrian
+            .crossing_ahead(&walk, at.xz())
+            .is_some_and(|middle| {
+                let vehicles = others
+                    .iter()
+                    .map(|(pose, describe)| (pose.translation(), describe.radius));
+                traffic_near(middle.extend(at.y).xzy(), vehicles)
             });
-        if pedestrian.waiting != waiting {
-            pedestrian.waiting = waiting;
+        if pedestrian.held != held {
+            pedestrian.held = held;
+            walk.hold(held);
         }
     }
 }
 
-/// Walks each pedestrian along their route over the rendered ground, turning
-/// smoothly toward where they head.
-pub(super) fn walk_townsfolk(
+/// Rolls what a pedestrian does at each point it reaches: the door, a pause at
+/// a corner. `gt_npc` has walked on a step past it, so the pause starts a
+/// frame late.
+pub(super) fn note_points(
+    mut reached: MessageReader<PointReached>,
+    mut pedestrians: Query<(&mut Pedestrian, &mut WalkRoute, &NpcState)>,
+) {
+    for (mut pedestrian, _, state) in &mut pedestrians {
+        if pedestrian.pausing && *state != NpcState::Resting {
+            pedestrian.pausing = false;
+            pedestrian.inside = false;
+        }
+    }
+    for message in reached.read() {
+        if let Ok((mut pedestrian, mut walk, _)) = pedestrians.get_mut(message.npc) {
+            pedestrian.arrive(&mut walk, message.index);
+        }
+    }
+}
+
+/// Walks each pedestrian where `gt_npc` steered it this frame, over the
+/// rendered ground, turning smoothly toward where they head; one inside the
+/// Institute stands facing the way home.
+pub(super) fn move_townsfolk(
     time: Res<Time>,
     terrain: Res<Terrain>,
-    mut pedestrians: Query<(&mut Pedestrian, &mut Transform)>,
+    mut pedestrians: Query<(&Pedestrian, &NpcMove, &NpcState, &WalkRoute, &mut Transform)>,
 ) {
     let dt = time.delta_secs();
     let turn = 1.0 - (-TURN_RATE * dt).exp();
-    for (mut pedestrian, mut transform) in &mut pedestrians {
-        let at = pedestrian.advance(transform.translation.xz(), dt);
-        transform.translation = at.extend(terrain.mesh_height_at(at)).xzy();
-        let Some(direction) = (pedestrian.target() - at).try_normalize() else {
+    for (pedestrian, wanted, state, walk, mut transform) in &mut pedestrians {
+        let at = transform.translation.xz();
+        if pedestrian.pausing {
+            if pedestrian.inside {
+                // Comes back out facing the way home.
+                let home = Vec2::from_array(walk.route().points()[walk.next_point()]);
+                if let Some(direction) = (home - at).try_normalize() {
+                    transform.rotation = heading(direction);
+                }
+            }
             continue;
-        };
-        if pedestrian.inside() {
-            // Comes back out facing the way home.
-            transform.rotation = heading(direction);
-        } else if pedestrian.walking() {
+        }
+        let next = at + wanted.velocity * dt;
+        if next != at {
+            transform.translation = next.extend(terrain.mesh_height_at(next)).xzy();
+        }
+        let toward = wanted.toward.filter(|_| *state == NpcState::Walking);
+        if let Some(direction) = toward.and_then(|toward| (toward - next).try_normalize()) {
             transform.rotation = transform.rotation.slerp(heading(direction), turn);
         }
     }
@@ -676,28 +680,36 @@ pub(super) fn show_townsfolk(
 ) {
     for (entity, pedestrian, mut visibility) in &mut pedestrians {
         let hidden = *visibility == Visibility::Hidden;
-        if pedestrian.inside() && !hidden {
+        if pedestrian.inside && !hidden {
             *visibility = Visibility::Hidden;
             commands.entity(entity).remove::<Collider>();
-        } else if !pedestrian.inside() && hidden {
+        } else if !pedestrian.inside && hidden {
             *visibility = Visibility::Inherited;
             commands.entity(entity).insert(Collider(BODY));
         }
     }
 }
 
-/// The walk itself, in the order it needs: who is held up, each step, who is
-/// hidden. The animators follow it (`world/mod.rs`); the golden trace runs it
-/// alone.
+/// What is settled before `gt_npc` steers: who is a body, who is held at a
+/// kerb. The golden trace runs it with `walk_systems`.
+pub(super) fn hold_systems() -> ScheduleConfigs<ScheduleSystem> {
+    (mirror_bodies, hold_at_kerbs).chain().before(NpcSystems)
+}
+
+/// What follows the steering, in the order it needs: the points reached, who is
+/// hidden, each step. The animators follow it (`world/mod.rs`); the golden
+/// trace runs it alone.
 pub(super) fn walk_systems() -> ScheduleConfigs<ScheduleSystem> {
-    (watch_the_way, walk_townsfolk, show_townsfolk).chain()
+    (note_points, show_townsfolk, move_townsfolk)
+        .chain()
+        .after(NpcSystems)
 }
 
 /// Cross-fades each pedestrian between standing and walking, at a stride
 /// matching their pace.
 pub(super) fn animate_townsfolk(
     looks: Res<TownsfolkLooks>,
-    pedestrians: Query<&Pedestrian>,
+    pedestrians: Query<(&Pedestrian, &NpcState)>,
     mut animators: Query<(
         &mut TownsfolkAnimator,
         &mut AnimationPlayer,
@@ -705,10 +717,10 @@ pub(super) fn animate_townsfolk(
     )>,
 ) {
     for (mut animator, mut animation_player, mut transitions) in &mut animators {
-        let Ok(pedestrian) = pedestrians.get(animator.pedestrian) else {
+        let Ok((pedestrian, state)) = pedestrians.get(animator.pedestrian) else {
             continue;
         };
-        let walking = pedestrian.walking();
+        let walking = pedestrian.walking(*state);
         if walking == animator.walking {
             continue;
         }
@@ -721,7 +733,7 @@ pub(super) fn animate_townsfolk(
                 if walking { look.walk } else { look.idle },
                 BLEND,
             )
-            .set_speed(pedestrian.clip_speed())
+            .set_speed(pedestrian.clip_speed(*state))
             .repeat();
         animator.walking = walking;
     }
@@ -770,6 +782,8 @@ mod townsfolk_trace;
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
 
     #[test]
@@ -801,15 +815,23 @@ mod tests {
 
     /// Every route's legs, sampled each half meter, with whether the leg
     /// crosses a street and whether it is the drive up to the Institute.
-    fn samples(route: &Route) -> Vec<(Vec2, bool, bool)> {
-        let last = route.points.len() - 1;
-        route
-            .legs()
-            .flat_map(|(a, b)| {
-                let (from, to) = (route.points[a], route.points[b]);
+    fn samples(layout: &Layout) -> Vec<(Vec2, bool, bool)> {
+        let points: Vec<Vec2> = layout
+            .route
+            .points()
+            .iter()
+            .map(|&p| Vec2::from_array(p))
+            .collect();
+        let n = points.len();
+        let last = n - 1;
+        let legs = if layout.looped() { n } else { n - 1 };
+        (0..legs)
+            .flat_map(|a| {
+                let b = (a + 1) % n;
+                let (from, to) = (points[a], points[b]);
                 let steps = (from.distance(to) * 2.0).ceil() as usize;
-                let crossing = route.crosses(a, b);
-                let drive = route.door && b + 1 >= last;
+                let crossing = layout.crosses(a, b);
+                let drive = layout.door && b + 1 >= last;
                 (0..=steps).map(move |i| (from.lerp(to, i as f32 / steps as f32), crossing, drive))
             })
             .collect()
@@ -845,7 +867,7 @@ mod tests {
                 if !crossing {
                     assert!(distance_to_lanes(at) > 4.0, "in traffic at {at}");
                 }
-                if route.looped {
+                if route.looped() {
                     assert!(town::contains(at), "out of town at {at}");
                 } else if !drive {
                     // Only the drive's last meters enter the Institute's grounds.
@@ -867,95 +889,252 @@ mod tests {
             "the Institute leads LANDMARKS"
         );
         let route = institute_route();
-        let door = *route.points.last().expect("a route has points");
+        let points: Vec<Vec2> = route
+            .route
+            .points()
+            .iter()
+            .map(|&p| Vec2::from_array(p))
+            .collect();
+        let door = *points.last().expect("a route has points");
         assert_eq!(door, institute_door());
         assert!(door.distance(institute.entrance()) <= DOOR_IN + 1e-3);
         assert!(door.distance(institute.center) < institute.entrance().distance(institute.center));
-        assert!(town::paved(route.points[0]), "it starts on the plaza");
+        assert!(town::paved(points[0]), "it starts on the plaza");
         // It crosses the ring street once, and no other street.
+        let crossings = (1..points.len()).filter(|&b| route.crosses(b - 1, b));
+        assert_eq!(crossings.count(), 1);
+    }
+
+    /// An app with the walk's real systems and `gt_npc`, no models.
+    fn walker_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, gt_npc::NpcPlugin::new()))
+            .insert_resource(Terrain::new())
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_nanos(16_666_667),
+            ))
+            .add_systems(Update, (hold_systems(), walk_systems()));
+        app
+    }
+
+    /// Pedestrian `WALKERS[index]` alone in `app`.
+    fn spawn_one(app: &mut App, index: usize) -> Entity {
+        app.world_mut()
+            .run_system_once(move |mut commands: Commands, terrain: Res<Terrain>| {
+                spawn_walker(&mut commands, &terrain, index, WALKERS[index])
+            })
+            .expect("a pedestrian spawns")
+    }
+
+    /// A described thing of `radius` at `at`, as the game's own are.
+    fn put_described(app: &mut App, at: Vec3, radius: f32) -> Entity {
+        let describe = Describe {
+            place: Place::Vehicle,
+            radius,
+            height: 2.0,
+        };
+        let pose = Transform::from_translation(at);
+        app.world_mut()
+            .spawn((describe, pose, GlobalTransform::from(pose)))
+            .id()
+    }
+
+    fn state_of(app: &App, walker: Entity) -> NpcState {
+        *app.world().get::<NpcState>(walker).expect("a state")
+    }
+
+    fn place_of(app: &App, walker: Entity) -> Vec3 {
+        app.world()
+            .get::<Transform>(walker)
+            .expect("a pose")
+            .translation
+    }
+
+    fn update(app: &mut App, frames: usize) {
+        for _ in 0..frames {
+            app.update();
+        }
+    }
+
+    #[test]
+    fn every_town_route_builds_as_a_crate_route() {
+        for reverse in [false, true] {
+            for layout in blocks(reverse) {
+                assert_eq!(layout.route.points().len(), 4);
+                assert!(layout.looped() && !layout.door);
+            }
+        }
+        let institute = institute_route();
+        assert_eq!(institute.route.ends(), Ends::BackAndForth);
+        assert!(institute.door);
+    }
+
+    #[test]
+    fn the_mirror_gives_every_described_thing_and_the_player_a_body() {
+        let mut world = World::new();
+        let described = |radius| Describe {
+            place: Place::Vehicle,
+            radius,
+            height: 1.0,
+        };
+        let pin = world.spawn(described(0.0)).id();
+        let wide = world.spawn(described(3.0)).id();
+        let huge = world.spawn(described(150.0)).id();
+        let own = gt_npc::Body {
+            radius: 7.0,
+            tags: 5,
+        };
+        let kept = world.spawn((described(1.0), own)).id();
+        let person = world
+            .spawn((
+                described(0.5),
+                Pedestrian::new(0, Role::Scientist, Walk::Institute, 0.0, true).0,
+            ))
+            .id();
+        let stalker = world.spawn(Player::default()).id();
+        world.run_system_once(mirror_bodies).expect("it runs");
+        let body = |world: &World, entity| world.get::<gt_npc::Body>(entity).copied();
         assert_eq!(
-            route.legs().filter(|&(a, b)| route.crosses(a, b)).count(),
-            1
+            body(&world, pin).map(|b| (b.radius, b.tags)),
+            Some((0.01, 0))
+        );
+        assert_eq!(
+            body(&world, wide).map(|b| (b.radius, b.tags)),
+            Some((3.0, 0))
+        );
+        assert!(body(&world, huge).is_none(), "none over 100 m");
+        assert_eq!(
+            body(&world, kept).map(|b| (b.radius, b.tags)),
+            Some((7.0, 5))
+        );
+        assert!(body(&world, person).is_none(), "pedestrians have their own");
+        assert_eq!(
+            body(&world, stalker).map(|b| b.radius),
+            Some(STALKER_RADIUS)
         );
     }
 
-    /// Steps `pedestrian` for `seconds`, returning the activities seen.
-    fn run(pedestrian: &mut Pedestrian, at: &mut Vec2, seconds: f32) -> Vec<Activity> {
-        let dt = 0.1;
-        let mut seen = Vec::new();
-        for _ in 0..(seconds / dt) as usize {
-            *at = pedestrian.advance(*at, dt);
-            seen.push(pedestrian.activity);
-        }
-        seen
+    /// The first walker of a block, walking, and the unit way it faces.
+    fn walk_a_block(app: &mut App) -> (Entity, Vec3, Vec3) {
+        let walker = spawn_one(app, 5);
+        update(app, 2);
+        assert_eq!(state_of(app, walker), NpcState::Walking);
+        let pose = *app.world().get::<Transform>(walker).expect("a pose");
+        (walker, pose.translation, pose.rotation * Vec3::Z)
     }
 
     #[test]
-    fn a_scientist_goes_in_at_the_door_comes_out_and_walks_back_to_town() {
-        let (mut scientist, mut at) =
-            Pedestrian::new(0, Role::Scientist, Walk::Institute, 0.95, true);
-        for _ in 0..600 {
-            if scientist.inside() {
-                break;
-            }
-            run(&mut scientist, &mut at, 0.1);
-        }
-        assert!(scientist.inside(), "went in");
-        assert_eq!(at, institute_door());
-        run(&mut scientist, &mut at, INSIDE.1 + 1.0);
-        assert!(!scientist.inside(), "came back out");
-        assert!(!scientist.up, "heading back to town");
-        let start = institute_route().points[0];
-        let before = at.distance(start);
-        run(&mut scientist, &mut at, 60.0);
-        assert!(at.distance(start) < before, "walking toward the plaza");
+    fn a_describe_with_no_radius_still_stops_a_pedestrian() {
+        let mut app = walker_app();
+        let (walker, at, ahead) = walk_a_block(&mut app);
+        put_described(&mut app, at + ahead, 0.0);
+        update(&mut app, 3);
+        assert_eq!(state_of(&app, walker), NpcState::Waiting);
     }
 
     #[test]
-    fn a_worker_rounds_their_block_pausing_at_some_corners() {
-        let (mut worker, mut at) =
-            Pedestrian::new(5, Role::FactoryWorker, Walk::Block(0, false), 0.0, true);
-        let start = at;
-        let lap: f32 = worker
-            .route
-            .legs()
-            .map(|(a, b)| worker.route.points[a].distance(worker.route.points[b]))
-            .sum();
-        let mut paused = false;
-        let mut far = 0.0_f32;
-        let mut back = false;
-        for _ in 0..4 {
-            let seen = run(&mut worker, &mut at, lap / PACE.0 / 2.0);
-            paused |= seen.iter().any(|a| matches!(a, Activity::Pausing(_)));
-            far = far.max(at.distance(start));
-            back |= far > 50.0 && at.distance(start) < 30.0;
-        }
-        assert!(paused, "never stopped at a corner");
-        assert!(back, "did not come round the block");
-        assert!(!worker.inside());
+    fn a_pedestrian_stops_as_far_ahead_of_the_stalker_as_before() {
+        let mut app = walker_app();
+        let (walker, at, ahead) = walk_a_block(&mut app);
+        let stalker = Transform::from_translation(at + ahead * 4.0);
+        app.world_mut()
+            .spawn((Player::default(), stalker, GlobalTransform::from(stalker)));
+        update(&mut app, 240);
+        assert_eq!(state_of(&app, walker), NpcState::Waiting);
+        // 0.4 m for the stalker and 1.2 m, not 2.1 m, from its centre.
+        let gap = place_of(&app, walker)
+            .xz()
+            .distance(stalker.translation.xz());
+        assert!((1.55..=1.601).contains(&gap), "stopped {gap} m from them");
     }
 
     #[test]
-    fn a_pedestrian_waits_for_the_way_and_the_crossing_to_clear() {
-        let at = Vec3::ZERO;
-        let stalker = (Vec3::new(0.0, 0.0, 1.0), 0.4);
-        assert!(way_blocked(at, Vec2::Y, [stalker]));
-        assert!(!way_blocked(at, Vec2::NEG_Y, [stalker]), "behind");
-        let helicopter = (Vec3::new(0.0, 20.0, 1.0), 5.0);
-        assert!(!way_blocked(at, Vec2::Y, [helicopter]));
+    fn a_pedestrian_holds_at_the_kerb_while_traffic_is_near_and_crosses_when_clear() {
+        let mut app = walker_app();
+        // The scientist's start, just past the ring street's kerb, heading for
+        // its far side.
+        let layout = institute_route();
+        let points = layout.route.points();
+        let first_leg = Vec2::from_array(points[0]).distance(Vec2::from_array(points[1]));
+        let fraction = first_leg / layout.route.length() + 1e-4;
+        let walker = app
+            .world_mut()
+            .run_system_once(move |mut commands: Commands, terrain: Res<Terrain>| {
+                let walker = (Role::Scientist, Walk::Institute, fraction, true);
+                spawn_walker(&mut commands, &terrain, 0, walker)
+            })
+            .expect("a pedestrian spawns");
+        let middle = Vec2::from_array(points[1]).midpoint(Vec2::from_array(points[2]));
+        let height = app.world().resource::<Terrain>().mesh_height_at(middle);
+        let sedan = put_described(&mut app, Vec3::new(middle.x + 60.0, height, middle.y), 2.2);
+        update(&mut app, 3);
+        let kerb = place_of(&app, walker);
+        update(&mut app, 120);
+        assert_eq!(state_of(&app, walker), NpcState::Resting, "held");
+        assert_eq!(place_of(&app, walker), kerb, "it stands at the kerb");
+        app.world_mut().despawn(sedan);
+        update(&mut app, 120);
+        assert_eq!(state_of(&app, walker), NpcState::Walking);
+        assert!(place_of(&app, walker).distance(kerb) > 1.0, "it crossed");
+    }
+
+    #[test]
+    fn a_pedestrian_far_from_the_crossing_is_no_reason_to_hold() {
+        let vehicle = (Vec3::new(CROSSING_CLEAR + 1.0, 0.0, 0.0), 2.2);
+        assert!(!traffic_near(Vec3::ZERO, [vehicle]));
+        let flying = (Vec3::new(10.0, LEVEL, 0.0), 2.2);
+        assert!(!traffic_near(Vec3::ZERO, [flying]), "not on the ground");
         let sedan = (Vec3::new(60.0, 0.0, 0.0), 2.2);
-        assert!(traffic_near(at, [sedan]));
-        assert!(!traffic_near(at, [stalker]), "a person is not traffic");
+        assert!(traffic_near(Vec3::ZERO, [sedan]));
+        let person = (Vec3::new(60.0, 0.0, 0.0), 0.4);
+        assert!(
+            !traffic_near(Vec3::ZERO, [person]),
+            "a person is not traffic"
+        );
+    }
 
-        // At the ring street's kerb, the scientist sees the crossing ahead.
-        let (mut scientist, _) = Pedestrian::new(0, Role::Scientist, Walk::Institute, 0.0, true);
-        scientist.toward = 2;
-        let kerb = scientist.route.points[1];
-        assert!(scientist.crossing_ahead(kerb).is_some());
-        assert!(scientist.crossing_ahead(kerb + Vec2::X * 3.0).is_none());
-        scientist.waiting = true;
-        assert_eq!(scientist.advance(kerb, 1.0), kerb, "waits at the kerb");
-        assert!(!scientist.walking());
+    #[test]
+    fn a_pedestrian_sees_the_crossing_ahead_at_its_kerb_only() {
+        let layout = institute_route();
+        let points = layout.route.points();
+        let (kerb, far) = (Vec2::from_array(points[1]), Vec2::from_array(points[2]));
+        let fraction = Vec2::from_array(points[0]).distance(kerb) / layout.route.length() + 1e-4;
+        let (scientist, walk, ..) =
+            Pedestrian::new(0, Role::Scientist, Walk::Institute, fraction, true);
+        assert_eq!(
+            scientist.crossing_ahead(&walk, kerb),
+            Some(kerb.midpoint(far))
+        );
+        assert!(
+            scientist
+                .crossing_ahead(&walk, kerb + Vec2::X * 3.0)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_pedestrian_at_the_door_goes_in_hidden_and_comes_out() {
+        let mut app = walker_app();
+        // The scientist who starts at the Institute's door.
+        let walker = spawn_one(&mut app, 3);
+        update(&mut app, 3);
+        let world = app.world();
+        assert_eq!(world.get::<Visibility>(walker), Some(&Visibility::Hidden));
+        assert!(
+            world.get::<Collider>(walker).is_none(),
+            "no collider inside"
+        );
+        assert_eq!(state_of(&app, walker), NpcState::Resting);
+        // 90 s at most, and out again, walking home.
+        let hidden = |app: &App| app.world().get::<Visibility>(walker) == Some(&Visibility::Hidden);
+        let mut frames = 0;
+        while hidden(&app) && frames < (INSIDE.1 * 60.0) as usize + 120 {
+            app.update();
+            frames += 1;
+        }
+        assert!(!hidden(&app), "came out");
+        assert!(app.world().get::<Collider>(walker).is_some());
+        assert_eq!(state_of(&app, walker), NpcState::Walking);
     }
 
     #[test]
