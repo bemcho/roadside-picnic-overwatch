@@ -23,9 +23,7 @@ use crate::world::{
 
 use super::super::Player;
 use super::carrier::Carrier;
-use super::{
-    CAR, COLLISION, MODEL_SCALE, Vehicle, WHEEL_RADIUS, WHEELBASE, contact, pose_wheel, wheel_slot,
-};
+use super::{CAR, CAR_BUILD, COLLISION, MODEL_SCALE, Vehicle, WHEEL_RADIUS, WHEELBASE, wheel_slot};
 
 const CRUISE: f32 = 7.0;
 const TURNING: f32 = 4.0;
@@ -68,7 +66,7 @@ impl Patrol {
         let along = (self.along - distance).rem_euclid(lap());
         let (at, heading, _) = on_loop(along);
         let yaw = Quat::from_rotation_y(heading.x.atan2(heading.y));
-        let support = contact::sample(at, yaw, |p| terrain.mesh_height_at(p));
+        let support = gt_drive::sample(&CAR_BUILD.chassis, at, yaw, |p| terrain.mesh_height_at(p));
         let candidate = Transform::from_translation(at.extend(support.height).xzy())
             .with_rotation(support.rotation)
             .with_scale(pose.scale);
@@ -78,7 +76,7 @@ impl Patrol {
         self.along = along;
         self.roll -= distance / WHEEL_RADIUS;
         self.speed = 0.0;
-        self.suspension = support.suspension();
+        self.suspension = support.suspension(&CAR_BUILD.chassis);
         *pose = candidate;
         true
     }
@@ -275,10 +273,10 @@ pub(crate) fn drive_patrol(
 
         let (at, heading, _) = on_loop(patrol.along);
         let yaw = Quat::from_rotation_y(heading.x.atan2(heading.y));
-        let support = contact::sample(at, yaw, |p| terrain.mesh_height_at(p));
+        let support = gt_drive::sample(&CAR_BUILD.chassis, at, yaw, |p| terrain.mesh_height_at(p));
         transform.translation = at.extend(support.height).xzy();
         transform.rotation = support.rotation;
-        patrol.suspension = support.suspension();
+        patrol.suspension = support.suspension(&CAR_BUILD.chassis);
     }
     for (entity, wheel, mut transform) in &mut wheels {
         // Wheel pivots sit a level or two below the patrol's root.
@@ -287,7 +285,7 @@ pub(crate) fn drive_patrol(
             .find_map(|ancestor| patrols.get(ancestor).ok());
         if let Some((_, patrol, _, _)) = patrol {
             let gear = (patrol.steer, patrol.roll, patrol.suspension);
-            pose_wheel(&mut transform, wheel.slot, wheel.rest, gear);
+            gt_drive::pose_wheel(&mut transform, wheel.slot, wheel.rest, gear);
         }
     }
 }

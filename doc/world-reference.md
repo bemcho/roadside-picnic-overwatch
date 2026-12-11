@@ -482,7 +482,7 @@ is left behind it: 18 with 1 m, at most 60 (each charged at least 0.3 m). The
 stalker turns on the spot, so each of their attempts costs the full 6 m. A
 stall with the travel spent drops the order. The autopilot also brakes, at the
 8 m/s² it plans its stop at the target with, to a bend speed before each bend in
-the route (turns adding up to 20° within 8 m of path; `bend_limit`): 8 m/s for
+the route (turns adding up to 20° within 8 m of path; `gt_drive::bend_limit`): 8 m/s for
 the car, which turns an 8.7 m circle there and no tighter than 24 m at its top
 speed, and 5 m/s for the carrier (8.3 m at its 0.6 rad/s). The stop
 rings pulse (1.4 s, swelling 25%). A thin line (`player/route.rs`: a gizmo group 2 px wide with a
@@ -2283,7 +2283,9 @@ the stalker stands still.
   vehicle, sedan, and freight train are grounded in a separated line behind
   the hangar's south wall, inside the level cordon yard and off the front gate
   route. Each yard vehicle has static collision sampled from its prepared GLB.
-- **Armored vehicle** (`src/player/vehicle.rs`): parked in the hangar, driveable with
+- **Armored vehicle** (`src/player/vehicle.rs`; the car's step, four-tyre fit, autopilot and
+  wheel pose are `gt_drive`'s, Roadside's numbers are `CAR_BUILD`; golden trace
+  `player/vehicle/drive_trace.rs`): parked in the hangar, driveable with
   independent wheel pivots and two lamps that turn on while occupied: a dipped
   beam at the grille and a roof searchlight that throws a longer, wider spot.
   The chassis and suspension sample the rendered terrain under the wheels.

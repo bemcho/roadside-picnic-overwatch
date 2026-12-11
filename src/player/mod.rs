@@ -826,10 +826,6 @@ fn response(rate: f32, dt: f32) -> f32 {
     -(-rate * dt).exp_m1()
 }
 
-fn freefall(y: f32, vy: f32, dt: f32) -> (f32, f32) {
-    (y + (vy - 0.5 * GRAVITY * dt) * dt, vy - GRAVITY * dt)
-}
-
 /// Keeps a point on the terrain: inside its edges and on its surface.
 fn ground_position(terrain: &Terrain, position: Vec3) -> Vec3 {
     let limit = TERRAIN_HALF_SIZE - EDGE_MARGIN;
