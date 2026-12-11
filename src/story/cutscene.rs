@@ -18,6 +18,9 @@ use gt_cutscene::{
     CutsceneSystems, Outcome, PlayCutscene, SkipCutscene, StopCutscene,
 };
 
+use gt_settings::Actions;
+
+use crate::player::controls::GameAction;
 use crate::player::{
     MoveOrder, OrbitCamera, OrbitView, Player, PlayerCamera, Respawn, ViewRoam, recall,
 };
@@ -219,10 +222,14 @@ fn begin_cutscene(
     mut commands: Commands,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut actions: ResMut<Actions<GameAction>>,
     mut orders: Query<&mut MoveOrder, With<Player>>,
     cameras: Query<Entity, With<PlayerCamera>>,
 ) {
     take_input(&mut keys, &mut mouse);
+    // PreUpdate already sampled the raw input; drop its held and edge states
+    // too, before any of the gameplay readers run in Update.
+    *actions = Actions::default();
     for mut order in &mut orders {
         order.cancel();
     }
@@ -405,6 +412,7 @@ mod tests {
     use bevy::state::app::StatesPlugin;
 
     use super::*;
+    use crate::player::controls::test_actions;
     use crate::states::AppState;
     use crate::ui::tests::{displayed, hud_app};
 
@@ -434,7 +442,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .add_message::<Respawn>()
-            .add_plugins(ScenesPlugin);
+            .add_plugins((test_actions(), ScenesPlugin));
         app.world_mut().spawn((PlayerCamera, Transform::default()));
         app.update();
         app
@@ -532,6 +540,38 @@ mod tests {
             assert!(!keys.pressed(KeyCode::KeyW) && !keys.pressed(skip));
             let mut skips = app.world_mut().resource_mut::<Messages<SkipCutscene>>();
             assert_eq!(skips.drain().count(), 1, "{skip:?}");
+        }
+    }
+
+    #[test]
+    fn cutscene_entry_clears_cached_gameplay_actions() {
+        let mut app = scene_app();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyT);
+        app.update();
+        assert!(
+            app.world()
+                .resource::<Actions<GameAction>>()
+                .pressed(GameAction::TimeLapse),
+            "time lapse works before the scene"
+        );
+
+        cue(&mut app);
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.clear(); // T remains held, while F and G are new presses.
+        keys.press(KeyCode::KeyF);
+        keys.press(KeyCode::KeyG);
+        app.update();
+        assert_eq!(scene_state(&app), CutScene::Playing);
+        let actions = app.world().resource::<Actions<GameAction>>();
+        for action in [GameAction::TimeLapse, GameAction::Interact, GameAction::Nut] {
+            assert!(!actions.pressed(action), "{action:?} leaked a hold");
+            assert!(!actions.just_pressed(action), "{action:?} leaked a press");
+            assert!(
+                !actions.just_released(action),
+                "{action:?} leaked a release"
+            );
         }
     }
 

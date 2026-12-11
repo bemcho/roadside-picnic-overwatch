@@ -3808,8 +3808,10 @@ the stalker stands still.
   are constants in `evening.rs`. Every part begins on a cut (tested). While a scene
   plays (`CutScene::Playing`, a sub-state of `InGame`) the follow camera
   stands aside, the stalker's order is cancelled and every key and click is
-  swallowed in `PreUpdate` but F12, N and F5 (F5 opens no save list during
-  a scene: press it again after); Esc or Enter skips; the HUD and
+  swallowed in `PreUpdate` but F12, N and F5. On entry, after the actions have
+  already sampled the keyboard, `begin_cutscene` also resets the action snapshot
+  (both held keys and edges). F5 opens no save list during
+  a scene: press it again after; Esc or Enter skips; the HUD and
   the story panel hide behind 11% and 15% letterbox bars, captions in the
   lower one. The `ViewFocus` follows the shot's look point, so the place
   streams in (the epilogue's cards cover the Borscht's). A `Respawn` ends a

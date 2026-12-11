@@ -2013,7 +2013,8 @@ within a group), then read it in the system with `Res<Actions<GameAction>>` (`ju
 takes the press from the ones after it calls `actions.consume(..)` (it takes `ResMut`) in place of
 `ButtonInput::clear_just_pressed`, and a key another reader takes raw (the digits) hides its press from the actions
 bound to it with `controls::consume_key`. The actions are read in `PreUpdate` after `InputCapture`, so a note or a
-cut scene that takes the keyboard hides the keys from them too; a system that reads a `KeyboardInput` event orders
+cut scene that takes the keyboard hides the keys from them too. A cut scene entering after `PreUpdate`
+resets the cached actions as well in `begin_cutscene`, before gameplay reads them. A system that reads a `KeyboardInput` event orders
 itself `.after(SettingsSystems::Actions)`. A headless test app that runs a system reading actions adds
 `controls::test_actions()`. A key that stays raw (a modifier, a digit, a typed key) is listed in `controls.rs`' header.
 Name it in `controls_hint` (`ui/text.rs`), which still spells the default keys.
