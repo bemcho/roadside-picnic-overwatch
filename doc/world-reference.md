@@ -1568,7 +1568,10 @@ the stalker stands still.
   `gt_npc`'s `WalkRoute`: they wait for what stands in a corridor ahead (the
   stalker or anything described, 1.6 m ahead of a person, as before; a person
   beside the sidewalk no longer stops them), never for each other, nor for what
-  flies 3 m above or below. They hold
+  flies 3 m above or below. Entities with a `Body` already (such as guards)
+  bypass the `Describe` mirror: the head-on stopping distance for a guard is
+  1.37 m rather than 1.7 m, and oncoming NPCs may pass on the right instead of waiting.
+  They hold
   at the ring street's kerb (`WalkRoute::hold`) until no vehicle (anything described wider
   than 1.5 m, on the ground) is within 90 m. Routes and start points are
   fixed tables; meshes fade out 150 m beyond the strategy reach, like the
