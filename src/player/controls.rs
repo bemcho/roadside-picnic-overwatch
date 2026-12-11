@@ -1,0 +1,363 @@
+//! The core controls as `gt_settings` actions: the keys the stalker, the
+//! vehicles and the view are played with, which the player may rebind in
+//! Settings > Controls. [`declare`] puts them on the settings plugin; the
+//! readers take `Actions<GameAction>` instead of a raw key.
+//!
+//! Stay raw, by ruling: the modifiers (Shift, Ctrl, Alt, on both sides), the
+//! digits (the map's swatches and the rescue menu), a map note's typed keys,
+//! the menus' keys (Esc, Enter, Tab, the arrows, Backspace, Delete) and the
+//! keys of the dev aids and of Chapter 4's orders. [`RESERVED`] keeps an action
+//! off the keys the menus read as they are.
+
+use bevy::prelude::*;
+use gt_settings::{Binding, SettingsPlugin, SettingsSystems};
+
+use crate::states::InputCapture;
+use crate::ui::text;
+
+/// What the player can do with a key. Each is read where it acts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum GameAction {
+    Forward,
+    Back,
+    Left,
+    Right,
+    Jump,
+    RollLeft,
+    RollRight,
+    RollForward,
+    RollBack,
+    /// Vehicles, the stash locker, the full empty: whichever is at hand.
+    Interact,
+    Rescue,
+    Throw,
+    Drop,
+    Inventory,
+    Nut,
+    Prop,
+    Lamp,
+    Map,
+    FreeCamera,
+    Follow,
+    Mute,
+    TimeLapse,
+    DriveForward,
+    DriveBack,
+    DriveLeft,
+    DriveRight,
+    Brake,
+}
+
+use GameAction::*;
+
+/// One action as the settings file and screen have it. Keys clash only
+/// within a group, so the car's own keys leave the stalker's alone.
+struct Row {
+    group: &'static str,
+    /// The key of the action in the settings file.
+    name: &'static str,
+    label: &'static str,
+    action: GameAction,
+    default: KeyCode,
+}
+
+const fn row(
+    group: &'static str,
+    name: &'static str,
+    label: &'static str,
+    action: GameAction,
+    default: KeyCode,
+) -> Row {
+    Row {
+        group,
+        name,
+        label,
+        action,
+        default,
+    }
+}
+
+/// Every action with today's key.
+#[rustfmt::skip]
+const TABLE: [Row; 27] = [
+    row(text::CONTROLS_FOOT, "forward", text::ACTION_FORWARD, Forward, KeyCode::KeyW),
+    row(text::CONTROLS_FOOT, "back", text::ACTION_BACK, Back, KeyCode::KeyS),
+    row(text::CONTROLS_FOOT, "left", text::ACTION_LEFT, Left, KeyCode::KeyA),
+    row(text::CONTROLS_FOOT, "right", text::ACTION_RIGHT, Right, KeyCode::KeyD),
+    row(text::CONTROLS_FOOT, "jump", text::ACTION_JUMP, Jump, KeyCode::Space),
+    row(text::CONTROLS_FOOT, "roll_left", text::ACTION_ROLL_LEFT, RollLeft, KeyCode::KeyQ),
+    row(text::CONTROLS_FOOT, "roll_right", text::ACTION_ROLL_RIGHT, RollRight, KeyCode::KeyE),
+    row(text::CONTROLS_FOOT, "roll_forward", text::ACTION_ROLL_FORWARD, RollForward, KeyCode::Digit2),
+    row(text::CONTROLS_FOOT, "roll_back", text::ACTION_ROLL_BACK, RollBack, KeyCode::Digit3),
+    row(text::CONTROLS_FOOT, "interact", text::ACTION_INTERACT, Interact, KeyCode::KeyF),
+    row(text::CONTROLS_FOOT, "rescue", text::ACTION_RESCUE, Rescue, KeyCode::KeyH),
+    row(text::CONTROLS_FOOT, "throw", text::ACTION_THROW, Throw, KeyCode::KeyJ),
+    row(text::CONTROLS_FOOT, "drop", text::ACTION_DROP, Drop, KeyCode::KeyU),
+    row(text::CONTROLS_FOOT, "inventory", text::ACTION_INVENTORY, Inventory, KeyCode::KeyI),
+    row(text::CONTROLS_FOOT, "nut", text::ACTION_NUT, Nut, KeyCode::KeyG),
+    row(text::CONTROLS_FOOT, "prop", text::ACTION_PROP, Prop, KeyCode::KeyR),
+    row(text::CONTROLS_FOOT, "lamp", text::ACTION_LAMP, Lamp, KeyCode::KeyO),
+    row(text::CONTROLS_VIEW, "map", text::ACTION_MAP, Map, KeyCode::KeyM),
+    row(text::CONTROLS_VIEW, "free_camera", text::ACTION_FREE_CAMERA, FreeCamera, KeyCode::KeyP),
+    row(text::CONTROLS_VIEW, "follow", text::ACTION_FOLLOW, Follow, KeyCode::KeyC),
+    row(text::CONTROLS_VIEW, "mute", text::ACTION_MUTE, Mute, KeyCode::KeyN),
+    row(text::CONTROLS_VIEW, "time_lapse", text::ACTION_TIME_LAPSE, TimeLapse, KeyCode::KeyT),
+    row(text::CONTROLS_CAR, "drive_forward", text::ACTION_DRIVE_FORWARD, DriveForward, KeyCode::KeyW),
+    row(text::CONTROLS_CAR, "drive_back", text::ACTION_DRIVE_BACK, DriveBack, KeyCode::KeyS),
+    row(text::CONTROLS_CAR, "drive_left", text::ACTION_DRIVE_LEFT, DriveLeft, KeyCode::KeyA),
+    row(text::CONTROLS_CAR, "drive_right", text::ACTION_DRIVE_RIGHT, DriveRight, KeyCode::KeyD),
+    row(text::CONTROLS_CAR, "brake", text::ACTION_BRAKE, Brake, KeyCode::Space),
+];
+
+/// The keys the menus and the map read as they are, which no action may
+/// have. The digits 2 and 3 are the rolls' keys, so they are not here (the
+/// map's swatches and the rescue menu read them raw, as they always have).
+const RESERVED: [KeyCode; 19] = [
+    KeyCode::Escape,
+    KeyCode::Enter,
+    KeyCode::Tab,
+    KeyCode::ArrowUp,
+    KeyCode::ArrowDown,
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+    KeyCode::Backspace,
+    KeyCode::Delete,
+    KeyCode::F5,
+    KeyCode::F7,
+    KeyCode::F8,
+    KeyCode::Digit1,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+];
+
+/// The core actions on the settings plugin, with today's keys.
+pub(crate) fn declare(plugin: SettingsPlugin<GameAction>) -> SettingsPlugin<GameAction> {
+    let plugin = TABLE.iter().fold(plugin, |plugin, row| {
+        plugin
+            .action_in(row.group, row.name, row.action, Binding::Key(row.default))
+            .label(row.name, row.label)
+    });
+    plugin.reserve(&RESERVED.map(Binding::Key))
+}
+
+/// Orders the read of the actions after the systems that take the keyboard
+/// from the game (a map note's keys, a cut scene), so an action sees the keys
+/// as they left them.
+pub(crate) struct ControlsPlugin;
+
+impl Plugin for ControlsPlugin {
+    fn build(&self, app: &mut App) {
+        app.configure_sets(PreUpdate, SettingsSystems::Actions.after(InputCapture));
+    }
+}
+
+/// The default table on an app without a screen, for the tests of what reads
+/// actions: `Actions` are read from the app's own `ButtonInput`s, which this
+/// adds if the app has none, in a settings file of its own that nothing
+/// writes unless the test rebinds.
+#[cfg(test)]
+pub(crate) struct TestActions {
+    file: std::path::PathBuf,
+}
+
+#[cfg(test)]
+pub(crate) fn test_actions() -> TestActions {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = format!("roadside-picnic-controls-{}-{id}.txt", std::process::id());
+    TestActions {
+        file: std::env::temp_dir().join(name),
+    }
+}
+
+#[cfg(test)]
+impl Plugin for TestActions {
+    fn build(&self, app: &mut App) {
+        use crate::save::slots::GAME_ID;
+
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            // The crate's display countdown reads it; no `TimePlugin` here,
+            // which would move the clock of an app that sets its own.
+            .init_resource::<Time<Real>>()
+            .add_plugins((
+                ControlsPlugin,
+                declare(SettingsPlugin::new(GAME_ID).file(&self.file).no_screen()),
+            ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gt_settings::{Actions, Bindings, Rebind};
+
+    use super::*;
+
+    /// Today's keys, written from the controls list rather than from the table.
+    const TODAYS: [(GameAction, KeyCode); 27] = [
+        (Forward, KeyCode::KeyW),
+        (Back, KeyCode::KeyS),
+        (Left, KeyCode::KeyA),
+        (Right, KeyCode::KeyD),
+        (Jump, KeyCode::Space),
+        (RollLeft, KeyCode::KeyQ),
+        (RollRight, KeyCode::KeyE),
+        (RollForward, KeyCode::Digit2),
+        (RollBack, KeyCode::Digit3),
+        (Interact, KeyCode::KeyF),
+        (Rescue, KeyCode::KeyH),
+        (Throw, KeyCode::KeyJ),
+        (Drop, KeyCode::KeyU),
+        (Inventory, KeyCode::KeyI),
+        (Nut, KeyCode::KeyG),
+        (Prop, KeyCode::KeyR),
+        (Lamp, KeyCode::KeyO),
+        (Map, KeyCode::KeyM),
+        (FreeCamera, KeyCode::KeyP),
+        (Follow, KeyCode::KeyC),
+        (Mute, KeyCode::KeyN),
+        (TimeLapse, KeyCode::KeyT),
+        (DriveForward, KeyCode::KeyW),
+        (DriveBack, KeyCode::KeyS),
+        (DriveLeft, KeyCode::KeyA),
+        (DriveRight, KeyCode::KeyD),
+        (Brake, KeyCode::Space),
+    ];
+
+    /// An app with the table and its first frame run, and the file it would
+    /// write.
+    fn app() -> (App, std::path::PathBuf) {
+        let plugin = test_actions();
+        let file = plugin.file.clone();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, plugin));
+        app.update();
+        (app, file)
+    }
+
+    fn binding(app: &App, action: GameAction) -> Binding {
+        app.world()
+            .resource::<Bindings<GameAction>>()
+            .binding(action)
+    }
+
+    fn actions(app: &App) -> &Actions<GameAction> {
+        app.world().resource::<Actions<GameAction>>()
+    }
+
+    /// A frame in which `key` goes down, then the frame's edges are cleared as
+    /// Bevy's input system would on the next.
+    fn tap(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+    }
+
+    fn release_all(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+
+    fn rebind(app: &mut App, action: GameAction, key: KeyCode) {
+        app.world_mut().write_message(Rebind {
+            action,
+            binding: Binding::Key(key),
+        });
+        app.update();
+    }
+
+    #[test]
+    fn every_default_is_todays_key() {
+        let (app, _) = app();
+        for (action, key) in TODAYS {
+            assert_eq!(binding(&app, action), Binding::Key(key), "{action:?}");
+        }
+        assert_eq!(TABLE.len(), TODAYS.len());
+    }
+
+    #[test]
+    fn the_reserved_keys_cannot_be_action_defaults() {
+        // The plugin refuses a default among the reserved keys when it builds.
+        let (app, _) = app();
+        assert!(app.world().contains_resource::<Bindings<GameAction>>());
+        for row in &TABLE {
+            assert!(!RESERVED.contains(&row.default), "{}", row.name);
+        }
+    }
+
+    #[test]
+    fn rebinding_jump_moves_the_jump_and_leaves_the_brake() {
+        let (mut app, file) = app();
+        rebind(&mut app, Jump, KeyCode::KeyB);
+        tap(&mut app, KeyCode::KeyB);
+        assert!(actions(&app).just_pressed(Jump));
+        assert!(!actions(&app).just_pressed(Brake));
+        release_all(&mut app);
+        tap(&mut app, KeyCode::Space);
+        assert!(!actions(&app).pressed(Jump));
+        assert!(actions(&app).pressed(Brake));
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn a_clash_inside_foot_swaps_and_one_across_groups_does_not() {
+        let (mut app, file) = app();
+        rebind(&mut app, Interact, KeyCode::KeyW);
+        assert_eq!(binding(&app, Interact), Binding::Key(KeyCode::KeyW));
+        assert_eq!(binding(&app, Forward), Binding::Key(KeyCode::KeyF));
+        let foot: Vec<_> = TABLE[..17]
+            .iter()
+            .map(|row| binding(&app, row.action))
+            .collect();
+        // The brake takes W in the car's own group: the throttle takes Space,
+        // and nothing on foot moves.
+        rebind(&mut app, Brake, KeyCode::KeyW);
+        assert_eq!(binding(&app, Brake), Binding::Key(KeyCode::KeyW));
+        assert_eq!(binding(&app, DriveForward), Binding::Key(KeyCode::Space));
+        let after: Vec<_> = TABLE[..17]
+            .iter()
+            .map(|row| binding(&app, row.action))
+            .collect();
+        assert_eq!(foot, after);
+        let _ = std::fs::remove_file(file);
+    }
+
+    /// Reads `Interact` the way the stash locker does, then consumes it.
+    fn take_interact(mut actions: ResMut<Actions<GameAction>>, mut taken: ResMut<Taken>) {
+        taken.first = actions.just_pressed(Interact);
+        actions.consume(Interact);
+    }
+
+    /// Reads it after, as the wreck lift and the story do.
+    fn read_interact(actions: Res<Actions<GameAction>>, mut taken: ResMut<Taken>) {
+        taken.second = actions.just_pressed(Interact);
+        taken.held = actions.pressed(Interact);
+    }
+
+    #[derive(Resource, Default)]
+    struct Taken {
+        first: bool,
+        second: bool,
+        held: bool,
+    }
+
+    #[test]
+    fn consume_hides_f_from_the_second_reader() {
+        let (mut app, _) = app();
+        app.init_resource::<Taken>()
+            .add_systems(Update, (take_interact, read_interact).chain());
+        tap(&mut app, KeyCode::KeyF);
+        let taken = app.world().resource::<Taken>();
+        assert!(taken.first);
+        assert!(!taken.second);
+        assert!(taken.held);
+    }
+}

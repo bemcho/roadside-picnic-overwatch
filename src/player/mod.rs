@@ -7,6 +7,7 @@ mod camera;
 mod camera_trace;
 #[cfg(test)]
 mod collision_trace;
+pub(crate) mod controls;
 mod death;
 pub(crate) mod effort;
 pub(crate) mod lamps;
@@ -363,7 +364,7 @@ impl Plugin for PlayerPlugin {
             .add_message::<DeathOutcome>()
             .init_resource::<DeathClock>()
             .init_resource::<lamps::HeadLampPress>()
-            .add_plugins(route::RoutePlugin)
+            .add_plugins((route::RoutePlugin, controls::ControlsPlugin))
             .add_systems(Startup, load_stalker_animations)
             .add_systems(
                 OnEnter(AppState::InGame),

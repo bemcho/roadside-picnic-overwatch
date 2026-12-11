@@ -570,6 +570,39 @@ pub const VOLUME_EFFECTS: &str = "Effects";
 /// ladder (`render::governor::PRESET_CAPS`).
 pub const GRAPHICS_PRESETS: [&str; 3] = ["Low", "Medium", "High"];
 
+// The Controls tab (`player/controls.rs`): the groups' headers and each action's
+// label. The hint above still names the default keys.
+pub const CONTROLS_FOOT: &str = "On foot";
+pub const CONTROLS_VIEW: &str = "View";
+pub const CONTROLS_CAR: &str = "In a vehicle";
+pub const ACTION_FORWARD: &str = "Move forward";
+pub const ACTION_BACK: &str = "Move back";
+pub const ACTION_LEFT: &str = "Move left";
+pub const ACTION_RIGHT: &str = "Move right";
+pub const ACTION_JUMP: &str = "Jump";
+pub const ACTION_ROLL_LEFT: &str = "Roll left";
+pub const ACTION_ROLL_RIGHT: &str = "Roll right";
+pub const ACTION_ROLL_FORWARD: &str = "Roll forward";
+pub const ACTION_ROLL_BACK: &str = "Roll back";
+pub const ACTION_INTERACT: &str = "Use (vehicle, stash, lift)";
+pub const ACTION_RESCUE: &str = "Call the rescue helicopter";
+pub const ACTION_THROW: &str = "Throw the carried thing";
+pub const ACTION_DROP: &str = "Put the carried thing down";
+pub const ACTION_INVENTORY: &str = "Carried list";
+pub const ACTION_NUT: &str = "Throw a nut";
+pub const ACTION_PROP: &str = "Take or put down a prop";
+pub const ACTION_LAMP: &str = "Head lamp";
+pub const ACTION_MAP: &str = "Map";
+pub const ACTION_FREE_CAMERA: &str = "Free camera";
+pub const ACTION_FOLLOW: &str = "Follow the stalker";
+pub const ACTION_MUTE: &str = "Mute";
+pub const ACTION_TIME_LAPSE: &str = "Time-lapse (hold)";
+pub const ACTION_DRIVE_FORWARD: &str = "Accelerate";
+pub const ACTION_DRIVE_BACK: &str = "Reverse";
+pub const ACTION_DRIVE_LEFT: &str = "Steer left";
+pub const ACTION_DRIVE_RIGHT: &str = "Steer right";
+pub const ACTION_BRAKE: &str = "Brake";
+
 // The save menu (`ui/saves.rs`).
 pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";
 pub const SAVE_SAVE_TITLE: &str = "SAVE GAME";
