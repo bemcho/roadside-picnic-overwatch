@@ -80,10 +80,13 @@ impl Rig {
         gt_anim::RoleNames::new(*self.bones())
     }
 
+    /// The bone a role is on this rig (the game reads them through [`Rig::names`]).
+    #[cfg(test)]
     pub fn bone(self, role: BoneRole) -> &'static str {
         self.bones()[role as usize]
     }
 
+    #[cfg(test)]
     pub fn role(self, bone: &str) -> Option<BoneRole> {
         BoneRole::ALL
             .into_iter()
