@@ -1562,9 +1562,12 @@ the stalker stands still.
   Institute road and its drive to a door 6 m past the Institute's
   `entrance()`, where they vanish inside (hidden, collider removed) for
   30–90 s and then walk back. Paces are 1.2–1.4 m/s with the walk clip at
-  pace / 1.8; at about a third of the corners they stand 2–8 s. They stop
-  while the stalker or anything described stands within 1.2 m ahead, and
-  wait at the ring street's kerb until no vehicle (anything described wider
+  pace / 1.8; at about a third of the corners they stand 2–8 s. They walk on
+  `gt_npc`'s `WalkRoute`: they wait for what stands in a corridor ahead (the
+  stalker or anything described, 1.6 m ahead of a person, as before; a person
+  beside the sidewalk no longer stops them), never for each other, nor for what
+  flies 3 m above or below. They hold
+  at the ring street's kerb (`WalkRoute::hold`) until no vehicle (anything described wider
   than 1.5 m, on the ground) is within 90 m. Routes and start points are
   fixed tables; meshes fade out 150 m beyond the strategy reach, like the
   guards'. Asset rebuild: `tools/rig_stalker.py`'s docstring (the scans are
@@ -3697,11 +3700,11 @@ the stalker stands still.
   Unmarked at the 27th marker (nuts) → Bald within 15 m of the barring
   bald, aboard (`barring_bald`; the galosh stops in 4.5 m) → Landing within
   40 m of the Garage's landing (from Unmarked too) → Garage once the stalker is off (Kirill follows two paces
-  behind; Tender stays aboard) → Lifting on F within 2 m of the full empty
+  behind on `gt_npc`'s `StandOff`, backing off when Red walks into him; Tender stays aboard) → Lifting on F within 2 m of the full empty
   while in ordinary control,
   on foot (`claim_lift` takes that F before the galosh's boarding reads it,
   so a galosh parked beside the empty does not take the stalker aboard)
-  (Kirill steps round the empty at 0.7 m/s, 1 m wide of it on his own side,
+  (Kirill steps round the empty on a `WalkRoute` at 0.7 m/s, 1 m wide of it on his own side,
   his walk clip slowed to match, then backs in by the canisters through the
   cobweb's threads, which the game never remarks on) → Carry (the empty rides between them;
   Kirill keeps 1.4 m off Red's elbow) → Return on boarding, 2 s or more
@@ -3717,7 +3720,7 @@ the stalker stands still.
   panel (`story/hud.rs`) shows the chapter's title, the objective and, for
   9 s after each stage begins, Red's line (all in `ui/text.rs`); it hides
   during cut scenes and goes once the chapter is done. Kirill and Tender are
-  `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `walk_crew` keeps and a
+  `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `move_crew` keeps and a
   `DeathRig` on their models), so the anomalies judge them as anyone: one taking
   either plays their death motion, the splash names them ("KIRILL IS GONE") and
   the respawn restarts the chapter with both whole. Only Kirill's brush with the

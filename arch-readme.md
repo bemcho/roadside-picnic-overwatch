@@ -155,9 +155,10 @@ Esc that closes the settings screen from also resuming the game. `gt_camera`
 owns the orbit camera's input: the drags, the wheel and its zoom pitch, the key
 and edge pans with their sets, the follow lag, the ground-clearance hook and the
 yaw easing; `player/camera.rs` keeps what the view follows and when (`ViewRoam`,
-`aim_view`, `floor_under_eye`). `gt_npc` owns the guards' beats and Arthur's
-trail (`WalkRoute`, `Follow`, `NpcSystems`); Roadside keeps their motors, gaits,
-orders and panic beats. `gt_map` owns the M map's frame, view, open state,
+`aim_view`, `floor_under_eye`). `gt_npc` owns the guards' beats, Arthur's
+trail, the townsfolk's routes and Kirill's walk (`WalkRoute`, `Follow`, `StandOff`,
+`NpcSystems`); Roadside keeps their motors, gaits, orders, the town, the pauses and
+panic beats. `gt_map` owns the M map's frame, view, open state,
 wheel zoom, arrow slide, fog of war and the survey grid (`Explored` is its
 `MapSurvey`); `ui/map.rs` keeps the sheet, what is drawn on it, the pins and
 the pen. `gt_collision` owns the upright-pillar model and its queries, and the
@@ -321,7 +322,7 @@ flowchart LR
 | Vegetation | `src/world/trees.rs`, `canopy.rs`, `plants.rs` | Imported trees, dense woods and weeds/bushes (no procedural ones), LOD tiers, wind, fall |
 | Map dressing | `src/world/map.rs`, `town.rs`, `railway.rs`, `marsh.rs`, `rocks.rs` | Harmont map projection, New Harmont, kit-laid railway, marsh props, big rocks |
 | Cordon guards | `src/world/guards.rs` | Two pacing, rigged UN soldiers at each gate and five sentries by the checkpoints |
-| Townsfolk | `src/world/townsfolk.rs` | Fifteen rigged pedestrians on New Harmont's sidewalks; scientists walk to the Institute's door, hide inside and come back. `watch_the_way` → `walk_townsfolk` → `show_townsfolk` → `animate_townsfolk` in Update while running; `Place::Townsfolk(Role)` |
+| Townsfolk | `src/world/townsfolk.rs` | Fifteen rigged pedestrians on New Harmont's sidewalks; scientists walk to the Institute's door, hide inside and come back. On `gt_npc`: `mirror_bodies`, `hold_at_kerbs` → `NpcSystems` → `note_points` → `show_townsfolk` → `move_townsfolk` → `animate_townsfolk` in Update while running; `Place::Townsfolk(Role)` |
 | UN patrol | `src/player/vehicle/patrol.rs` | Four white armored cars lapping the Perimeter wall, flank plates, shared `CarWheel`/`in_the_way` |
 | Harmont traffic | `src/player/vehicle/traffic.rs` | Sweeper, sedans, ambulance, fire engine and panel van on `roads::traffic_routes`: right-hand lanes, U-turns, right of way, flashing roof beacons |
 | Institute carrier | `src/player/vehicle/carrier.rs` | Tracked carrier's expedition cycle (bay → Zone → pivot → home → back in), `InstitutePass`, counter-rolling track wheels (sprocket and idler at the belt's wrap radius from `carrier_track.rs`) and scanned track links (`CarrierLink`, `run_carrier_tracks`, loops in `carrier_track.rs`); patrols and traffic stop for it. The stalker can take it standing still (`Leg::Taken`, `steer_carrier`): tracked driving that fords 1.5 m, climbs 45° and rides over low rocks (`Footing`), its expedition over for the run; lamps lit out on an expedition or driven |
@@ -335,7 +336,7 @@ flowchart LR
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `menu.rs` hands `gt_settings` the menu's tick and confirm clips and gates its cue system behind N; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind`; the clips are made by `gt_synth` (the `Footing` to `Surface` map is `footsteps.rs`); every sound carries `gt_settings`' `BaseVolume` on the `effects` channel, or `ManualVolume` for the loops the game re-sets each frame on `effects` and on the undeclared `ambience` channel (master only), and `report_unvolumed_sounds` (last in `Last`) logs an ERROR for one that carries neither |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD (one bottom-centre flex column for vehicle/rescue prompts and Saved/Taken notices, collapsing hidden boxes), FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
 | Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); `tells::shows_tell` (one in three of the pale kinds keeps a tell) and the brief reveal of an interacted anomaly's limits (`reveal.rs`: `Reveal`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87-152 are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`; rows 153 on the saturation wave, tests only in `saturation.rs`; a ghost's or shimmer's size sets its tell, whirl or drift, sound: `Anomaly::variety`, `whirl_pace`, `drift_pace`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring; `nuts/aim.rs`: the aim marker, the thrown thing itself at the landing point), the marked road (`markers.rs`), Garage spots (`garage.rs`), which bend each `AnomalyKind` gives a vehicle wreck (`wreck.rs`: `choose`, `Encounter`; the bends themselves are `gt_vfx`'s), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`, which also lays rows 168 on by the Zone's sites, wrecks, buildings and stashes: `sited`, `lie_by`, `ArtifactRow::sited`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; `dropped.rs`: U's `DropItem`, `Dropped`, `Grace`, `Home`, `place_dropped`; `thrown.rs`: J's `ThrowItem`, `ThrowAt`, `Thrown`, `ThrowRefused`, `Flight` (cleared by `clear_flights` on `SaveRestored`), landing by `nuts::landing_on`, the nut's rule for what a landing gives away; `locker.rs`: F's `use_locker`, `Stored`; the list on I in `ui/inventory.rs`), props carried off as markers (`carry.rs`: R's `carry_props`, `PlacedProps`, `MAX_PLACED`, `Hoard::Prop`; drawn by `world/dressing/moved.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
-| Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
+| Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill (on `gt_npc`) and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur on `gt_npc`'s `Follow`, his orders (X, Z), pace and the trail line (`arthur.rs`, `arthur/look.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
 | Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points; `weathering/` (`common.wesl` shared by the weathered paints, `cordon.wesl`, `masonry.wesl`, `hull.wesl`, `wreck.wesl` for a wreck's scorch and jelly) |
@@ -497,7 +498,7 @@ Update, only while InGamePhase::Running
   then `collect_on_foot` (after movement, begins a stationary reach and validates its contact before `Collected`)
   Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
   enter_stage (course recorder, the clock's jump; StageBegan) ->
-  cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> note_crew_seats -> walk_crew -> HUD (not
+  cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> note_crew_seats -> move_crew (Kirill steps where `gt_npc` steered him; `steer_crew`, before `NpcSystems`, gave him the stage's walk) -> HUD (not
   during a cut scene); PostUpdate poses the seated crew on the deck and carries the full empty
   Chapter 4 (ExpeditionPlugin): end_on_restore -> advance_walk ->
   enter_leg (the clock, Expedition; LegBegan) -> keep_arthur, then Arthur's
@@ -2184,7 +2185,7 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 
 - **An NPC** (guard, townsperson, scientist) is its own entity with its own
   marker. Copy the nearest of `world/guards.rs` (fixed posts and beats) or
-  `world/townsfolk.rs` (roles walking routes).
+  `world/townsfolk.rs` (roles walking routes: a `WalkRoute` and a `Body` on `gt_npc`, the pauses and the kerb the game's).
 - **A companion** that the anomalies and the guns may kill (Arthur) is an NPC
   with `Mortal(Who)` and a `Stride`, not a second `Player`; Chapter 4's
   (`story/expedition/arthur.rs`) follows the stalker's recorded footstep trail
