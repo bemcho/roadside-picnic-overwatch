@@ -3275,6 +3275,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gt_drive"
+version = "0.1.0"
+source = "git+https://github.com/bemcho/rust-game-template?rev=b9a7eab4b9865bb4e98d1c6068cb0b219b8af3df#b9a7eab4b9865bb4e98d1c6068cb0b219b8af3df"
+dependencies = [
+ "bevy",
+]
+
+[[package]]
 name = "gt_gpu"
 version = "0.1.0"
 source = "git+https://github.com/bemcho/rust-game-template?rev=b9a7eab4b9865bb4e98d1c6068cb0b219b8af3df#b9a7eab4b9865bb4e98d1c6068cb0b219b8af3df"
@@ -5475,6 +5483,7 @@ dependencies = [
  "gt_camera",
  "gt_collision",
  "gt_cutscene",
+ "gt_drive",
  "gt_gpu",
  "gt_hud",
  "gt_map",
