@@ -180,7 +180,10 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<plants::PlantMaterial>::default(),
             weathering::WeatheringPlugin,
             MaterialPlugin::<wildlife::ColloidMaterial>::default(),
-            gt_atmos::AtmosPlugin::new(sky::atmos()),
+            gt_atmos::AtmosPlugin {
+                plant_wind: Some(gt_atmos::WindBend::default()),
+                ..gt_atmos::AtmosPlugin::new(sky::atmos())
+            },
             ground_fog::GroundFogRenderPlugin,
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
@@ -261,11 +264,9 @@ impl Plugin for WorldPlugin {
             surface_sync::sync_surface_weather.run_if(in_state(AppState::InGame)),
         )
         // Paused too: the plants' motion vectors settle with the wind.
-        .add_systems(
+        .configure_sets(
             Update,
-            plants::bend_plants
-                .after(gt_atmos::AtmosSystems::Sky)
-                .run_if(in_state(AppState::InGame)),
+            gt_atmos::AtmosSystems::Bend.run_if(in_state(AppState::InGame)),
         )
         .add_systems(
             Update,

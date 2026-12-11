@@ -108,16 +108,24 @@ const MOTION: &[&str] = &["MOTION_VECTOR_PREPASS"];
 mod adapter {
     use wesl::syntax::{ModulePath, PathOrigin};
 
-    /// The library is gt_surface's: its package, served from the crate's sources.
+    /// The libraries are the crates': `gt_surface`'s and `gt_atmos`'s packages, served from the
+    /// crates' sources.
     pub(super) fn library_source(path: &ModulePath) -> Option<&'static str> {
-        if path.origin != PathOrigin::Package("gt_surface".into()) {
+        let PathOrigin::Package(package) = &path.origin else {
             return None;
+        };
+        let import = format!("{package}::{}", path.components.join("::"));
+        match package.as_str() {
+            "gt_surface" => gt_surface::SHADER_LIBRARY
+                .iter()
+                .find(|module| module.import == import)
+                .map(|module| module.source),
+            "gt_atmos" => gt_atmos::SHADER_MODULES
+                .iter()
+                .find(|module| module.import == import)
+                .map(|module| module.source),
+            _ => None,
         }
-        let import = format!("gt_surface::{}", path.components.join("::"));
-        gt_surface::SHADER_LIBRARY
-            .iter()
-            .find(|module| module.import == import)
-            .map(|module| module.source)
     }
 
     /// The module path of the library's module `name`.
@@ -131,9 +139,12 @@ mod adapter {
     /// The library's modules' mangled prefix under wesl's default (escape) mangler.
     pub(super) const LIBRARY_PREFIX: &str = "_1gt_surface_plugin_";
 
-    /// The fog library's modules' mangled prefix (`gt_atmos`'s, once Roadside runs on it): written
-    /// into the trace as nothing, so a moved declaration reads as it did in the single file.
+    /// The fog library's modules' mangled prefix (`gt_atmos`'s: wesl's escape mangler writes a
+    /// declaration of module `bend` as `_1gt_atmos_plugin_fog_bend_<name>`) and the modules the
+    /// game's shaders import from so far, written into the trace as nothing: a moved declaration
+    /// reads as it did in the single file.
     pub(super) const FOG_PREFIX: &str = "_1gt_atmos_plugin_fog_";
+    pub(super) const FOG_MODULES: &[&str] = &["bend"];
 
     /// The reviewed renames of the swap, (today's name, the library's name), each a whole
     /// identifier. Empty on today's single files: nothing is renamed yet.
@@ -142,7 +153,9 @@ mod adapter {
     /// Writes a declaration of the composed shader as the trace records it: the library's prefix
     /// off, then each renamed identifier back to today's name.
     pub(super) fn normalise(text: &str) -> String {
-        let text = text.replace(FOG_PREFIX, "");
+        let text = FOG_MODULES.iter().fold(text.to_string(), |text, module| {
+            text.replace(&format!("{FOG_PREFIX}{module}_"), "")
+        });
         RENAMES.iter().fold(text, |text, (old, new)| {
             super::replace_identifier(&text, new, old)
         })

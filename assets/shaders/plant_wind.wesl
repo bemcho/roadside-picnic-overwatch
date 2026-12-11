@@ -7,6 +7,7 @@ import bevy_pbr::render::{
     mesh_functions,
     view_transformations::position_world_to_clip,
 };
+import gt_atmos::plugin::fog::bend::bent;
 @if(PREPASS_PIPELINE) import bevy_pbr::prepass::io::{Vertex, VertexOutput, decompress_vertex};
 @else import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 
@@ -33,24 +34,6 @@ fn ground_fold(root: vec2<f32>) -> vec3<f32> {
     let spiral = 0.5 * out + 0.8660254 * vec2<f32>(-out.y, out.x);
     let push = select(out * 0.98, spiral * 0.86, kind == 2u) * mark.b;
     return vec3<f32>(push.x, sqrt(max(1.0 - dot(push, push), 0.0)) - 1.0, push.y);
-}
-
-fn bent(world_from_local: mat4x4<f32>, local: vec3<f32>, w: vec4<f32>, fold: vec3<f32>) -> vec4<f32> {
-    var world_position = mesh_functions::mesh_position_local_to_world(
-        world_from_local,
-        vec4<f32>(local, 1.0),
-    );
-    let flex = max(world_position.y - world_from_local[3].y, 0.0);
-    let phase = dot(world_from_local[3].xz, vec2<f32>(0.37, 0.23));
-    let flutter = 0.65 + (0.25 + 0.15 * w.w) * sin(w.z * 2.1 + phase)
-        + 0.1 * sin(w.z * 5.3 + phase * 1.9);
-    // Tall stalks bend from the root, but not further than a 1 m blade per meter.
-    let push = w.xy * flutter * flex * min(flex, 1.0) * (1.0 + fold.y);
-    world_position.x += push.x;
-    world_position.z += push.y;
-    // Keep stalks about their length as they bend over.
-    world_position.y -= 0.5 * dot(push, push) / max(flex, 0.05);
-    return world_position + vec4<f32>(fold * flex, 0.0);
 }
 
 @vertex

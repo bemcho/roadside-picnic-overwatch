@@ -54,14 +54,14 @@ mod adapter {
     use bevy::pbr::{DistanceFog, FogFalloff};
     use bevy::prelude::*;
     use bevy::render::storage::ShaderBuffer;
+    use bevy::shader::Shader;
     use bevy::state::app::StatesPlugin;
     use bevy::time::TimeUpdateStrategy;
-    use gt_atmos::{AtmosPlugin, AtmosSystems, SkyCamera};
+    use gt_atmos::{AtmosPlugin, AtmosSystems, SkyCamera, WindBend, WindBuffer};
 
     use crate::player::PlayerCamera;
     use crate::states::{AppState, InGamePhase};
 
-    use super::super::super::plants::{self, PlantLooks};
     use super::super::super::sky::{self, atmos};
     use super::super::super::terrain::{BASE, Terrain};
     use super::super::super::{ViewFocus, Weather, Wind, WorldClock, indoors};
@@ -111,10 +111,6 @@ mod adapter {
         focus: Vec3,
     }
 
-    /// The plants' wind buffer the trace reads.
-    #[derive(Resource)]
-    struct TracedWind(Handle<ShaderBuffer>);
-
     /// A wind the script forces over what the game's own gusts blow: the
     /// velocity and the gust, the seconds staying the real ones.
     #[derive(Resource, Default)]
@@ -161,6 +157,7 @@ mod adapter {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
             .init_asset::<ScatteringMedium>()
+            .init_asset::<Shader>()
             .init_asset::<ShaderBuffer>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<VaporFog>()
@@ -169,12 +166,20 @@ mod adapter {
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
             .insert_state(AppState::InGame)
             .add_sub_state::<InGamePhase>()
-            .add_plugins(AtmosPlugin::new(atmos()))
+            .add_plugins(AtmosPlugin {
+                plant_wind: Some(WindBend::default()),
+                ..AtmosPlugin::new(atmos())
+            })
             .add_observer(indoors::go_indoors)
             .add_observer(indoors::go_outdoors)
             .configure_sets(
                 Update,
                 AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
+            )
+            // Paused too: the plants' motion vectors settle with the wind.
+            .configure_sets(
+                Update,
+                AtmosSystems::Bend.run_if(in_state(AppState::InGame)),
             )
             .add_systems(
                 Update,
@@ -188,7 +193,7 @@ mod adapter {
                 script_wind
                     .after(AtmosSystems::Sky)
                     .before(update_ground_fog)
-                    .before(plants::bend_plants),
+                    .before(AtmosSystems::Bend),
             )
             .add_systems(
                 Update,
@@ -196,13 +201,6 @@ mod adapter {
                     .chain()
                     .after(AtmosSystems::Sky)
                     .run_if(in_state(InGamePhase::Running)),
-            )
-            // Paused too: the plants' motion vectors settle with the wind.
-            .add_systems(
-                Update,
-                plants::bend_plants
-                    .after(AtmosSystems::Sky)
-                    .run_if(in_state(AppState::InGame)),
             );
         app
     }
@@ -216,11 +214,11 @@ mod adapter {
         world
             .run_system_once(sky::spawn_sky)
             .expect("the sky spawns");
-        let buffer = world
-            .resource_mut::<Assets<ShaderBuffer>>()
-            .add(ShaderBuffer::from(vec![Vec4::ZERO; 2]));
-        world.insert_resource(PlantLooks::with_wind(buffer.clone()));
-        world.insert_resource(TracedWind(buffer));
+        // The crate makes the buffer in `Startup`, which has not run: frame 0 reads this one
+        // (zeros), and the first update replaces it with the buffer the bend writes.
+        world
+            .run_system_once(gt_atmos::prepare_wind_buffer)
+            .expect("the wind buffer is made");
         // The focus stands a little off the hangar, on the drawn ground.
         let at = Vec2::new(BASE.0 + 40.0, BASE.1 + 40.0);
         let ground = world.resource::<Terrain>().mesh_height_at(at);
@@ -382,7 +380,7 @@ mod adapter {
             .expect("the camera's distance fog");
         let buffer = world
             .resource::<Assets<ShaderBuffer>>()
-            .get(&world.resource::<TracedWind>().0)
+            .get(&world.resource::<WindBuffer>().0)
             .expect("the wind buffer stays");
         let buffer: Vec<f32> = buffer
             .cast_slice::<Vec4>()
