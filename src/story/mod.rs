@@ -13,6 +13,8 @@
 
 mod borscht;
 pub(crate) mod crew;
+#[cfg(test)]
+mod crew_trace;
 mod cutscene;
 #[cfg(test)]
 mod dump;
