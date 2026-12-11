@@ -31,6 +31,88 @@ suggested fix.
   atlas's measured share of rust texels, so the growth starts from it). The atlas table is the
   source of the numbers (decode the atlases once with a script in `tools/`, or bake the share once).
 
+## `assets/textures/cordon/wall_depth.ktx2` is not covered by an LFS rule
+
+- **What and how it shows:** `.gitattributes` has LFS rules for `assets/models/**/*.ktx2`,
+  `assets/textures/surface/*.ktx2` and `assets/textures/hangar/*.ktx2`, but none for
+  `assets/textures/cordon/`; `git check-attr filter assets/textures/cordon/wall_depth.ktx2`
+  says `unspecified`, so the 1.1 MB file lives as a plain blob in git history (and every
+  re-bake of it adds another).
+- **Where:** `.gitattributes`, `assets/textures/cordon/wall_depth.ktx2`.
+- **Found:** 2026-12-10, the weathering round 1 survey (A1 cordon plumbing).
+- **Fix:** add `assets/textures/cordon/*.ktx2 filter=lfs diff=lfs merge=lfs -text` and
+  `git lfs migrate` the existing file (rewrites history: only on the user's word), or
+  accept the one 1.1 MB blob and add the rule so later versions go to LFS.
+
+## `doc/world-reference.md` refers to a `**Procedural surfaces**` heading that does not exist
+
+- **What and how it shows:** the hangar bullet (line about 2150) says "see **Procedural
+  surfaces**", but no such bold section name exists in the file (`grep -n "Procedural
+  surfaces" doc/world-reference.md` finds only that reference). A reader cannot find the
+  description of the baked sets and the live layers.
+- **Where:** `doc/world-reference.md` (the hangar section and the surfaces bullets).
+- **Found:** 2026-12-10, the weathering round 1 survey.
+- **Fix:** add the section (or point the reference at the existing text that covers the
+  baked `SurfaceDetail` sets, the wet-ground model and the weathering families).
+
+## `Origin::Bend`'s doc comment says "deformed once where it spawns (design 4)"
+
+- **What and how it shows:** `src/assets/zone.rs:36-37` describes `Origin::Bend` as a model
+  "deformed once where it spawns (design 4)". The wreck bends now run on `gt_vfx`'s
+  deformations chosen in `zone/wreck.rs` (`choose`), and the wreck looks (soot, jelly, mud)
+  are the weathering round 1 `HullMetal` states, so the comment may be stale. Not verified
+  against `existing(..., Bend)` users beyond the four wreck vehicles.
+- **Where:** `src/assets/zone.rs:36-37`, `src/zone/wreck.rs`.
+- **Found:** 2026-12-10, the weathering round 1 survey.
+- **Fix:** read the `Bend` users, reword the comment to what it does now (name `gt_vfx`
+  and `zone/wreck.rs`) or delete the "design 4" pointer.
+
+## Per-model flags for the hull look: glass and own-rust
+
+- **What and how it shows:** `metal_paint` tells glass, rubber and leaves from paint by the
+  atlas colour only (weathering round 1, fix-3 and fix-5). Measured over the vehicle
+  atlases (`reports/2026-12-10-procedural-buildings-round1/fix-5/b3-atlas-table.csv`): the
+  galosh's dark and mid blue-grey (14.8 % of its surface) and the sedan's blue-grey door
+  paint in speckles (about 2.2 % of its atlas) still read as glass, so they take no grown
+  rust, chips or wreck state; the grown rust does not look at how much rust the scan
+  already has, so a rusty scan still grows the same amount (the amount is lowered and its
+  tone capped, but the starting point is not the model's own rust).
+- **Where:** `assets/shaders/weathering/hull.wesl` (`metal_paint`, `rust_cover`),
+  `src/world/weathering/hull.rs`.
+- **Found:** 2026-12-10, weathering round 1 review-hull and fix-5.
+- **Fix:** a per-model (or per-look) flag from Rust in the `HullMetal` extension: "no glass"
+  for the galosh (a lifeboat has none), and an "own rust" amount measured once per atlas
+  and used as the growth's starting point.
+
+## Weathering round 1 delta-review nits (none blocking)
+
+- **What and how it shows:** the independent delta review of fix-4, fix-5 and h3
+  (`reports/review-delta.md`, Opus 5.5) accepted with nits, none fixed in round 1:
+  1. `across_the_face` (`assets/shaders/weathering/common.wesl` ~242-244) is a hard
+     `select` at |n.x| = |n.z|: a cordon panel at exactly 45 degrees could pick a
+     different coordinate per pixel (column stipple). Check whether any layout segment is
+     within 1e-4 rad of 45 degrees, or use the panel's along-wall lane.
+  2. `vertical_fbm` / `biplanar_fbm` average two independent noises over a 27 degree band of
+     azimuth (31.6-58.5), so a facade turned that far is wholly blended and its spread drops
+     by 0.71 (masonry's dirt columns about 19 % down to 10 %, streaks 35 % to 29 %), at
+     2 `fbm` per pixel. Cheap fix: divide the blended sum by `sqrt(sum of squared shares)`;
+     at least say "wide band", not "narrow corner band" (doc ~5045/5068).
+  3. The doc's "continuous ... slope under 2" holds away from the cube diagonals (near them
+     the shares turn through all three planes, slope about 1/theta); stale comments at
+     `common.wesl` ~70-71 and ~98-99.
+  4. The azimuth text pin (`src/world/weathering/shared.rs` ~498-532) leaves out
+     `cutaway.wesl` and catches only the literals `dot(world.xz` / `side` / `atan`; the
+     `plane_shares` pin does not pin the final renormalisation or the epsilon.
+  5. `RUST_RATIO_MAX` also caps the model's own rust and wrecks' set texels (docs
+     ~5172-5173 and the `hull.wesl` ~132 comment say "the grown rust"); the doc's "a quarter
+     to a third" for the upper body is "a third to a half" (7/14, 14/43, 25/76 %).
+  6. The derivative test (`tests/terrain_shader.rs` ~449-469) checks the callers of the
+     shell's own functions only; a library function that wraps `band`/`stripes`/`grating`
+     would pass. It is an `#[ignore]` test: the gate does not run it, `pwq test --test
+     terrain_shader --ignored` does.
+- **Found:** 2026-12-11, weathering round 1 review-delta.
+- **Fix:** each is a few lines; take 1 and 2 together with a walk of a 45 degree facade.
+
 ## Out-of-memory recovery leaves a dropped scan's parts in the upload queue
 
 - **What:** `gt_stream::recover_from_out_of_memory` (`plugin/recovery.rs` in the
