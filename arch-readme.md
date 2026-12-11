@@ -151,7 +151,8 @@ the wetness input (Roadside keeps the materials, the tier policy and `surface_wa
 wreck bends (Roadside keeps who sets a blast off, its sound and `zone/wreck.rs` `choose`). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
-Esc that closes the settings screen from also resuming the game. `gt_camera`
+Esc that closes the settings screen from also resuming the game, and keeps a
+`Floating` panel (the hover tooltip) clear of the `KeepClear` text of the HUD. `gt_camera`
 owns the orbit camera's input: the drags, the wheel and its zoom pitch, the key
 and edge pans with their sets, the follow lag, the ground-clearance hook and the
 yaw easing; `player/camera.rs` keeps what the view follows and when (`ViewRoam`,
@@ -190,7 +191,7 @@ fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; R
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events (plus the menu's `menu_tick` and
 `menu_confirm`, appended at the end of its fixture; re-recorded once, on purpose, when the one-shots were primed). `gt_settings` also writes `MenuMoved` when a menu's focus moves and
-`MenuSoundPlugin` plays `MenuSounds` for it (see **Audio**). `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
+`MenuSoundPlugin` plays `MenuSounds` for it (see **Audio**). `gt_sound` is `ears` and the distance law's curve (`gain_with_floor`); `audio/falloff.rs` keeps the `Reach` classes and the 1 m floor.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all twenty `rev`s together, run
