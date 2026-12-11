@@ -260,8 +260,9 @@ impl Plugin for StoryPlugin {
                 borscht::raise_evening,
                 hold_clock,
                 scene::cross_shimmer,
-                // The stage seats the crew, then the walk steps whoever is on
-                // foot, both before the anomalies' judge (see `judge_bodies`).
+                // The stage seats the crew, then Kirill takes the step
+                // `gt_npc` steered (after it, which comes before the stalker's
+                // move), both before the anomalies' judge (see `judge_bodies`).
                 crew::walk_systems(),
                 (hud::note_ride_asked, hud::update_story_hud)
                     .chain()
@@ -274,7 +275,7 @@ impl Plugin for StoryPlugin {
         )
         .add_systems(
             Update,
-            crew::animate_crew.run_if(in_state(InGamePhase::Running)),
+            (crew::steer_systems(), crew::animate_crew).run_if(in_state(InGamePhase::Running)),
         )
         // After the reel has moved on, so the set follows this frame's clock.
         .add_systems(
