@@ -413,6 +413,10 @@ impl Plugin for WorldPlugin {
         .add_systems(
             Update,
             (
+                // The townsfolk walk on `gt_npc` (added with the guards'):
+                // who is a body and who is held at a kerb before it steers,
+                // the points, the hiding and the step after.
+                townsfolk::hold_systems(),
                 (
                     townsfolk::walk_systems(),
                     townsfolk::animate_townsfolk,

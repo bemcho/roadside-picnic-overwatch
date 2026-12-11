@@ -402,7 +402,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Golden Sphere (hover, pool, ferrofluid, reflections and UHD scan per GPU tier) | `world/golden_sphere.rs`, `world/golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `shaders/{ferrofluid,golden_sphere}.wesl`, `tools/smooth_golden_sphere.py` |
 | New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
 | Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
-| Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
+| Townsfolk (New Harmont pedestrians, scientists at the Institute; their walk is `gt_npc`'s `WalkRoute`: the town's routes and pauses, the Institute door, the kerb hold and the body mirror are Roadside's) | `world/townsfolk.rs` |
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, seeded walking-creature anomaly sense, Mutts' whine and bolt, other mutants' snort and keep-out, anomaly carcasses, machine wrecks and flies kept for good, their scorched and jelly looks) | `world/wildlife.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed,looks}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
@@ -411,7 +411,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Zone dressing (one tile index of baked models, particles and seeded environmental remains; tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved,particles}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `world/dressing/particles/rows.rs`, `zone/stash/rows.rs`, `zone/remains/{seeded,seeded_rows}.rs`, `shaders/leaf_fall.wesl` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice; the bends are `gt_vfx`'s, `zone/wreck.rs` keeps `choose`); the scorched and etched metal of a wreck in a procedural detail (`WreckLook`, `HullMetal::wreck`) | `zone/{hulls,wreckage,wreck}.rs`, `world/weathering/wreck.rs`, `shaders/weathering/wreck.wesl` |
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and J's throw and where dropped things lie, the hangar stash locker (E), the list on I) | `zone/{artifacts,collect,inventory,dropped,thrown,locker,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
-| Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
+| Chapter 1 (stages, crew (Kirill walks on `gt_npc`: `StandOff`, `WalkRoute`), the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders`; the stalker's on-foot motion (`gt_collision`'s walker) | `world/{collision,crush}.rs` (pillar model and queries: `gt_collision`), `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors), `player/{mod,actions}.rs` (`STALKER_WALK`, the keys, the bodies, the pickup) |
 | Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies, the insects only in the Zone; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the listener's ear swap: `listener`; the clips on `gt_synth`: the `Footing` → `Surface` map in `audio/footsteps.rs`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff,menu}.rs`, `world/footing.rs`, `zone/senses.rs` |
@@ -786,8 +786,12 @@ holds the keys (`keys_on_world`, over `DialogSystems::Keys`,
 notices and controls hint; `ui/tooltip.rs` keeps the layout and the words, `ui/mod.rs` the
 gap and the open map's gate); `gt_camera` owns the orbit
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
-writes); `gt_npc` steers the guards' beats and Arthur's trail
-(`player/` keeps their motors, gaits and orders); `gt_map` owns the M map's
+writes); `gt_npc` steers the guards' beats, Arthur's trail, the townsfolk's routes
+(`world/townsfolk.rs`: their `Npc` ignores each other and what is 3 m above or below
+them, a `Body` mirror of every `Describe` and the stalker, a kerb `hold`, the pauses
+and the Institute door rolled on `PointReached`) and Kirill (`story/crew.rs`: a
+`StandOff` from Red in the Garage and Carry stages, a `WalkRoute` round the empty in
+Lifting); Roadside keeps the motors, gaits and orders; `gt_map` owns the M map's
 view, open state, wheel, arrow slide, fog of war and the survey grid, and the
 player's own pins, notes and pen (`MapPlugin::marks`: the pointer's gestures, the
 undo, the drawing, their save lines); `ui/map.rs` keeps the sheet and what is

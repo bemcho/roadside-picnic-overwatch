@@ -57,20 +57,26 @@ mod adapter {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
     use bevy::time::TimeUpdateStrategy;
+    use gt_npc::{NpcPlugin, NpcState};
 
     use super::FRAME;
     use crate::world::Terrain;
     use crate::world::townsfolk::{
-        Activity, Pedestrian, institute_route, spawn_pedestrians, walk_systems,
+        Pedestrian, hold_systems, institute_route, spawn_pedestrians, walk_systems,
     };
 
-    /// An app with the walkers' real systems (today: `walk_systems()`), no models.
+    /// An app with the walkers' real systems (after the swap: `gt_npc`'s
+    /// steering between the town's holds and its steps), no models.
     pub(super) fn walker_app() -> App {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TransformPlugin))
+        app.add_plugins((MinimalPlugins, TransformPlugin, NpcPlugin::new()))
             .insert_resource(Terrain::new())
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
-            .add_systems(Update, walk_systems());
+            .add_systems(Update, (hold_systems(), walk_systems()));
+        // Bevy's first update passes no time and `gt_npc` takes no point on a
+        // frame that passes none (the old walk took the door's on its first),
+        // so that update goes before the walkers spawn.
+        app.update();
         app
     }
 
@@ -86,19 +92,24 @@ mod adapter {
     /// `walk | wait | pause | inside`.
     pub(super) fn state(app: &App, walker: Entity) -> &'static str {
         let pedestrian = app.world().get::<Pedestrian>(walker).expect("a walker");
-        match pedestrian.activity {
-            Activity::Inside(_) => "inside",
-            Activity::Pausing(_) => "pause",
-            Activity::Walking if pedestrian.waiting => "wait",
-            Activity::Walking => "walk",
+        let state = app.world().get::<NpcState>(walker).expect("a state");
+        match state {
+            // A pause stands from the frame its point is reached.
+            _ if pedestrian.inside => "inside",
+            _ if pedestrian.pausing => "pause",
+            NpcState::Walking => "walk",
+            NpcState::Waiting => "wait",
+            NpcState::Resting if pedestrian.held => "wait",
+            _ => "pause",
         }
     }
 
     /// The middle of the ring street's crossing: the scientists' route points 1
     /// and 2 averaged.
     pub(super) fn crossing_middle() -> Vec2 {
-        let points = institute_route().points;
-        points[1].midpoint(points[2])
+        let route = institute_route().route;
+        let points = route.points();
+        Vec2::from_array(points[1]).midpoint(Vec2::from_array(points[2]))
     }
 }
 

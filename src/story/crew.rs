@@ -13,6 +13,7 @@ use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
+use gt_npc::{Ends, Npc, NpcMove, NpcState, Route, RouteEnded, StandOff, WalkRoute};
 
 use super::{BERTH, Chapter, ChapterGalosh, ChapterGaloshRider, Stage, StoryRoot, scene};
 use crate::assets::{PreloadedAssets, TOWNSFOLK};
@@ -36,6 +37,10 @@ const STEP_SPEED: f32 = 0.7;
 const FOLLOW: f32 = 2.0;
 const CARRY_SPAN: f32 = 1.4;
 const ARRIVED: f32 = 0.15;
+/// Kirill's body, for what walks the town and waits for him.
+const BODY_RADIUS: f32 = 0.45;
+/// The shortest leg `gt_npc` takes in a route, metres.
+const MIN_LEG: f32 = 0.1;
 /// How wide Kirill steps round the full empty.
 const ROUND_EMPTY: f32 = 1.0;
 /// Where the crew rides the galosh's deck: Kirill at the controls, Tender
@@ -53,19 +58,31 @@ pub(crate) struct Kirill;
 #[require(Helper, InstitutePass)]
 pub(crate) struct Tender;
 
-/// A crew member on foot: where they walk to next.
-#[derive(Component, Default)]
+/// A crew member on foot: whether they have reached where they were sent,
+/// and what the animator needs of their walk.
+#[derive(Component)]
 pub(crate) struct Walker {
-    path: Vec<Vec2>,
+    arrived: bool,
     walking: bool,
     /// How fast they walk now, in m/s; the walk clip keeps step with it.
     pace: f32,
 }
 
+impl Default for Walker {
+    /// Standing, with nowhere to go: arrived.
+    fn default() -> Self {
+        Self {
+            arrived: true,
+            walking: false,
+            pace: 0.0,
+        }
+    }
+}
+
 impl Walker {
-    /// At the end of their path.
+    /// At the end of their walk, or with none.
     pub(crate) fn arrived(&self) -> bool {
-        self.path.is_empty()
+        self.arrived
     }
 }
 
@@ -130,6 +147,7 @@ pub(super) fn spawn_crew(
                 Mortal(Who::Kirill),
                 Brushes,
                 describe(Place::Kirill),
+                kirill_steering(),
             ));
         } else {
             member.insert((Tender, Mortal(Who::Tender), describe(Place::Tender)));
@@ -152,9 +170,27 @@ const FRAC_PI_2_EAST: f32 = std::f32::consts::FRAC_PI_2;
 fn describe(place: Place) -> Describe {
     Describe {
         place,
-        radius: 0.45,
+        radius: BODY_RADIUS,
         height: 1.9,
     }
+}
+
+/// How `gt_npc` steers Kirill: at his own paces, reaching a point within a
+/// step of it and never waiting for anyone (he is no crowd's walker, and the
+/// town's walkers wait for him through the `Describe` above, so his body
+/// carries no tag). He has no stuck end: his walks end where they are.
+pub(crate) fn kirill_steering() -> (Npc, gt_npc::Body) {
+    let npc = Npc {
+        arrival: Some(ARRIVED),
+        stop_gap: 0.0,
+        stuck_s: f32::MAX,
+        ..Npc::new(WALK_SPEED, CATCH_UP_SPEED)
+    };
+    let body = gt_npc::Body {
+        radius: BODY_RADIUS,
+        tags: 0,
+    };
+    (npc, body)
 }
 
 /// Where each waits in the yard, beside the galosh's west side.
@@ -224,6 +260,8 @@ pub(super) fn animate_crew(
 }
 
 /// Where Kirill heads on foot in the Garage stages, given Red and the empty.
+/// `gt_npc` walks it: the Lifting route as a `WalkRoute`; the Garage's and the
+/// Carry's point is the one a `StandOff` keeps from Red.
 fn kirill_goal(stage: Stage, kirill: Vec2, red: Vec2, entered: bool) -> Option<Vec<Vec2>> {
     let empty = garage::full_empty().xz();
     match stage {
@@ -250,6 +288,18 @@ fn kirill_goal(stage: Stage, kirill: Vec2, red: Vec2, entered: bool) -> Option<V
 
 /// A crew member still on their feet: a dying one is left to the death motion.
 type Standing<F> = (F, Without<Dying>);
+/// Red, whom Kirill follows: the stalker, who is nobody's crew.
+type Leaders<'w, 's> = Query<'w, 's, (Entity, &'static Transform), (With<Player>, Without<Walker>)>;
+/// Kirill as the stage sends him: his walk, his paces and where he stands.
+type Sent<'a> = (Entity, &'a mut Walker, &'a mut Npc, &'a Transform);
+/// Kirill as he steps where `gt_npc` steered him.
+type Stepping<'a> = (
+    &'a mut Walker,
+    &'a NpcMove,
+    &'a NpcState,
+    &'a mut Transform,
+    &'a mut Stride,
+);
 /// A crew member as the deck poses them: their pose, visibility and whether
 /// they are Kirill (whose look and seat differ from Tender's).
 type Seat<'a> = (&'a mut Transform, &'a mut Visibility, Has<Kirill>);
@@ -273,14 +323,29 @@ pub(crate) fn crew_seat(stage: Stage, kirill: bool) -> Option<Vec3> {
 }
 
 /// The crew's `Update` systems in the order the hazards' judge needs them:
-/// the stage notes who rides the deck, then the walk steps whoever is on foot,
+/// the stage seats the crew, then Kirill steps where `gt_npc` steered him,
 /// both before the judge reads them that same frame.
 pub(crate) fn walk_systems() -> ScheduleConfigs<ScheduleSystem> {
-    (note_crew_seats, walk_crew).chain()
+    (note_crew_seats, move_systems()).chain()
+}
+
+/// Kirill's stage walk, given before `gt_npc` steers him. `NpcSystems` come
+/// before the stalker's move, which `enter_stage` follows, so this sees the
+/// stage the frame before left: he takes the walk up a frame after the stage
+/// begins.
+pub(crate) fn steer_systems() -> ScheduleConfigs<ScheduleSystem> {
+    steer_crew.before(gt_npc::NpcSystems)
+}
+
+/// Kirill's step and his animator's facts, after `gt_npc` steered him.
+fn move_systems() -> ScheduleConfigs<ScheduleSystem> {
+    (note_route_end, move_crew)
+        .chain()
+        .after(gt_npc::NpcSystems)
 }
 
 /// Notes who rides the galosh's deck before the walk and the anomalies' judge
-/// read it: the stage decides the seats, and `walk_crew` steps a crew member
+/// read it: the stage decides the seats, and `steer_crew` sends a crew member
 /// off in the same frame that stage lets them walk, so the marker cannot wait
 /// for `seat_crew`'s PostUpdate pose. The same-frame remark holds for a
 /// companion who sits down as the stage turns: they are spared from that
@@ -306,56 +371,110 @@ pub(crate) fn note_crew_seats(
     }
 }
 
-/// Walks Kirill where the stage wants him on foot, and keeps his `Stride`
-/// (what the anomalies judge) in step. A dying Kirill walks no further.
-pub(crate) fn walk_crew(
-    time: Res<Time>,
-    terrain: Res<Terrain>,
+/// Gives Kirill the walk of the stage he has just entered: a `StandOff` from
+/// Red (a couple of paces behind him on foot, the carrying span with the empty
+/// between them), a route round the full empty, or none. A stage with nowhere
+/// to walk (aboard, or after a restart) stands him still.
+pub(crate) fn steer_crew(
+    mut commands: Commands,
     chapter: Res<Chapter>,
-    stalkers: Query<&Transform, (With<Player>, Without<Walker>)>,
-    mut kirill: Query<(&mut Walker, &mut Transform, &mut Stride), Standing<With<Kirill>>>,
+    stalkers: Leaders,
+    mut kirill: Query<Sent, Standing<With<Kirill>>>,
     mut planned: Local<Option<Stage>>,
 ) {
-    let (Ok(red), Ok((mut walker, mut pose, mut stride))) =
+    let (Ok((red, red_at)), Ok((entity, mut walker, mut npc, pose))) =
         (stalkers.single(), kirill.single_mut())
     else {
         return;
     };
-    let entered = *planned != Some(chapter.stage);
-    *planned = Some(chapter.stage);
-    let at = pose.translation.xz();
-    match kirill_goal(chapter.stage, at, red.translation.xz(), entered) {
-        Some(path) => walker.path = path,
-        // A stage with nowhere to walk (aboard, or after a restart) stands him still.
-        None if entered => walker.path.clear(),
-        None => {}
+    if *planned == Some(chapter.stage) {
+        return;
     }
-    let Some(&next) = walker.path.first() else {
-        walker.walking = false;
-        stride.0 = Gait::Idle;
+    *planned = Some(chapter.stage);
+    let (walk, run) = match chapter.stage {
+        Stage::Lifting => (STEP_SPEED, STEP_SPEED),
+        _ => (WALK_SPEED, CATCH_UP_SPEED),
+    };
+    (npc.walk, npc.run) = (walk, run);
+    walker.arrived = true;
+    let mut crew = commands.entity(entity);
+    crew.remove::<(WalkRoute, StandOff)>();
+    match chapter.stage {
+        Stage::Garage => {
+            crew.insert(StandOff::new(red, FOLLOW));
+        }
+        Stage::Carry => {
+            crew.insert(StandOff::new(red, CARRY_SPAN));
+        }
+        Stage::Lifting => {
+            let at = pose.translation.xz();
+            let path = kirill_goal(chapter.stage, at, red_at.translation.xz(), true);
+            if let Some(route) = path.and_then(|path| round_the_empty(&path)) {
+                walker.arrived = false;
+                crew.insert(WalkRoute::new(route));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// His way round the empty as a route to walk once: a point nearer the one
+/// before it than `gt_npc` takes for a leg is dropped.
+fn round_the_empty(path: &[Vec2]) -> Option<Route> {
+    let mut points: Vec<Vec2> = Vec::new();
+    for &point in path {
+        if points
+            .last()
+            .is_none_or(|last| last.distance(point) >= MIN_LEG)
+        {
+            points.push(point);
+        }
+    }
+    let points = points.iter().map(|point| point.to_array()).collect();
+    Route::new(points, Ends::Stop).ok()
+}
+
+/// Kirill's walk is over when `gt_npc` says so: the chapter's `kirill_ready`
+/// reads it.
+fn note_route_end(
+    mut ended: MessageReader<RouteEnded>,
+    mut kirill: Query<&mut Walker, With<Kirill>>,
+) {
+    for message in ended.read() {
+        if let Ok(mut walker) = kirill.get_mut(message.npc) {
+            walker.arrived = true;
+        }
+    }
+}
+
+/// Walks Kirill where `gt_npc` steered him this frame, and keeps his `Stride`
+/// (what the anomalies judge) in step. A dying Kirill walks no further.
+pub(crate) fn move_crew(
+    time: Res<Time>,
+    terrain: Res<Terrain>,
+    mut kirill: Query<Stepping, Standing<With<Kirill>>>,
+) {
+    let Ok((mut walker, wanted, state, mut pose, mut stride)) = kirill.single_mut() else {
         return;
     };
-    let offset = next - at;
-    walker.pace = if chapter.stage == Stage::Lifting {
-        STEP_SPEED
-    } else {
-        (offset.length() * 1.2).clamp(WALK_SPEED, CATCH_UP_SPEED)
-    };
-    let step = walker.pace * time.delta_secs();
-    walker.walking = offset.length() > ARRIVED;
+    walker.walking = matches!(state, NpcState::Walking | NpcState::Following);
+    walker.pace = wanted.velocity.length();
     stride.0 = if walker.walking {
         Gait::Walk
     } else {
         Gait::Idle
     };
     if !walker.walking {
-        walker.path.remove(0);
         return;
     }
-    let moved = at + offset.clamp_length_max(step);
+    let at = pose.translation.xz();
+    let moved = at + wanted.velocity * time.delta_secs();
     let floor = terrain.mesh_height_at(moved).max(garage_floor(moved));
     pose.translation = moved.extend(floor).xzy();
-    pose.rotation = Quat::from_rotation_y(offset.x.atan2(offset.y));
+    if let Some(toward) = wanted.toward {
+        let offset = toward - at;
+        pose.rotation = Quat::from_rotation_y(offset.x.atan2(offset.y));
+    }
 }
 
 /// The Garage's floor slab, under its roof and apron; far below elsewhere.
@@ -401,7 +520,154 @@ pub(crate) fn seat_crew(
 
 #[cfg(test)]
 mod tests {
+    use bevy::time::TimeUpdateStrategy;
+    use gt_npc::NpcPlugin;
+
     use super::*;
+
+    /// An app with the crew's real systems and `gt_npc`, a stalker for Red
+    /// at `red` and Kirill at `kirill`, and no models.
+    fn crew_app(red: Vec2, kirill: Vec2) -> (App, Entity, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, NpcPlugin::new()))
+            .insert_resource(Terrain::new())
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
+                16_666_667,
+            )))
+            .init_resource::<Chapter>()
+            .add_systems(Update, (steer_systems(), walk_systems()));
+        let pose = |at: Vec2| Transform::from_translation(at.extend(0.0).xzy());
+        let red_pose = pose(red);
+        let red = app
+            .world_mut()
+            .spawn((Player::default(), red_pose, GlobalTransform::from(red_pose)))
+            .id();
+        let kirill_pose = pose(kirill);
+        let kirill = app
+            .world_mut()
+            .spawn((
+                Kirill,
+                Walker::default(),
+                Stride::default(),
+                kirill_pose,
+                GlobalTransform::from(kirill_pose),
+                kirill_steering(),
+            ))
+            .id();
+        (app, red, kirill)
+    }
+
+    fn stage(app: &mut App, stage: Stage) {
+        app.world_mut().resource_mut::<Chapter>().stage = stage;
+    }
+
+    /// Red moves to `at`, between frames, as the stalker's own move does.
+    fn put_red(app: &mut App, red: Entity, at: Vec2) {
+        let pose = Transform::from_translation(at.extend(0.0).xzy());
+        app.world_mut()
+            .entity_mut(red)
+            .insert((pose, GlobalTransform::from(pose)));
+    }
+
+    fn place(app: &App, who: Entity) -> Vec2 {
+        app.world()
+            .get::<Transform>(who)
+            .expect("a pose")
+            .translation
+            .xz()
+    }
+
+    fn update(app: &mut App, frames: usize) {
+        for _ in 0..frames {
+            app.update();
+        }
+    }
+
+    #[test]
+    fn kirill_stands_off_red_at_two_metres_and_backs_away_when_red_walks_into_him() {
+        let red_at = Vec2::new(100.0, 100.0);
+        let (mut app, red, kirill) = crew_app(red_at, red_at - Vec2::X * 6.0);
+        stage(&mut app, Stage::Garage);
+        update(&mut app, 300);
+        let apart = place(&app, kirill).distance(red_at);
+        assert!((1.85..=2.15).contains(&apart), "{apart} m from Red");
+        assert_eq!(
+            app.world().get::<Stride>(kirill).map(|s| s.0),
+            Some(Gait::Idle)
+        );
+        // Red walks into him: he gives way, walking, and keeps his distance.
+        let mut at = red_at;
+        let mut walked = false;
+        for _ in 0..120 {
+            at -= Vec2::X * 1.5 / 60.0;
+            put_red(&mut app, red, at);
+            app.update();
+            walked |= app.world().get::<Stride>(kirill).map(|s| s.0) == Some(Gait::Walk);
+        }
+        assert!(walked, "he never backed away");
+        let apart = place(&app, kirill).distance(at);
+        assert!((1.8..=2.15).contains(&apart), "{apart} m from Red");
+    }
+
+    #[test]
+    fn a_stage_change_gives_kirill_the_goal_of_that_stage() {
+        let empty = garage::full_empty().xz();
+        let (mut app, _, kirill) = crew_app(empty + Vec2::X * 1.5, empty + Vec2::new(1.5, 4.0));
+        let goals = |app: &App| {
+            let world = app.world();
+            let npc = world.get::<Npc>(kirill).expect("steered");
+            (
+                world.get::<StandOff>(kirill).is_some(),
+                world.get::<WalkRoute>(kirill).is_some(),
+                (npc.walk, npc.run),
+                world.get::<Walker>(kirill).is_some_and(Walker::arrived),
+            )
+        };
+        let foot = (WALK_SPEED, CATCH_UP_SPEED);
+        let cases = [
+            (Stage::Briefing, (false, false, foot, true)),
+            (Stage::Garage, (true, false, foot, true)),
+            (
+                Stage::Lifting,
+                (false, true, (STEP_SPEED, STEP_SPEED), false),
+            ),
+            (Stage::Carry, (true, false, foot, true)),
+            (Stage::Done, (false, false, foot, true)),
+        ];
+        for (at, expected) in cases {
+            stage(&mut app, at);
+            update(&mut app, 2);
+            assert_eq!(goals(&app), expected, "{at:?}");
+        }
+    }
+
+    #[test]
+    fn kirill_is_arrived_when_his_route_ends_and_not_before() {
+        let empty = garage::full_empty().xz();
+        let red = empty + Vec2::X * 1.5;
+        let (mut app, _, kirill) = crew_app(red, red + Vec2::Y * 2.0);
+        stage(&mut app, Stage::Lifting);
+        let arrived = |app: &App| {
+            app.world()
+                .get::<Walker>(kirill)
+                .is_some_and(Walker::arrived)
+        };
+        update(&mut app, 60 * 5);
+        assert!(!arrived(&app), "still on his way after 5 s");
+        assert!(app.world().get::<WalkRoute>(kirill).is_some());
+        update(&mut app, 60 * 35);
+        assert!(arrived(&app), "arrived within 40 s");
+        assert!(app.world().get::<WalkRoute>(kirill).is_none());
+    }
+
+    #[test]
+    fn kirill_s_route_survives_two_points_closer_than_ten_centimetres() {
+        let (a, b) = (Vec2::new(10.0, 10.0), Vec2::new(12.0, 10.0));
+        let route = round_the_empty(&[a, a + Vec2::X * 0.05, b]).expect("a route");
+        assert_eq!(route.points().len(), 2, "the near point goes");
+        let one = round_the_empty(&[a, a, a + Vec2::Y * 0.01]).expect("a route");
+        assert_eq!(one.points().len(), 1, "all one place: one point");
+    }
 
     #[test]
     fn the_crew_is_on_institute_business() {

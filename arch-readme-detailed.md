@@ -2662,7 +2662,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 | `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts (`gt_vfx`'s `VfxSystems`: `set_off_blasts -> give_off_wisps -> burn_blasts`, a set ordered `.after(fell_downed).before(pose_wildlife)` in `world/mod.rs` and gated on `Running`) read this frame's `Blast` messages from `fell_downed` |
 | `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
-| `move_guards` (`guards::add_guards`, after `NpcSystems`) -> `animate_guards` (`WorldPlugin`); townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
+| `move_guards` (`guards::add_guards`, after `NpcSystems`) -> `animate_guards` (`WorldPlugin`); townsfolk `mirror_bodies -> hold_at_kerbs` (before `NpcSystems`) and `note_points -> show -> move_townsfolk` (after) `-> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
 
 Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
@@ -2924,10 +2924,20 @@ flowchart LR
 
 ### 9.5 Townsfolk and helicopters
 
-- **Townsfolk** (`world/townsfolk.rs`): 15 walkers in New Harmont.
-  `watch_the_way` makes a walker wait while traffic is within 90 m of a
-  crossing; Institute scientists go `Inside` for 30-90 s. Far walkers share one
-  painted material; `follow_near_animators` animates only the near ones.
+- **Townsfolk** (`world/townsfolk.rs`): 15 walkers in New Harmont on `gt_npc`.
+  Each is a `Pedestrian` (the town's facts: its `Layout` of route, crossings and
+  door, its pace, seed and pauses) with a `WalkRoute` (`WhenBlocked::WaitOn`), an
+  `Npc` (`ignores` the pedestrian tag, `way_height` 3 m, `stop_gap` 0.7 m so the
+  stop stays 1.2 m from a centre) and a `Body`. The crate waits for what stands
+  in the corridor ahead (a person beside the sidewalk no longer stops them).
+  `mirror_bodies` gives every `Describe` and the stalker a `Body`;
+  `hold_at_kerbs` holds a walker at the ring street's kerb while a vehicle is
+  within 90 m (`WalkRoute::hold`); `note_points` reads `PointReached` and rolls
+  the corner pauses and the door (`pause`, 30-90 s `Inside`, hidden by
+  `show_townsfolk`); `move_townsfolk` is the motor. A pause stands from the frame
+  it is rolled, so the step `gt_npc` took past the corner is not taken. Far
+  walkers share one painted material; `follow_near_animators` animates only the
+  near ones. `world/townsfolk_trace.rs` pins all of it to 5 cm and 2 frames.
 - **Helicopters** (`world/helicopters.rs`): `Landed -> SpinUp (8 s) -> Climb ->
   Cruise -> Descend -> SpinDown -> Landed (120 s)`, two of them staggered by 20
   and 110 s, with a look-ahead altitude so they clear the ridges. Each keeps
@@ -3557,8 +3567,10 @@ the player chain, so a boarding, exit or respawn that frame is already seen. `cr
 `Drift` with a one-way `Drift::crossing` over the road by marker 17, from
 where it is, so it never jumps and never crosses again; the stage waits
 until `Drift::past(25 m)`. Kirill and Tender (`crew.rs`) are townsfolk rigs
-with their own idle/walk graph; `walk_crew` walks Kirill on foot in the
-Garage stages, and `note_crew_seats` (Update, before it) notes who rides the
+with their own idle/walk graph; `steer_crew` (before `NpcSystems`) gives Kirill the stage's walk, a
+`StandOff` from Red in Garage and Carry or a `WalkRoute` round the empty in
+Lifting, and `move_crew` steps him on foot (`note_route_end` sets
+`Walker::arrived`), and `note_crew_seats` (Update, before it) notes who rides the
 deck from the stage alone; in `PostUpdate` `seat_crew` poses them on the deck
 and `carry_full_empty` places the empty (floor, between the two, deck, gone).
 Both are `Mortal` with a `Stride` and a `death_rig` (a `gt_anim::OverlayRig`), and all three systems
@@ -3835,7 +3847,7 @@ of the frame only, written with an `AnomalyDischarged` for the same anomaly.
 The judge reads who rides what in the same frame it changes: `judge_bodies`
 orders it after `interact_vehicle` (boarding and leaving, whose deferred
 `Driving` Bevy applies at the sync point on that edge) and after the crew's
-`note_crew_seats` and `walk_crew`, so a body the stage just seated is spared
+`note_crew_seats` and `move_crew`, so a body the stage just seated is spared
 and one who just stepped off the deck to walk is judged on foot that frame;
 the passengers' marker is `ChapterGaloshRider`.
 The footprint geometry is shared (`zone/field.rs`: `footprint_offset`,

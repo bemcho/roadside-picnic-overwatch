@@ -60,33 +60,38 @@ const GAITS: [Gait; 2] = [Gait::Idle, Gait::Walk];
 mod adapter {
     use bevy::prelude::*;
     use bevy::time::TimeUpdateStrategy;
+    use gt_npc::NpcPlugin;
 
     use super::FRAME;
     use crate::player::{Gait, Stride};
     use crate::story::Chapter;
-    use crate::story::crew::{Kirill, Walker, walk_systems};
+    use crate::story::crew::{Kirill, Walker, kirill_steering, steer_systems, walk_systems};
     use crate::world::Terrain;
 
-    /// An app with the crew's real systems (today: `walk_systems()`).
+    /// An app with the crew's real systems: the stage's walk given before
+    /// `gt_npc` steers, and the step it steered after.
     pub(super) fn crew_app() -> App {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TransformPlugin))
+        app.add_plugins((MinimalPlugins, TransformPlugin, NpcPlugin::new()))
             .insert_resource(Terrain::new())
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
             .init_resource::<Chapter>()
-            .add_systems(Update, walk_systems());
+            .add_systems(Update, (steer_systems(), walk_systems()));
         app
     }
 
     /// Kirill on foot at `at`, with what the walk reads and no model.
     pub(super) fn spawn_kirill(app: &mut App, at: Vec2) -> Entity {
         let height = app.world().resource::<Terrain>().mesh_height_at(at);
+        let pose = Transform::from_translation(at.extend(height).xzy());
         app.world_mut()
             .spawn((
                 Kirill,
                 Walker::default(),
                 Stride::default(),
-                Transform::from_translation(at.extend(height).xzy()),
+                pose,
+                GlobalTransform::from(pose),
+                kirill_steering(),
             ))
             .id()
     }
