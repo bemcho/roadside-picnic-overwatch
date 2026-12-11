@@ -8,6 +8,8 @@ mod death_rig;
 mod dying;
 pub(super) mod feet;
 mod idle;
+#[cfg(test)]
+mod overlay_trace;
 mod pickup;
 
 use std::f32::consts::TAU;
