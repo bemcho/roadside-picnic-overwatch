@@ -782,9 +782,14 @@ mod tests {
                 .expect("loop")
                 .muted
         );
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.release(KeyCode::KeyN);
-        keys.press(KeyCode::KeyN);
+        // Actions see edges between frames: release for one, then press again.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyN);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyN);
         app.update();
         let settings = app.world().get::<PlaybackSettings>(ambient).expect("loop");
         assert!(!settings.muted);

@@ -1998,6 +1998,8 @@ mod tests {
 
     fn advance_update(app: &mut App, dt: Duration) {
         app.world_mut().resource_mut::<Time>().advance_by(dt);
+        // Actions are read in `PreUpdate`.
+        app.world_mut().run_schedule(PreUpdate);
         app.world_mut().run_schedule(Update);
     }
 

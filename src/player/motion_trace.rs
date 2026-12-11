@@ -203,6 +203,8 @@ impl Scene {
             .world_mut()
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(dt));
+        // Actions are read in `PreUpdate`.
+        self.app.world_mut().run_schedule(PreUpdate);
         self.app.world_mut().run_schedule(Update);
         self.record(keys, dt);
     }

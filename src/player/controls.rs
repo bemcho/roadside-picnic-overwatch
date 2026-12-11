@@ -221,7 +221,54 @@ impl Plugin for TestActions {
             .add_plugins((
                 ControlsPlugin,
                 declare(SettingsPlugin::new(GAME_ID).file(&self.file).no_screen()),
-            ));
+            ))
+            // The crate sizes the primary window to the stored display on its
+            // first frame; layout tests set their own window size.
+            .add_systems(
+                PreUpdate,
+                (
+                    note_window_size.before(SettingsSystems::Apply),
+                    restore_window_size.after(SettingsSystems::Apply),
+                ),
+            );
+    }
+}
+
+#[cfg(test)]
+#[derive(Resource, Default)]
+struct KeptWindowSize(Option<(u32, u32)>);
+
+#[cfg(test)]
+fn note_window_size(
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut commands: Commands,
+) {
+    let size = windows.single().ok().map(|w| {
+        (
+            w.resolution.physical_width(),
+            w.resolution.physical_height(),
+        )
+    });
+    commands.insert_resource(KeptWindowSize(size));
+}
+
+#[cfg(test)]
+fn restore_window_size(
+    kept: Option<Res<KeptWindowSize>>,
+    mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
+) {
+    let (Some(kept), Ok(mut window)) = (kept, windows.single_mut()) else {
+        return;
+    };
+    let Some((width, height)) = kept.0 else {
+        return;
+    };
+    let now = (
+        window.resolution.physical_width(),
+        window.resolution.physical_height(),
+    );
+    if now != (width, height) {
+        window.resolution.set_physical_resolution(width, height);
     }
 }
 
