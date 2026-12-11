@@ -30,6 +30,20 @@
 //! pwq test --single "record: weathering shaders" --nocapture --test terrain_shader --ignored record_weathering_shader_trace
 //! grep -h '^TRACE weathering ' <job log> | cut -d' ' -f3- > tests/fixtures/weathering_shader_trace.csv
 //! ```
+//!
+//! The ground fog's and the plants' wind shaders (`assets/shaders/{ground_fog,plant_wind}.wesl`)
+//! are compiled the same way, seven variants, and have a golden trace of their own,
+//! `tests/fixtures/fog_shader_trace.csv`, recorded on today's single files before the `gt_atmos`
+//! fog swap: a row per variant, then a `decl` row per composed declaration, so a mismatch names
+//! the first declaration that differs. The controller records it:
+//!
+//! ```text
+//! pwq test --single "golden baseline before the gt_atmos fog swap" --nocapture --test terrain_shader --ignored record_fog_shader_trace
+//! grep -h '^TRACE fogshader ' <job log> | cut -d' ' -f3- > tests/fixtures/fog_shader_trace.csv
+//! ```
+//!
+//! and compares it with `pwq test --test terrain_shader --ignored fog_shader_trace_matches_the_fixture`.
+//! Only the [`adapter`] module is ported.
 
 use std::{borrow::Cow, collections::BTreeMap, fs, path::PathBuf};
 
@@ -80,6 +94,15 @@ const UNFILTERED: &[&str] = &["SURFACE_PROCEDURAL", "SURFACE_UNFILTERED"];
 const UVS_B: &[&str] = &["VERTEX_UVS_B"];
 /// What Bevy sets for a mesh in a visibility range's fade (the wall's chunks fade out by distance).
 const DITHER: &[&str] = &["VISIBILITY_RANGE_DITHER"];
+/// What the fog pass's pipeline sets (`render.rs`, `specialize`): the view's shadow filter, which
+/// replaces `DEFS`' Gaussian one (`compile`), and the two keys of the view layout.
+const FOG_VIEW: &[&str] = &["SHADOW_FILTER_METHOD_HARDWARE_2X2"];
+const MULTISAMPLED: &[&str] = &["MULTISAMPLED"];
+const ATMOSPHERE: &[&str] = &["ATMOSPHERE"];
+/// What Bevy sets for the plant material's prepass, and for the motion vectors (the previous
+/// frame's bend).
+const PLANT_PREPASS: &[&str] = &["PREPASS_PIPELINE", "NORMAL_PREPASS_OR_DEFERRED_PREPASS"];
+const MOTION: &[&str] = &["MOTION_VECTOR_PREPASS"];
 
 /// Everything the gt_surface swap rewrites: where the surface library comes from and its mangled module prefix.
 mod adapter {
@@ -107,6 +130,30 @@ mod adapter {
 
     /// The library's modules' mangled prefix under wesl's default (escape) mangler.
     pub(super) const LIBRARY_PREFIX: &str = "_1gt_surface_plugin_";
+
+    /// The fog library's modules' mangled prefix (`gt_atmos`'s, once Roadside runs on it): written
+    /// into the trace as nothing, so a moved declaration reads as it did in the single file.
+    pub(super) const FOG_PREFIX: &str = "_1gt_atmos_plugin_fog_";
+
+    /// The reviewed renames of the swap, (today's name, the library's name), each a whole
+    /// identifier. Empty on today's single files: nothing is renamed yet.
+    pub(super) const RENAMES: &[(&str, &str)] = &[];
+
+    /// Writes a declaration of the composed shader as the trace records it: the library's prefix
+    /// off, then each renamed identifier back to today's name.
+    pub(super) fn normalise(text: &str) -> String {
+        let text = text.replace(FOG_PREFIX, "");
+        RENAMES.iter().fold(text, |text, (old, new)| {
+            super::replace_identifier(&text, new, old)
+        })
+    }
+
+    /// Whether the trace leaves the declaration (as `normalise` wrote it) out: the uniform's
+    /// struct, whose field order the swap changes. `the_uniform_matches_the_rust_struct` in the
+    /// template proves it; today it is left out too, so the baseline is recorded without it.
+    pub(super) fn dropped(text: &str) -> bool {
+        text.starts_with("struct GroundFog")
+    }
 }
 
 /// A shader that exists only here: it calls every function of the weathering library, which a
@@ -263,7 +310,13 @@ fn compile(shader: &str, variant: &str, flags: &[&str]) -> wesl::CompileResult {
         ..Default::default()
     };
     let mut constants = BTreeMap::new();
-    for def in DEFS.iter().chain(flags) {
+    // The shadow filters are exclusive: a set naming the view's hardware one replaces the
+    // Gaussian one of `DEFS` (Bevy's `@elif` chain would take the Gaussian first).
+    let hardware = flags.contains(&"SHADOW_FILTER_METHOD_HARDWARE_2X2");
+    let defs = DEFS
+        .iter()
+        .filter(|def| !(hardware && **def == "SHADOW_FILTER_METHOD_GAUSSIAN"));
+    for def in defs.chain(flags) {
         options.features.flags.insert((*def).into(), true.into());
     }
     for (name, value) in INTS {
@@ -341,6 +394,13 @@ variants! {
     weathering_common_compiles_every_function_unfiltered: "shaders/weathering/common_check", "unfiltered", [UNFILTERED];
     weathering_wreck_compiles_procedural: "shaders/weathering/wreck_check", "procedural", [PROCEDURAL];
     weathering_wreck_compiles_unfiltered: "shaders/weathering/wreck_check", "unfiltered", [UNFILTERED];
+    ground_fog_compiles_single_without_atmosphere: "shaders/ground_fog", "single", [FOG_VIEW];
+    ground_fog_compiles_single_with_atmosphere: "shaders/ground_fog", "single+atmosphere", [FOG_VIEW, ATMOSPHERE];
+    ground_fog_compiles_multisampled_without_atmosphere: "shaders/ground_fog", "multisampled", [FOG_VIEW, MULTISAMPLED];
+    ground_fog_compiles_multisampled_with_atmosphere: "shaders/ground_fog", "multisampled+atmosphere", [FOG_VIEW, MULTISAMPLED, ATMOSPHERE];
+    plant_wind_compiles_forward: "shaders/plant_wind", "forward", [NONE];
+    plant_wind_compiles_prepass: "shaders/plant_wind", "prepass", [PLANT_PREPASS];
+    plant_wind_compiles_prepass_with_motion_vectors: "shaders/plant_wind", "prepass+motion", [PLANT_PREPASS, MOTION];
 }
 
 /// The library's module prefix is the one wesl's default mangler gives, so it cannot drift.
@@ -668,4 +728,213 @@ fn weathering_shader_trace_matches_the_fixture() {
         recorded.len(),
         "the lines of weathering_shader_trace.csv"
     );
+}
+
+/// The ground fog's and the plants' wind variants, as the game draws them: the fog pass's four
+/// pipelines (single or multisampled depth, with or without the atmosphere) and the plant
+/// material's forward, prepass and motion-vector prepass vertex shaders. The `variants!` table's
+/// flags put together.
+const FOG_SHADERS: [(&str, &str, &[&[&str]]); 7] = [
+    ("shaders/ground_fog", "single", &[FOG_VIEW]),
+    (
+        "shaders/ground_fog",
+        "single+atmosphere",
+        &[FOG_VIEW, ATMOSPHERE],
+    ),
+    (
+        "shaders/ground_fog",
+        "multisampled",
+        &[FOG_VIEW, MULTISAMPLED],
+    ),
+    (
+        "shaders/ground_fog",
+        "multisampled+atmosphere",
+        &[FOG_VIEW, MULTISAMPLED, ATMOSPHERE],
+    ),
+    ("shaders/plant_wind", "forward", &[NONE]),
+    ("shaders/plant_wind", "prepass", &[PLANT_PREPASS]),
+    (
+        "shaders/plant_wind",
+        "prepass+motion",
+        &[PLANT_PREPASS, MOTION],
+    ),
+];
+
+/// `text` with every whole identifier `from` written `to` (an identifier is a run of letters,
+/// digits and underscores, so `ground` is not found in `ground_fog`).
+fn replace_identifier(text: &str, from: &str, to: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(from) {
+        let (before, after) = (&rest[..at], &rest[at + from.len()..]);
+        out.push_str(before);
+        let whole =
+            !out.chars().next_back().is_some_and(word) && !after.chars().next().is_some_and(word);
+        out.push_str(if whole { to } else { from });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What is wrong with the rename `table` (today's name, the library's name) for the shader text
+/// `new`: it is a bijection on whole identifiers only if no name is listed twice, no new name is
+/// also an old one (the replacements would chain), no old name already stands in `new` (the
+/// replacement would merge two names) and every new name stands in `new` (an entry that matches
+/// nothing is stale).
+fn unsound(table: &[(&str, &str)], new: &str) -> Vec<String> {
+    let stands = |name: &str| replace_identifier(new, name, "\u{0}") != new;
+    let mut problems = Vec::new();
+    for (index, (old, now)) in table.iter().enumerate() {
+        let twin = |(at, (o, n)): (usize, &(&str, &str))| at != index && (o == old || n == now);
+        if table.iter().enumerate().any(twin) {
+            problems.push(format!("`{old}` -> `{now}` is listed twice"));
+        }
+        if table.iter().any(|(o, _)| o == now) {
+            problems.push(format!("`{now}` is an old name too"));
+        }
+        if stands(old) {
+            problems.push(format!("`{old}` still stands in the new text"));
+        }
+        if !stands(now) {
+            problems.push(format!("`{now}` matches nothing in the new text"));
+        }
+    }
+    problems
+}
+
+/// The composed declarations of one fog or wind variant as the trace records them: (name, text),
+/// the library's prefix and the renames written back, the uniform's struct left out, sorted by
+/// text so the order of the modules does not matter.
+fn fog_declarations(shader: &str, variant: &str, flags: &[&[&str]]) -> Vec<(String, String)> {
+    use wesl::syntax::GlobalDeclaration as Item;
+    let syntax = compile(shader, variant, &together(flags)).syntax;
+    let directives = syntax
+        .global_directives
+        .iter()
+        .map(|directive| ("directive".to_string(), directive.to_string()));
+    let declarations = syntax.global_declarations.iter().map(|node| {
+        let name = match node.node() {
+            Item::Declaration(item) => item.ident.name().clone(),
+            Item::TypeAlias(item) => item.ident.name().clone(),
+            Item::Struct(item) => item.ident.name().clone(),
+            Item::Function(item) => item.ident.name().clone(),
+            Item::ConstAssert(_) => "const_assert".to_string(),
+            Item::Void | Item::Compound(_) => "other".to_string(),
+        };
+        (name, node.to_string())
+    });
+    let mut kept: Vec<(String, String)> = directives
+        .chain(declarations)
+        .map(|(name, text)| (adapter::normalise(&name), adapter::normalise(&text)))
+        .filter(|(_, text)| !adapter::dropped(text))
+        .collect();
+    kept.sort_by(|a, b| a.1.cmp(&b.1));
+    kept
+}
+
+/// The header, a row per fog or wind variant (its declarations' number and a hash of their
+/// text), then a `decl` row per declaration (its name and a hash of its text) so a mismatch
+/// names the first declaration that differs.
+fn fog_rows() -> Vec<String> {
+    let mut rows = vec![TRACE_HEADER.to_string()];
+    let mut per_declaration = Vec::new();
+    for &(shader, variant, flags) in &FOG_SHADERS {
+        let declarations = fog_declarations(shader, variant, flags);
+        let name = shader.trim_start_matches("shaders/");
+        let joined: Vec<&str> = declarations.iter().map(|(_, text)| text.as_str()).collect();
+        rows.push(format!(
+            "{name},{variant},{},{:016x}",
+            declarations.len(),
+            fnv1a(joined.join("\n").as_bytes())
+        ));
+        per_declaration.extend(declarations.iter().map(|(item, text)| {
+            format!(
+                "decl,{name} {variant},{item},{:016x}",
+                fnv1a(text.as_bytes())
+            )
+        }));
+    }
+    rows.extend(per_declaration);
+    rows
+}
+
+/// Prints the fog fixture's lines for the controller to keep.
+#[test]
+#[ignore = "records the fixture; resolves Bevy's shaders from the cargo registry"]
+fn record_fog_shader_trace() {
+    // The harness may have left its own words on the line.
+    println!();
+    for row in fog_rows() {
+        println!("TRACE fogshader {row}");
+    }
+}
+
+/// The fog and wind composed shaders against the committed recording, line for line: a variant
+/// row first, so a changed variant shows before its `decl` rows name the declaration.
+#[test]
+#[ignore = "resolves Bevy's shaders from the cargo registry"]
+fn fog_shader_trace_matches_the_fixture() {
+    let replayed = fog_rows();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fog_shader_trace.csv"
+    );
+    let text = fs::read_to_string(path).unwrap_or_else(|error| {
+        panic!(
+            "no fog shader trace at {path} ({error}). Record it with:\n\
+             pwq test --single \"golden baseline before the gt_atmos fog swap\" --nocapture \
+             --test terrain_shader --ignored record_fog_shader_trace"
+        )
+    });
+    let recorded: Vec<&str> = text.lines().collect();
+    for (line, (golden, new)) in recorded.iter().zip(&replayed).enumerate() {
+        assert_eq!(new, golden, "fog_shader_trace.csv, line {}", line + 1);
+    }
+    assert_eq!(
+        replayed.len(),
+        recorded.len(),
+        "the lines of fog_shader_trace.csv"
+    );
+}
+
+/// The rename table's soundness check finds what it is written to find.
+#[test]
+fn the_rename_check_finds_a_chained_a_merged_and_a_stale_entry() {
+    let text = "fn sources_at(sources: f32) -> f32 { return sources; } var vapor_look = 1.0;";
+    assert!(unsound(&[("vapor", "sources_at")], text).is_empty());
+    assert_eq!(unsound(&[("vapor_look", "sources_at")], text).len(), 1);
+    assert_eq!(unsound(&[("vapor", "gone")], text).len(), 1);
+    let chained = [("a", "b"), ("b", "c")];
+    assert!(!unsound(&chained, "b c").is_empty());
+    assert_eq!(
+        replace_identifier("ground ground_fog ground.x", "ground", "g"),
+        "g ground_fog g.x"
+    );
+}
+
+/// The renames of the table are sound for the composed shaders, and the uniform's struct, which
+/// the trace leaves out, is found once in each fog variant (a filter that dropped nothing, or a
+/// second struct, would leave the trace recording the wrong thing).
+#[test]
+#[ignore = "resolves Bevy's shaders from the cargo registry"]
+fn the_struct_filter_and_the_renames_are_sound() {
+    let mut text = String::new();
+    for &(shader, variant, flags) in &FOG_SHADERS {
+        let composed = compile(shader, variant, &together(flags));
+        let structs = composed
+            .syntax
+            .global_declarations
+            .iter()
+            .map(ToString::to_string)
+            .map(|text| adapter::normalise(&text))
+            .filter(|text| adapter::dropped(text))
+            .count();
+        let expected = usize::from(shader.ends_with("ground_fog"));
+        assert_eq!(structs, expected, "{shader} {variant}: dropped structs");
+        text.push_str(&composed.to_string());
+    }
+    let problems = unsound(adapter::RENAMES, &text);
+    assert!(problems.is_empty(), "the rename table: {problems:?}");
 }
