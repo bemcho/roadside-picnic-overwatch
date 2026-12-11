@@ -191,6 +191,16 @@ impl PlantLooks {
     }
 }
 
+#[cfg(test)]
+impl PlantLooks {
+    /// Looks with no plants and only the wind's buffer, for the golden trace of the fog and the
+    /// wind (`ground_fog/trace.rs`), which runs `bend_plants` without a model loaded. Compiled
+    /// in tests only, so the game's code is unchanged.
+    pub(super) fn with_wind(wind: Handle<ShaderBuffer>) -> Self {
+        Self { wind, ..default() }
+    }
+}
+
 /// Every plant's full scan, for the RAM fill.
 pub(super) fn uhd_files() -> impl Iterator<Item = &'static str> {
     Kind::ALL

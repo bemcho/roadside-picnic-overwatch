@@ -11,6 +11,8 @@
 
 mod field;
 mod render;
+#[cfg(test)]
+mod trace;
 
 use std::f32::consts::{PI, TAU};
 
