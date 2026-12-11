@@ -3793,9 +3793,9 @@ the stalker stands still.
   (`Shot::inside`) put `world::Indoors` on the camera: only layer 3 (the
   sun, the moon and the town stay out, as Bevy keeps a view's lights to its
   layers), EV 5, no terrain clamp, the `ViewFocus` left outdoors so Harmont
-  keeps streaming, and the fogs kept on but cleared (`light_the_sky`
-  (through `SkyCamera`, which `indoors.rs` takes off and gives back),
-  `feed_ground_fog` (the cleared `GroundFog` keeps its `SkyCamera` off) and `update_distance_fog` skip an `Indoors` camera; a
+  keeps streaming, and the fogs kept on but cleared (`feed_ground_fog` and
+  `update_distance_fog` skip an `Indoors` camera; `indoors.rs` independently
+  takes off `SkyCamera` so `light_the_sky` skips it, and gives it back on exit; a
   view that lost its `DistanceFog` mid-scene failed pipeline validation).
   The eight people (`models/borscht/medium/*.glb`, Tripo models rigged by
   `tools/rig_stalker.py --a-pose --tavern --drape`, 1.62-2.00 m at 1.84×;
