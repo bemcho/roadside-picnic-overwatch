@@ -263,6 +263,7 @@ pub(super) fn add_camera(app: &mut App) {
         Update,
         // A pause holds the ears with the camera.
         place_ears
+            .in_set(crate::world::ViewPlacement)
             .after(OrbitCameraPlace)
             .run_if(in_state(CutScene::Off))
             .run_if(in_state(InGamePhase::Running)),
