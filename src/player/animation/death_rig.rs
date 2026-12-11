@@ -1,16 +1,20 @@
 //! Death poses on the rigs: each character's rig names the bone that plays
-//! each [`BoneRole`], and a [`Dying`] body's pose is laid over the pose it
+//! each [`BoneRole`], and a [`Dying`] body's pose is written as a `gt_anim`
+//! [`RolePose`] each frame; the crate's overlay lays it over the pose the body
 //! died in, after the clips and the body's own pitch have written theirs.
-//! When `Dying` goes, the rig gets that pose back and its clip takes over.
+//! When `Dying` goes, the pose goes and the rig gets its old pose back.
 
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
+use gt_anim::{OverlayRig, OverlayTree, RolePose};
 
 use super::{ExclusiveAvatarPose, Gait};
 use crate::player::{Driving, Locomotion, Player};
 use crate::world::Slung;
 
 use super::dying::{BoneRole, DeathClock, DeathMotion, Dying, DyingPose, pose};
+
+pub(crate) use gt_anim::RoleBone;
 
 /// The bone names of a human rig, by [`BoneRole`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,27 +91,9 @@ impl Rig {
     }
 }
 
-/// On a mortal character's model (the child of its body): the rig it wears,
-/// and while it dies, the model's transform as it died.
-#[derive(Component, Debug)]
-pub struct DeathRig {
-    rig: Rig,
-    base: Option<Transform>,
-}
-
-impl DeathRig {
-    pub fn new(rig: Rig) -> Self {
-        Self { rig, base: None }
-    }
-}
-
-/// A bone playing a [`BoneRole`] in a [`DeathRig`]'s model.
-#[derive(Component, Debug)]
-pub(crate) struct RoleBone {
-    body: Entity,
-    model: Entity,
-    role: BoneRole,
-    held: Option<Held>,
+/// The overlay's rig for a character model, wearing `rig`'s bone names.
+pub fn death_rig(rig: Rig) -> OverlayRig {
+    OverlayRig::new(rig.names())
 }
 
 /// The stalker's authored spine curve plus a restrained effort lean.
@@ -158,10 +144,10 @@ pub(in crate::player) fn pose_effort_spine(
     mut spines: Query<(&RoleBone, &mut EffortSpine, &mut Transform)>,
 ) {
     for (bone, mut layer, mut pose) in &mut spines {
-        let Ok((locomotion, dying, driving, slung, exclusive)) = owners.get(bone.body) else {
+        let Ok((locomotion, dying, driving, slung, exclusive)) = owners.get(bone.body()) else {
             continue;
         };
-        if bone.held.is_some() || exclusive {
+        if bone.is_held() || exclusive {
             // Do not write joints owned by an exclusive pose, including its
             // handoff to death; retain the old pair in case no clip rewrites.
             continue;
@@ -189,138 +175,50 @@ pub(in crate::player) fn pose_effort_spine(
     }
 }
 
-/// A role bone as the body died: its parent's turn in the model, and its own.
-#[derive(Clone, Copy, Debug)]
-struct Held {
-    frame: Quat,
-    base: Quat,
-}
-
 /// Runs after the clips and the bodies' own pitch, before transforms
 /// propagate; a system writing a character model's root goes before it.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DeathPoseSystems;
 
-/// What tagging a model's role bones reads.
-pub(super) type RigTree<'w, 's> = (
-    Query<'w, 's, &'static DeathRig>,
-    Query<'w, 's, &'static ChildOf>,
-    Query<'w, 's, &'static Children>,
-    Query<'w, 's, &'static Name>,
-);
-
-/// Tags the role bones of a [`DeathRig`] model once its glTF scene is in.
-pub(crate) fn tag_death_rig(ready: On<WorldInstanceReady>, mut commands: Commands, tree: RigTree) {
-    tag_role_bones(&mut commands, ready.entity, &tree);
-}
-
-pub(super) fn tag_role_bones(
-    commands: &mut Commands,
-    model: Entity,
-    (rigs, parents, children, names): &RigTree,
+/// Tags the role bones of a character's model once its glTF scene is in.
+pub(crate) fn tag_death_rig(
+    ready: On<WorldInstanceReady>,
+    mut commands: Commands,
+    tree: OverlayTree,
 ) {
-    let (Ok(rig), Ok(body)) = (rigs.get(model), parents.get(model)) else {
-        return;
-    };
-    for entity in children.iter_descendants(model) {
-        let Some(role) = names.get(entity).ok().and_then(|n| rig.rig.role(n)) else {
-            continue;
-        };
-        commands.entity(entity).insert(RoleBone {
-            body: body.parent(),
-            model,
-            role,
-            held: None,
-        });
+    gt_anim::tag_role_bones(&mut commands, ready.entity, &tree);
+}
+
+/// `pose` as the overlay lays it: turned about `frame`, the heading in the body's
+/// space, a body that topples keeping its lie if it already lies.
+pub(super) fn role_pose(pose: &DyingPose, motion: DeathMotion, frame: Quat) -> RolePose {
+    RolePose {
+        frame,
+        offset: pose.offset,
+        turn: pose.turn,
+        scale: pose.scale,
+        keeps_lie: motion.topples(),
+        roles: BoneRole::ALL.map(|role| pose.bone(role)),
     }
 }
 
-/// Holds the pose each newly dying body died in: its model's transform and
-/// each role bone's turn, with the turn of its parent in the model.
-pub(crate) fn capture_dying_rigs(
-    dying: Query<(), With<Dying>>,
-    mut rigs: Query<(&mut DeathRig, &Transform, &ChildOf)>,
-    mut bones: Query<(Entity, &mut RoleBone)>,
-    tree: Query<(&ChildOf, &Transform)>,
-) {
-    for (mut rig, transform, body) in &mut rigs {
-        if rig.base.is_none() && dying.contains(body.parent()) {
-            rig.base = Some(*transform);
-        }
-    }
-    for (entity, mut bone) in &mut bones {
-        if bone.held.is_some() || !dying.contains(bone.body) {
-            continue;
-        }
-        let Ok((parent, transform)) = tree.get(entity) else {
-            continue;
-        };
-        bone.held = Some(Held {
-            frame: turn_in_model(&tree, parent.parent(), bone.model),
-            base: transform.rotation,
-        });
-    }
-}
-
-/// `entity`'s turn in `model`'s space: its own and its ancestors' below it.
-fn turn_in_model(tree: &Query<(&ChildOf, &Transform)>, mut entity: Entity, model: Entity) -> Quat {
-    let mut turn = Quat::IDENTITY;
-    while entity != model {
-        let Ok((parent, transform)) = tree.get(entity) else {
-            break;
-        };
-        turn = transform.rotation * turn;
-        entity = parent.parent();
-    }
-    turn
-}
-
-/// Moves, turns and scales each dying body's model; gives a model whose body
-/// no longer dies the transform it died with.
-pub(crate) fn pose_dying_rigs(
+/// Writes each dying body's pose for the overlay, and takes it off a body that
+/// no longer dies, so the overlay gives its rig the old pose back.
+pub(crate) fn write_dying_poses(
     clock: Res<DeathClock>,
-    bodies: Query<(&Dying, &Transform), Without<DeathRig>>,
-    mut rigs: Query<(&mut DeathRig, &mut Transform, &ChildOf)>,
+    bodies: Query<(Entity, &Dying, &Transform)>,
+    released: Query<Entity, (With<RolePose>, Without<Dying>)>,
+    mut commands: Commands,
 ) {
-    for (mut rig, mut transform, body) in &mut rigs {
-        let Some(base) = rig.base else {
-            continue;
-        };
-        match bodies.get(body.parent()) {
-            Ok((dying, body)) => {
-                let frame = body.rotation.inverse() * Quat::from_rotation_y(dying.yaw);
-                let now = pose(dying.motion, dying.age(clock.0));
-                *transform = posed_root(&base, &now, dying.motion, frame);
-            }
-            Err(_) => {
-                *transform = base;
-                rig.base = None;
-            }
-        }
+    for (entity, dying, body) in &bodies {
+        let frame = body.rotation.inverse() * Quat::from_rotation_y(dying.yaw);
+        let now = pose(dying.motion, dying.age(clock.0));
+        commands
+            .entity(entity)
+            .try_insert(role_pose(&now, dying.motion, frame));
     }
-}
-
-/// Turns each dying body's role bones; gives a bone whose body no longer
-/// dies the turn it died with.
-pub(crate) fn pose_dying_bones(
-    clock: Res<DeathClock>,
-    bodies: Query<&Dying>,
-    mut bones: Query<(&mut RoleBone, &mut Transform)>,
-) {
-    for (mut bone, mut transform) in &mut bones {
-        let Some(held) = bone.held else {
-            continue;
-        };
-        match bodies.get(bone.body) {
-            Ok(dying) => {
-                let now = pose(dying.motion, dying.age(clock.0));
-                transform.rotation = posed_bone(held.frame, held.base, now.bone(bone.role));
-            }
-            Err(_) => {
-                transform.rotation = held.base;
-                bone.held = None;
-            }
-        }
+    for entity in &released {
+        commands.entity(entity).try_remove::<RolePose>();
     }
 }
 
@@ -348,38 +246,10 @@ pub(crate) fn limp_maimed(
 ) {
     let wobble = LIMP * (time.elapsed_secs() * std::f32::consts::TAU * LIMP_RATE).sin();
     for (bone, mut transform) in &mut bones {
-        if bone.role == BoneRole::ShinL && limping.contains(bone.body) {
+        if bone.role() == BoneRole::ShinL && limping.contains(bone.body()) {
             transform.rotation *= Quat::from_rotation_x(wobble);
         }
     }
-}
-
-/// The model's transform under its body: `pose` laid over `base`, the model
-/// as it died (standing, or lying prone), turned about the axes of `frame`
-/// (the heading in the body's space). A body already lying is not toppled
-/// again: it keeps its place and lie, and only scales.
-pub(super) fn posed_root(
-    base: &Transform,
-    pose: &DyingPose,
-    motion: DeathMotion,
-    frame: Quat,
-) -> Transform {
-    let scale = base.scale * pose.scale;
-    let lying = base.rotation.angle_between(Quat::IDENTITY) > std::f32::consts::FRAC_PI_4;
-    if lying && motion.topples() {
-        return Transform { scale, ..*base };
-    }
-    Transform {
-        translation: base.translation + frame * pose.offset,
-        rotation: frame * pose.turn * frame.inverse() * base.rotation,
-        scale,
-    }
-}
-
-/// A bone's local turn: `turn`, in model axes, applied to the bone as it died
-/// (`base`, under a parent turned `frame` in the model).
-pub(super) fn posed_bone(frame: Quat, base: Quat, turn: Quat) -> Quat {
-    frame.inverse() * turn * frame * base
 }
 
 #[cfg(test)]
@@ -391,6 +261,15 @@ mod tests {
     use crate::player::Maimed;
 
     use super::*;
+
+    /// Tags the role bones under `model`, as the scene-ready observer does.
+    fn tag_rig(world: &mut World, model: Entity) {
+        world
+            .run_system_once(move |mut commands: Commands, tree: OverlayTree| {
+                gt_anim::tag_role_bones(&mut commands, model, &tree);
+            })
+            .expect("tags the rig");
+    }
 
     #[test]
     fn avatar_effort_spine_never_accumulates_when_clips_hold() {
@@ -427,32 +306,24 @@ mod tests {
                 },
             ))
             .id();
-        let model = app.world_mut().spawn_empty().id();
+        let model = app
+            .world_mut()
+            .spawn((death_rig(Rig::Stalker), ChildOf(body)))
+            .id();
         let spine = app
             .world_mut()
             .spawn((
-                RoleBone {
-                    body,
-                    model,
-                    role: BoneRole::Spine,
-                    held: None,
-                },
+                Name::new("spine"),
                 EffortSpine::default(),
                 Transform::default(),
+                ChildOf(model),
             ))
             .id();
         let npc = app
             .world_mut()
-            .spawn((
-                RoleBone {
-                    body,
-                    model,
-                    role: BoneRole::Spine,
-                    held: None,
-                },
-                Transform::default(),
-            ))
+            .spawn((Name::new("spine"), Transform::default(), ChildOf(model)))
             .id();
+        tag_rig(app.world_mut(), model);
         app.update();
         let leaned = app.world().get::<Transform>(spine).expect("spine").rotation;
         assert_ne!(leaned, Quat::IDENTITY);
@@ -512,10 +383,6 @@ mod tests {
         );
     }
 
-    /// The same turn: `angle_between` reads ~3e-4 rad for equal f32 turns.
-    fn same(a: Quat, b: Quat) -> bool {
-        a.dot(b).abs() > 1.0 - 1e-6
-    }
     use crate::assets::{STALKER_MODEL, TOWNSFOLK};
 
     /// The node names in a GLB's JSON chunk.
@@ -545,169 +412,47 @@ mod tests {
     }
 
     #[test]
-    fn a_role_turns_its_bone_in_model_space() {
-        let frame = Quat::from_euler(EulerRot::YXZ, 0.7, -1.1, 0.4);
-        let base = Quat::from_euler(EulerRot::YXZ, -0.3, 0.5, 1.2);
-        let turn = Quat::from_rotation_x(0.9);
-        let posed = posed_bone(frame, base, turn);
-        assert!(same(frame * posed, turn * frame * base));
-        assert!(same(posed_bone(frame, base, Quat::IDENTITY), base));
-    }
-
-    #[test]
-    fn the_root_poses_on_top_of_the_lie() {
-        let standing = Transform::from_scale(Vec3::splat(1.84));
-        let bald = DeathMotion::Bald;
-        let pressed = posed_root(&standing, &bald.final_pose(), bald, Quat::IDENTITY);
-        assert!((pressed.scale.y - 1.84 * 0.04).abs() < 1e-4);
-
-        // Any heading: the motion starts where the body stood.
-        let frame = Quat::from_rotation_y(2.0);
-        for motion in DeathMotion::ALL {
-            let start = posed_root(&standing, &pose(motion, 0.0), motion, frame);
-            assert!(start.translation.length() < 1e-4, "{motion:?}");
-            assert!(same(start.rotation, Quat::IDENTITY));
-        }
-        // Thrown back along the heading, not the model's own back.
-        let thrown = DeathMotion::Lightning;
-        let landed = posed_root(&standing, &thrown.final_pose(), thrown, frame);
-        let back = frame * Vec3::NEG_Z;
-        assert!(landed.translation.xz().dot(back.xz()) > 1.0);
-
-        // A body already lying does not fall again; it still sinks.
-        let prone = Transform {
-            translation: Vec3::new(0.0, 0.22, -0.85),
-            rotation: Quat::from_rotation_x(1.4),
-            scale: Vec3::splat(1.84),
-        };
-        let heat = DeathMotion::Heat;
-        assert_eq!(posed_root(&prone, &heat.final_pose(), heat, frame), prone);
-        let jelly = DeathMotion::Jelly;
-        let sunk = posed_root(&prone, &jelly.final_pose(), jelly, frame);
-        assert!(same(sunk.rotation, prone.rotation));
-        assert!((sunk.translation.y - (0.22 - 1.2)).abs() < 1e-4);
-    }
-
-    struct Rigged {
-        body: Entity,
-        model: Entity,
-        hips: Entity,
-        thigh: Entity,
-        hand: Entity,
-    }
-
-    fn rigged_app() -> (App, Rigged) {
+    fn a_dying_body_is_written_its_pose_and_loses_it_when_it_no_longer_dies() {
         let mut app = App::new();
-        app.init_resource::<DeathClock>().add_systems(
-            Update,
-            (capture_dying_rigs, pose_dying_rigs, pose_dying_bones).chain(),
-        );
-        let world = app.world_mut();
-        let body = world.spawn(Transform::from_xyz(5.0, 1.0, -3.0)).id();
-        let model = world
-            .spawn((
-                DeathRig::new(Rig::Stalker),
-                Transform::from_scale(Vec3::splat(1.84)),
-                ChildOf(body),
-            ))
+        app.init_resource::<DeathClock>()
+            .add_systems(Update, write_dying_poses);
+        let at = Vec3::new(5.0, 1.0, -3.0);
+        let turned = Quat::from_rotation_y(0.7);
+        let body = app
+            .world_mut()
+            .spawn(Transform::from_translation(at).with_rotation(turned))
             .id();
-        let hips = world
-            .spawn((
-                Name::new("hips"),
-                Transform::from_rotation(Quat::from_rotation_y(0.3)),
-                ChildOf(model),
-            ))
-            .id();
-        let thigh = world
-            .spawn((
-                Name::new("thigh.L"),
-                Transform::from_rotation(Quat::from_rotation_x(3.0)),
-                ChildOf(hips),
-            ))
-            .id();
-        let hand = world
-            .spawn((
-                Name::new("hand.L"),
-                Transform::from_rotation(Quat::from_rotation_z(0.2)),
-                ChildOf(hips),
-            ))
-            .id();
-        world
-            .run_system_once(move |mut commands: Commands, rigs: RigTree| {
-                tag_role_bones(&mut commands, model, &rigs);
-            })
-            .expect("tags the rig");
-        app.update();
-        let rigged = Rigged {
-            body,
-            model,
-            hips,
-            thigh,
-            hand,
-        };
-        (app, rigged)
-    }
-
-    fn step(app: &mut App, seconds: f32) {
-        app.world_mut().resource_mut::<DeathClock>().0 += seconds;
-        app.update();
-    }
-
-    fn transform(app: &App, entity: Entity) -> Transform {
-        *app.world().get::<Transform>(entity).expect("spawned")
-    }
-
-    #[test]
-    fn only_the_roles_are_tagged() {
-        let (app, rig) = rigged_app();
-        assert!(app.world().get::<RoleBone>(rig.hips).is_some());
-        assert!(app.world().get::<RoleBone>(rig.thigh).is_some());
-        assert!(app.world().get::<RoleBone>(rig.hand).is_none());
-    }
-
-    #[test]
-    fn the_living_keep_their_pose() {
-        let (mut app, rig) = rigged_app();
-        let before = [rig.model, rig.hips, rig.thigh, rig.hand].map(|e| transform(&app, e));
-        step(&mut app, 0.5);
-        let after = [rig.model, rig.hips, rig.thigh, rig.hand].map(|e| transform(&app, e));
-        assert_eq!(before, after);
-    }
-
-    #[test]
-    fn a_death_poses_the_rig_and_a_respawn_restores_it() {
-        let (mut app, rig) = rigged_app();
-        let before = [rig.model, rig.hips, rig.thigh, rig.hand].map(|e| transform(&app, e));
-        app.world_mut().entity_mut(rig.body).insert(Dying {
-            motion: DeathMotion::Grinder,
-            t0: 0.0,
-            at: Vec3::new(5.0, 1.0, -3.0),
-            yaw: 0.0,
+        let living = app.world_mut().spawn(Transform::default()).id();
+        let motion = DeathMotion::Lightning;
+        app.world_mut().entity_mut(body).insert(Dying {
+            motion,
+            t0: 0.25,
+            at,
+            yaw: 0.4,
         });
-        step(&mut app, 1.0);
-        let model = transform(&app, rig.model);
-        assert!(
-            (model.translation.y - 1.5).abs() < 1e-4,
-            "lifted: {model:?}"
-        );
-        assert_ne!(transform(&app, rig.hips).rotation, before[1].rotation);
-        assert_eq!(transform(&app, rig.hand), before[3], "an unrelated bone");
-        step(&mut app, 2.0);
 
-        // The clip writes a new frame; the death pose stays on top of the
-        // pose the body died in.
-        let pressed = [rig.hips, rig.thigh].map(|e| transform(&app, e));
-        app.world_mut()
-            .get_mut::<Transform>(rig.hips)
-            .expect("spawned")
-            .rotation = Quat::IDENTITY;
-        step(&mut app, 0.1);
-        assert_eq!([rig.hips, rig.thigh].map(|e| transform(&app, e)), pressed);
+        app.world_mut().resource_mut::<DeathClock>().0 = 0.75;
+        app.update();
+        let written = *app.world().get::<RolePose>(body).expect("a pose");
+        let now = pose(motion, 0.5);
+        assert_eq!(written.frame, turned.inverse() * Quat::from_rotation_y(0.4));
+        assert_eq!((written.offset, written.turn), (now.offset, now.turn));
+        assert!(written.keeps_lie, "lightning topples its body");
+        for role in BoneRole::ALL {
+            assert_eq!(written.role(role), now.bone(role), "{role:?}");
+        }
+        assert!(app.world().get::<RolePose>(living).is_none());
 
-        app.world_mut().entity_mut(rig.body).remove::<Dying>();
-        step(&mut app, 0.1);
-        let after = [rig.model, rig.hips, rig.thigh, rig.hand].map(|e| transform(&app, e));
-        assert_eq!(before, after);
+        // The pose follows the death clock.
+        app.world_mut().resource_mut::<DeathClock>().0 = 1.0;
+        app.update();
+        let later = app.world().get::<RolePose>(body).expect("a pose");
+        assert_eq!(later.offset, pose(motion, 0.75).offset);
+        assert_ne!(later.offset, written.offset);
+
+        app.world_mut().entity_mut(body).remove::<Dying>();
+        app.update();
+        assert!(app.world().get::<RolePose>(body).is_none());
     }
 
     #[test]
@@ -716,11 +461,7 @@ mod tests {
         world.insert_resource(Time::<()>::default());
         let body = world.spawn((Maimed, Transform::default())).id();
         let model = world
-            .spawn((
-                DeathRig::new(Rig::Stalker),
-                Transform::default(),
-                ChildOf(body),
-            ))
+            .spawn((death_rig(Rig::Stalker), Transform::default(), ChildOf(body)))
             .id();
         let bone = |world: &mut World, name: &str| {
             world
@@ -733,11 +474,7 @@ mod tests {
         };
         let shin = bone(&mut world, "shin.L");
         let other = bone(&mut world, "shin.R");
-        world
-            .run_system_once(move |mut commands: Commands, rigs: RigTree| {
-                tag_role_bones(&mut commands, model, &rigs);
-            })
-            .expect("tags the rig");
+        tag_rig(&mut world, model);
         world
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(0.2));

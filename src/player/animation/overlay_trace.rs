@@ -58,10 +58,10 @@ mod adapter {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
 
-    use crate::player::animation::death_rig::{RigTree, tag_role_bones};
+    use gt_anim::{OverlayPlugin, OverlaySystems, OverlayTree, tag_role_bones};
+
     use crate::player::animation::{
-        DeathClock, DeathMotion, DeathRig, Dying, Rig, capture_dying_rigs, pose_dying_bones,
-        pose_dying_rigs,
+        DeathClock, DeathMotion, Dying, Rig, death_rig, write_dying_poses,
     };
 
     /// One body with its model and bones, in the skeleton's order.
@@ -71,14 +71,17 @@ mod adapter {
         pub bones: Vec<Entity>,
     }
 
-    /// An app with the death clock and the overlay's three systems chained, as
-    /// the game chains them.
+    /// An app with the death clock, the pose writer and the crate's overlay,
+    /// ordered as the game orders them.
     pub(super) fn new_app() -> App {
         let mut app = App::new();
-        app.init_resource::<DeathClock>().add_systems(
-            Update,
-            (capture_dying_rigs, pose_dying_rigs, pose_dying_bones).chain(),
-        );
+        app.init_resource::<DeathClock>()
+            .add_plugins(OverlayPlugin)
+            .add_systems(PostUpdate, write_dying_poses)
+            .configure_sets(
+                PostUpdate,
+                (OverlaySystems::Capture, OverlaySystems::Lay).after(write_dying_poses),
+            );
         app
     }
 
@@ -93,7 +96,7 @@ mod adapter {
     ) -> Rigged {
         let world = app.world_mut();
         let body = world.spawn(body).id();
-        let model = world.spawn((DeathRig::new(rig), model, ChildOf(body))).id();
+        let model = world.spawn((death_rig(rig), model, ChildOf(body))).id();
         let mut bones: Vec<Entity> = Vec::new();
         for (name, parent, transform) in skeleton {
             let parent = parent.map_or(model, |index| bones[index]);
@@ -108,14 +111,14 @@ mod adapter {
     /// Tags the rig's role bones (the late run does it after the pose began).
     pub(super) fn tag(app: &mut App, model: Entity) {
         app.world_mut()
-            .run_system_once(move |mut commands: Commands, rigs: RigTree| {
-                tag_role_bones(&mut commands, model, &rigs);
+            .run_system_once(move |mut commands: Commands, tree: OverlayTree| {
+                tag_role_bones(&mut commands, model, &tree);
             })
             .expect("tags the rig");
     }
 
-    /// Today: inserts `Dying { motion, t0, at, yaw }` at the clock. After:
-    /// the `RolePose` writer's trigger, inserted the same way.
+    /// Inserts `Dying { motion, t0, at, yaw }` at the clock: the trigger of
+    /// the game's `RolePose` writer.
     pub(super) fn begin(app: &mut App, body: Entity, motion: DeathMotion, yaw: f32) {
         let t0 = app.world().resource::<DeathClock>().0;
         let at = app

@@ -1047,8 +1047,11 @@ it after a supported get-up or lifecycle reset.
 A dying body's motion (`Dying`, `player/animation/dying.rs`) is a pure curve per
 `DeathMotion`, laid over the clip by `DeathPoseSystems` in `PostUpdate`
 (`player/animation/death_rig.rs`). Bone names are a second asset contract: each
-mortal model carries a `DeathRig(Rig)` whose table names its bones by role, and
-`every_role_resolves_on_each_rig` reads them from the GLBs. A system writing a
+mortal model carries a `gt_anim::OverlayRig` (`death_rig(Rig)`) whose table
+names its bones by role, and `every_role_resolves_on_each_rig` reads them from
+the GLBs. `write_dying_poses` turns each `Dying` body's curve into a
+`gt_anim::RolePose` on the body; the crate's `OverlaySystems::{Capture, Lay}`
+hold and lay it (and give it back when the `RolePose` goes). A system writing a
 character model's root transform in `PostUpdate` must run before `DeathPoseSystems`.
 `player/death.rs` starts the motion on the body a `Died` names (`start_dying`,
 `motion(cause)`), freezes its clips, times it on the `DeathClock` (which stops

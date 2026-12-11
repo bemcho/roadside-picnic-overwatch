@@ -2210,12 +2210,15 @@ fatal handoff or lifecycle reset.
 
 A body with `Dying` is posed after all of that, in `PostUpdate`
 (`DeathPoseSystems`, after `AnimationSystems`, before transform propagation):
-`capture_dying_rigs` holds the model's transform and each role bone's turn, with
-its parent's turn in the model, the first frame it dies; `pose_dying_rigs` and
-`pose_dying_bones` then write `held * pose(motion, t)` each frame, so nothing
-accumulates and the paused clip underneath cannot overwrite it; when `Dying` is
-removed they write the held pose back (the root's scale too, which no other
-system resets). A role's turn is in model axes, conjugated into the bone through
+`write_dying_poses` puts `pose(motion, t)` on the body as a `gt_anim::RolePose`
+(and takes it off when `Dying` goes); `gt_anim`'s `capture_held` holds the model's
+transform and each role bone's turn, with its parent's turn in the model, the
+first frame the pose is there; `lay_roots` and `lay_bones` then write
+`held * pose` each frame, so nothing accumulates and the paused clip underneath
+cannot overwrite it; when the `RolePose` is removed they write the held pose back
+(the root's scale too, which no other system resets). The order is the
+chain's: `write_dying_poses`, a sync point, `OverlaySystems::Capture`, then
+`Lay`, so a death is held and posed in the frame it starts. A role's turn is in model axes, conjugated into the bone through
 its parent's held turn, which is why the A-posed soldier rig and the T-posed
 humanoid rig share one curve (`player/animation/death_rig.rs`).
 
@@ -2224,7 +2227,7 @@ flowchart LR
     D["Died { who, cause, at }"] --> S["start_dying: Dying { motion(cause), t0 = DeathClock, at, yaw } + Unreported(outcome)"]
     D --> U["die: Fallen, InGamePhase::Dead"]
     S --> F["freeze_dying_clips (On Add Dying)"]
-    S --> P["DeathPoseSystems: held * pose(motion, DeathClock - t0)"]
+    S --> P["DeathPoseSystems: write_dying_poses, then gt_anim Capture and Lay: held * pose(motion, DeathClock - t0)"]
     S --> R["report_deaths: age >= beat -> DeathOutcome, once"]
     U --> M["mourn: drain, titles and MOURNING count from the beat; up to 5 s for GPU headroom"]
     M --> RS["Respawn"] --> C["recover_the_dead: remove Dying, Maimed, a held outcome; thaw clips"]
@@ -3556,7 +3559,7 @@ with their own idle/walk graph; `walk_crew` walks Kirill on foot in the
 Garage stages, and `note_crew_seats` (Update, before it) notes who rides the
 deck from the stage alone; in `PostUpdate` `seat_crew` poses them on the deck
 and `carry_full_empty` places the empty (floor, between the two, deck, gone).
-Both are `Mortal` with a `Stride` and a `DeathRig`, and all three systems
+Both are `Mortal` with a `Stride` and a `death_rig` (a `gt_anim::OverlayRig`), and all three systems
 skip a body with `Dying`; `trigger_anomalies` exempts Kirill alone from the
 Garage's cobweb (`authored_touch`, `GARAGE_COBWEB` row 10), whose touch is
 the story's.

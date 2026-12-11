@@ -41,9 +41,9 @@ use bevy::animation::AnimatedBy;
 use bevy::camera::visibility::ViewVisibility;
 use bevy::mesh::skinning::SkinnedMesh;
 
-use super::super::super::death_rig::{posed_bone, posed_root};
 use super::super::super::dying::{BoneRole, pose};
 use super::*;
+use adapter::{posed_bone, posed_root};
 
 /// Everything the `gt_anim` swap rewrites.
 mod adapter {
@@ -52,13 +52,28 @@ mod adapter {
     use bevy::light::SimulationLightSystems;
     use bevy::prelude::*;
 
-    use crate::player::animation::dying::BoneRole;
+    use crate::player::animation::death_rig::role_pose;
+    use crate::player::animation::dying::{BoneRole, DyingPose};
     use crate::player::animation::feet::{
         bind_feet, contact_weight, solve_leg, solve_two_link, swing_lift,
     };
-    use crate::player::animation::{Gait, Rig, advance_stride_phase};
+    use crate::player::animation::{DeathMotion, Gait, Rig, advance_stride_phase};
     pub(crate) use gt_anim::SeenRigs;
     use gt_anim::{freeze_unseen_rigs, note_seen_rigs};
+
+    /// The death pose's root, as the game lays it: the pose as a `RolePose`.
+    pub fn posed_root(
+        base: &Transform,
+        pose: &DyingPose,
+        motion: DeathMotion,
+        frame: Quat,
+    ) -> Transform {
+        gt_anim::posed_root(base, &role_pose(pose, motion, frame))
+    }
+
+    pub fn posed_bone(frame: Quat, base: Quat, turn: Quat) -> Quat {
+        gt_anim::posed_bone(frame, base, turn)
+    }
 
     pub fn advance(phase: f32, gait: Gait, displacement: Vec2, forward: Vec2) -> f32 {
         advance_stride_phase(phase, gait, displacement, forward)
