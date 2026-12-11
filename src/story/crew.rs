@@ -357,10 +357,11 @@ pub(crate) fn note_crew_seats(
     }
 }
 
-/// Gives Kirill the walk of the stage he has just entered: a `StandOff` from
+/// Gives Kirill the walk of the stage entered last frame: a `StandOff` from
 /// Red (a couple of paces behind him on foot, the carrying span with the empty
 /// between them), a route round the full empty, or none. A stage with nowhere
-/// to walk (aboard, or after a restart) stands him still.
+/// to walk (aboard, or after a restart) stands him still. The stand-off reads
+/// Red's previous-frame position: `NpcSystems` run before `PlayerMotion`.
 pub(crate) fn steer_crew(
     mut commands: Commands,
     chapter: Res<Chapter>,

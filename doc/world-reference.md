@@ -3718,7 +3718,10 @@ the stalker stands still.
   `until_evening`), and the epilogue runs as a cut scene: decontamination and
   the bonus on cards, then the evening inside the Borscht (below). The crew are the townsfolk's rigged
   scientist and factory-worker models (1.84×, idle and walk clips) with
-  tooltips and no collider. The full empty is `ARTIFACT_PREVIEWS[11]`, true to
+  tooltips and no collider. Kirill's stand-off reads Red's previous-frame
+  position (one frame of lag); the golden crew trace measured 0.140 m within
+  its 0.15 m tolerance, not an equivalence bound for close crossings.
+  The full empty is `ARTIFACT_PREVIEWS[11]`, true to
   the novel at scale 1 (its discs 46 cm apart); the canisters are a Tripo
   model (`assets::CANISTERS`, task `canisters-f6e031e0`) at 1.6×. The HUD
   panel (`story/hud.rs`) shows the chapter's title, the objective and, for
