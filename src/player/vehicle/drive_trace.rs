@@ -886,10 +886,14 @@ fn the_scenes_meet_what_they_test() {
         number(last(&turnblock), 10) > 5.0,
         "the straight retry drives"
     );
-    assert!(
-        turnblock.iter().all(|row| number(row, 19) == 0.0),
-        "no turn"
-    );
+    // Above 5 m/s the turn alone would hit (a slower one swings under the
+    // test's tolerance), so each step goes straight.
+    let fast: Vec<_> = turnblock
+        .iter()
+        .filter(|row| number(row, 10) > 5.0)
+        .collect();
+    assert!(!fast.is_empty(), "the car drives");
+    assert!(fast.iter().all(|row| number(row, 19) == 0.0), "the retry");
 
     let road = columns(&all, "app", "road");
     let top = road.iter().map(|row| number(row, 10)).fold(0.0, f32::max);

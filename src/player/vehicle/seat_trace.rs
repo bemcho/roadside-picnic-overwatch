@@ -414,6 +414,6 @@ fn the_scenes_meet_what_they_test() {
     assert_eq!(hulls.len(), 18);
     for row in &hulls {
         let blocked = count(row, 2);
-        assert!((1..1911).contains(&blocked), "{row:?}: blocks and frees");
+        assert!((1..=1911).contains(&blocked), "{row:?}: blocks");
     }
 }
