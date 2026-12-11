@@ -8,6 +8,7 @@
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
+use gt_settings::Actions;
 
 use crate::assets;
 use crate::world::{
@@ -15,6 +16,7 @@ use crate::world::{
     Underfoot,
 };
 
+use super::super::controls::GameAction;
 use super::super::lamps;
 use super::super::orders::MoveOrder;
 use super::super::path::Mobility;
@@ -196,7 +198,7 @@ type Pilot<'w, 's> = Query<
 /// or under WASD; it climbs to cruise to move and settles to stand.
 pub(crate) fn fly_galosh(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    actions: Res<Actions<GameAction>>,
     terrain: Res<Terrain>,
     mut pilots: Pilot,
     mut galoshes: Query<(Entity, &mut Galosh, &mut Transform, &mut Seat)>,
@@ -210,7 +212,7 @@ pub(crate) fn fly_galosh(
         let at = pose.translation.xz();
         let facing = (pose.rotation * Vec3::Z).xz().normalize_or(Vec2::Y);
         let command = match pilot.as_mut().filter(|_| aboard) {
-            Some((_, _, order)) => command(&mut galosh, order, &keys, at, facing),
+            Some((_, _, order)) => command(&mut galosh, order, &actions, at, facing),
             None => Command::default(),
         };
         let wants_air = command.throttle != 0.0 || command.turn != 0.0;
@@ -266,7 +268,7 @@ struct Command {
 fn command(
     galosh: &mut Galosh,
     order: &mut MoveOrder,
-    keys: &ButtonInput<KeyCode>,
+    actions: &Actions<GameAction>,
     at: Vec2,
     facing: Vec2,
 ) -> Command {
@@ -284,19 +286,24 @@ fn command(
             None => Command::default(),
         };
     }
-    if keys.pressed(KeyCode::Space) {
+    if actions.pressed(GameAction::Brake) {
         order.cancel();
         return Command {
             brake: true,
             ..default()
         };
     }
-    let steered = [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD];
-    if keys.any_pressed(steered) {
+    let steered = [
+        GameAction::DriveForward,
+        GameAction::DriveBack,
+        GameAction::DriveLeft,
+        GameAction::DriveRight,
+    ];
+    if steered.into_iter().any(|action| actions.pressed(action)) {
         order.cancel();
         return Command {
-            throttle: axis(keys, KeyCode::KeyW, KeyCode::KeyS),
-            turn: axis(keys, KeyCode::KeyA, KeyCode::KeyD),
+            throttle: axis(actions, GameAction::DriveForward, GameAction::DriveBack),
+            turn: axis(actions, GameAction::DriveLeft, GameAction::DriveRight),
             brake: false,
         };
     }
@@ -354,9 +361,14 @@ mod tests {
         let mut galosh = Galosh::default();
         let mut order = MoveOrder::default();
         order.give(vec![Vec2::new(0.0, 100.0)], Vec2::ZERO, false, 1.0);
-        let mut keys = ButtonInput::<KeyCode>::default();
-        keys.press(KeyCode::Space);
-        let stop = command(&mut galosh, &mut order, &keys, Vec2::ZERO, Vec2::Y);
+        let mut app = App::new();
+        app.add_plugins(crate::player::controls::test_actions());
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+        app.update();
+        let actions = app.world().resource::<Actions<GameAction>>();
+        let stop = command(&mut galosh, &mut order, actions, Vec2::ZERO, Vec2::Y);
         assert!(stop.brake);
         assert_eq!(
             (stop.throttle, stop.turn),

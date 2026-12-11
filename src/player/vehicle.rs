@@ -30,6 +30,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAsset, WorldInstanceReady};
+use gt_settings::Actions;
 
 use crate::assets;
 use crate::states::Expedition;
@@ -42,6 +43,7 @@ use crate::zone::{HullKind, Wrecked};
 use super::{
     GRAVITY, Locomotion, Player, STALKER, STANDING,
     camera::OrbitCamera,
+    controls::GameAction,
     freefall,
     orders::{MoveOrder, Turning},
     response,
@@ -504,7 +506,7 @@ type BoardingBlocked<'w, 's> = Query<
 
 pub(crate) fn interact_vehicle(
     mut commands: Commands,
-    (keys, expedition): (Res<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
+    (actions, expedition): (Res<Actions<GameAction>>, Option<Res<State<Expedition>>>),
     terrain: Res<Terrain>,
     (colliders, slung): (Solids, BoardingBlocked),
     mut seats: Query<(Entity, &Seat, &Transform, Option<&mut Vehicle>), Without<Player>>,
@@ -514,7 +516,7 @@ pub(crate) fn interact_vehicle(
     // Not on the rescue helicopter's cable or aboard it, nor on Chapter 4's
     // walk, which is made on foot.
     let walking = expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
-    if !keys.just_pressed(KeyCode::KeyF) || !slung.is_empty() || walking {
+    if !actions.just_pressed(GameAction::Interact) || !slung.is_empty() || walking {
         return;
     }
     let Ok((player, mut feet, mut locomotion, mut visibility, driving)) = players.single_mut()
@@ -661,21 +663,28 @@ fn door_spots<'a>(
     })
 }
 
-/// The keys that drive whatever the stalker sits in.
-const DRIVE_KEYS: [KeyCode; 5] = [
-    KeyCode::KeyW,
-    KeyCode::KeyS,
-    KeyCode::KeyA,
-    KeyCode::KeyD,
-    KeyCode::Space,
+/// The actions that drive whatever the stalker sits in.
+const DRIVE_ACTIONS: [GameAction; 5] = [
+    GameAction::DriveForward,
+    GameAction::DriveBack,
+    GameAction::DriveLeft,
+    GameAction::DriveRight,
+    GameAction::Brake,
 ];
 
+/// Whether a driving key is held.
+fn drive_held(actions: &Actions<GameAction>) -> bool {
+    DRIVE_ACTIONS
+        .into_iter()
+        .any(|action| actions.pressed(action))
+}
+
 /// What the held keys ask of the vehicle the stalker drives.
-fn key_input(keys: &ButtonInput<KeyCode>) -> DriveInput {
+fn key_input(actions: &Actions<GameAction>) -> DriveInput {
     DriveInput {
-        throttle: axis(keys, KeyCode::KeyW, KeyCode::KeyS),
-        steering: axis(keys, KeyCode::KeyA, KeyCode::KeyD),
-        brake: keys.pressed(KeyCode::Space),
+        throttle: axis(actions, GameAction::DriveForward, GameAction::DriveBack),
+        steering: axis(actions, GameAction::DriveLeft, GameAction::DriveRight),
+        brake: actions.pressed(GameAction::Brake),
     }
 }
 
@@ -691,7 +700,7 @@ type Driven<'w, 's> = Query<
 
 pub(crate) fn drive_vehicle(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    actions: Res<Actions<GameAction>>,
     terrain: Res<Terrain>,
     colliders: Solids,
     mut vehicles: Driven,
@@ -700,7 +709,7 @@ pub(crate) fn drive_vehicle(
 ) {
     let mut driver = players.single_mut().ok();
     let dt = time.delta_secs();
-    let manual = keys.any_pressed(DRIVE_KEYS);
+    let manual = drive_held(&actions);
     for (entity, mut vehicle, mut at) in &mut vehicles {
         let mut order = driver
             .as_mut()
@@ -714,7 +723,7 @@ pub(crate) fn drive_vehicle(
             .as_mut()
             .and_then(|order| autopilot(order, &at, vehicle.speed, CAR_BEND_SPEED));
         let input = autopilot.unwrap_or(if occupied {
-            key_input(&keys)
+            key_input(&actions)
         } else {
             DriveInput {
                 throttle: 0.0,
@@ -1078,8 +1087,8 @@ fn settle(
     }
 }
 
-fn axis(keys: &ButtonInput<KeyCode>, positive: KeyCode, negative: KeyCode) -> f32 {
-    f32::from(keys.pressed(positive)) - f32::from(keys.pressed(negative))
+fn axis(actions: &Actions<GameAction>, positive: GameAction, negative: GameAction) -> f32 {
+    f32::from(actions.pressed(positive)) - f32::from(actions.pressed(negative))
 }
 
 /// The solids that stop `body`, leaving out the vehicle itself.
@@ -1382,7 +1391,7 @@ mod tests {
                 50,
             )))
             .insert_resource(terrain)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(
                 Update,
                 (interact_vehicle, drive_vehicle, pose_wheels, sync_spotlight).chain(),
@@ -1508,7 +1517,7 @@ mod tests {
                 50,
             )))
             .insert_resource(terrain)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(Update, drive_vehicle);
         let car = app
             .world_mut()
@@ -1581,7 +1590,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(Update, drive_vehicle);
         let terrain = Terrain::new();
         let (x, z) = (40.0, -40.0);
@@ -1669,7 +1678,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(Update, (replan_order, drive_vehicle).chain());
         let terrain = Terrain::new();
         let (x, z) = (40.0, -40.0);
@@ -1733,7 +1742,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(Update, (replan_order, drive_vehicle).chain());
         let terrain = Terrain::new();
         let (x, z) = (40.0, -40.0);
@@ -1813,7 +1822,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(Update, (replan_order, drive_vehicle).chain());
         let terrain = Terrain::new();
         let (x, z) = (40.0, -40.0);
@@ -1874,7 +1883,7 @@ mod tests {
                 50,
             )))
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(super::controls::test_actions())
             .add_systems(Update, drive_vehicle);
         let terrain = Terrain::new();
         let start = |x: f32, z: f32| Transform::from_xyz(x, terrain.height_at(x, z), z);

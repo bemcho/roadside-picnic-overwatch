@@ -23,6 +23,7 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
+use gt_settings::Actions;
 
 use crate::assets;
 use crate::world::{
@@ -33,6 +34,7 @@ use crate::zone::Wrecked;
 
 use super::super::Player;
 use super::super::camera::OrbitCamera;
+use super::super::controls::GameAction;
 use super::super::orders::{MoveOrder, Turning};
 use super::super::path::Mobility;
 use super::carrier_track::{TRACK_LINKS, TRACK_LOOPS, TRACK_WRAP, TRACK_X};
@@ -40,8 +42,8 @@ use super::patrol::{Patrol, in_the_way};
 use super::track_loop::{TrackLoop, link_pose};
 use super::traffic::{Traffic, keep_right, round_corners, settle_footprint};
 use super::{
-    AUTOPILOT_MIN_SPEED, DRIVE_KEYS, DriveInput, Driving, LAMP_COLOR, Lamp, Seat, Solids, Vehicle,
-    autopilot, hull_blocked, key_input, mount_spotlights, other_colliders,
+    AUTOPILOT_MIN_SPEED, DriveInput, Driving, LAMP_COLOR, Lamp, Seat, Solids, Vehicle, autopilot,
+    drive_held, hull_blocked, key_input, mount_spotlights, other_colliders,
 };
 
 /// Meters per model unit: the carrier is 7 m long.
@@ -987,7 +989,7 @@ type CarrierDriver<'w, 's> = Query<
 /// order, and carries them along.
 pub(crate) fn steer_carrier(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    actions: Res<Actions<GameAction>>,
     terrain: Res<Terrain>,
     colliders: Solids,
     mut drivers: CarrierDriver,
@@ -1003,11 +1005,11 @@ pub(crate) fn steer_carrier(
     };
     carrier.take();
     let dt = time.delta_secs();
-    if keys.any_pressed(DRIVE_KEYS) {
+    if drive_held(&actions) {
         order.cancel();
     }
     let autopilot = autopilot(&mut order, &pose, carrier.speed, BEND_SPEED);
-    let input = autopilot.unwrap_or_else(|| key_input(&keys));
+    let input = autopilot.unwrap_or_else(|| key_input(&actions));
     let from = carrier.at();
     let footings = footings(from, &terrain, other_colliders(&colliders, entity, BODY));
     let fits = |at: Vec2, facing: Vec2| {
