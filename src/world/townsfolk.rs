@@ -262,6 +262,8 @@ impl Pedestrian {
         let npc = Npc {
             arrival: Some(ARRIVAL),
             stop_gap: WAY - BODY_RADIUS,
+            // WaitOn covers continuous blockage, not the stuck clock.
+            stuck_s: f32::MAX,
             ignores: PEDESTRIAN,
             way_height: Some(LEVEL),
             ..Npc::new(pace, pace)
@@ -1094,6 +1096,39 @@ mod tests {
             .xz()
             .distance(stalker.translation.xz());
         assert!((1.55..=1.601).contains(&gap), "stopped {gap} m from them");
+    }
+
+    #[test]
+    fn a_pedestrian_resumes_its_route_after_intermittent_blockage() {
+        let mut app = walker_app();
+        let (walker, at, ahead) = walk_a_block(&mut app);
+        let blocker = put_described(&mut app, at + ahead, 0.5);
+        update(&mut app, 9 * 60);
+        assert_eq!(state_of(&app, walker), NpcState::Waiting);
+        assert_eq!(place_of(&app, walker), at);
+
+        app.world_mut().despawn(blocker);
+        app.update();
+        assert_eq!(state_of(&app, walker), NpcState::Walking);
+        let advanced = place_of(&app, walker);
+        let step = advanced.xz().distance(at.xz());
+        // This breaks the continuous wait, but is below the crate's 5 cm
+        // progress threshold, so it does not reset the stuck clock.
+        assert!(step > 0.0 && step < 0.05, "advanced {step} m");
+
+        let blocker = put_described(&mut app, at + ahead, 0.5);
+        update(&mut app, 6 * 60);
+        assert!(
+            app.world().get::<WalkRoute>(walker).is_some(),
+            "lost the route to the stuck clock"
+        );
+        assert_eq!(state_of(&app, walker), NpcState::Waiting);
+        assert_eq!(place_of(&app, walker), advanced);
+
+        app.world_mut().despawn(blocker);
+        update(&mut app, 60);
+        assert_eq!(state_of(&app, walker), NpcState::Walking);
+        assert!(place_of(&app, walker).xz().distance(advanced.xz()) > 1.0);
     }
 
     #[test]
