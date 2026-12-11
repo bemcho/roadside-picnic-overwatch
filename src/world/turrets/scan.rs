@@ -160,6 +160,14 @@ fn stalker_target(
     })
 }
 
+/// Whether the fog hides `target` from the guns altogether: the trespassing stalker standing in
+/// the ground fog (`in_ground_fog`) is neither found nor followed, however the beam meets them,
+/// and a gun that had them locked lets them go. Creatures and Arthur keep the fog's odds of
+/// being seen (`Turret::sees`).
+fn hidden_by_fog(target: &Target, tendency: f32) -> bool {
+    target.who == Some(Who::Stalker) && in_ground_fog(tendency, target.feet.y)
+}
+
 /// Another mortal body as a target, anywhere in the Zone: one without an
 /// `InstitutePass` (the query leaves holders out) came in through the crawl
 /// hole (Arthur, on Chapter 4's walk); lower while crawling or prone.
@@ -283,6 +291,7 @@ pub(super) fn aim_turrets(
                 companion_target(entity, pose, mortal.0, stride.0)
             }),
     );
+    targets.retain(|target| !hidden_by_fog(target, tendency));
     for mut turret in &mut turrets {
         turret.swept = turret.yaw;
         let locked = turret
@@ -319,7 +328,8 @@ pub(super) fn aim_turrets(
 impl Turret {
     /// Whether the gun sees `target`, which its beam touches: always in clear air; in the
     /// ground fog on one roll per pass of the beam over it, a miss kept in `unseen` until
-    /// the beam leaves the body, so a slow pass does not roll again every frame.
+    /// the beam leaves the body, so a slow pass does not roll again every frame. (The
+    /// trespassing stalker in the fog never gets here: `hidden_by_fog`.)
     pub(super) fn sees(&mut self, target: &Target, tendency: f32) -> bool {
         if self.unseen.contains(&target.entity) {
             return false;
@@ -400,6 +410,90 @@ mod tests {
             facing: Quat::IDENTITY,
             who: Some(Who::Stalker),
         }
+    }
+
+    #[test]
+    fn the_fog_hides_the_trespassing_stalker_but_not_a_creature_or_arthur() {
+        let low = stalker(PERIMETER_X - 99.0, 0.0, STANDING);
+        assert!(hidden_by_fog(&low, 1.0), "in the fog");
+        assert!(!hidden_by_fog(&low, 0.0), "clear air");
+        let high = Target {
+            feet: Vec3::new(PERIMETER_X - 99.0, 80.0, 0.0),
+            ..low
+        };
+        assert!(!hidden_by_fog(&high, 1.0), "too high for the fog to settle");
+        let deer = Target { who: None, ..low };
+        assert!(
+            !hidden_by_fog(&deer, 1.0),
+            "a creature keeps the fog's odds"
+        );
+        let arthur = Target {
+            who: Some(Who::Arthur),
+            ..low
+        };
+        assert!(!hidden_by_fog(&arthur, 1.0), "Arthur keeps the fog's odds");
+    }
+
+    /// A gun with the trespassing stalker locked, one step of `aim_turrets` in air of `fog`.
+    fn aim_at_the_stalker(fog: f32) -> Turret {
+        use super::super::{Effects, Gun};
+
+        let noon = WorldClock::at(12.0);
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(noon)
+            .insert_resource(Weather {
+                fog,
+                ..gt_atmos::Atmos::default().weather(&noon)
+            })
+            .insert_resource(Terrain::new())
+            .add_systems(Update, aim_turrets);
+        let feet = Vec3::new(PERIMETER_X - 99.0, 0.0, 0.0);
+        let body = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Locomotion::default(),
+                Trespasser,
+                Transform::from_translation(feet),
+            ))
+            .id();
+        let placeholder = Entity::PLACEHOLDER;
+        let effects = Effects {
+            beam: placeholder,
+            spot: placeholder,
+            flash: placeholder,
+        };
+        let mut gun = Turret::new(Gun::Gatling, MUZZLE, 0.0, effects);
+        gun.lock = Some(Lock::new(Target {
+            entity: body,
+            feet,
+            radius: STALKER_RADIUS,
+            height: STANDING,
+            facing: Quat::IDENTITY,
+            who: Some(Who::Stalker),
+        }));
+        let gun = app.world_mut().spawn(gun).id();
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        app.update();
+        app.world_mut()
+            .entity_mut(gun)
+            .take::<Turret>()
+            .expect("the gun")
+    }
+
+    #[test]
+    fn a_gun_keeps_the_stalker_locked_in_clear_air_and_lets_them_go_in_the_fog() {
+        assert!(
+            aim_at_the_stalker(0.0).lock.is_some(),
+            "clear air keeps the lock"
+        );
+        assert!(
+            aim_at_the_stalker(1.0).lock.is_none(),
+            "a trespasser in the fog is let go"
+        );
     }
 
     #[test]

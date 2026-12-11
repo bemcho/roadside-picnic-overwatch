@@ -1777,13 +1777,21 @@ the stalker stands still.
   feet and its height: the stalker 1.8 m standing, 0.5 m crawling or prone, a
   creature 0.6 × its size. From 10 m up the beam clears a standing stalker
   until the last ~17% of its reach and a crawler until the last ~5%.
-  *Fog:* a body standing in the ground fog (`ground_fog::in_ground_fog`: the
+  *Fog:* a creature or Arthur standing in the ground fog (`ground_fog::in_ground_fog`: the
   fog tendency, the weather's or the night's, at least 0.35, on ground low
   enough for the fog to settle half, below about 32 m) is seen on only 60% of
   the beam's passes over it (`SEEN_IN_FOG`): one roll per pass, a miss
-  remembered until the beam leaves the body. A locked target walking into
-  the fog is kept. The rule follows the fog pass's inputs, not its drifting
-  banks and clear patches, which live only on the GPU.
+  remembered until the beam leaves the body. A locked one walking into
+  the fog is kept. The trespassing stalker is different: covered by that
+  fog they are not a target at all (`scan::hidden_by_fog`, applied to the
+  target list each frame): no beam finds them, no gun engages them, and a
+  gun that had them locked lets them go the frame they step into it (the barrels spin down and
+  the scan resumes, as for any lost target). They are a target again the
+  frame they leave it. A burst already fired kills no one: only a locked
+  target's `hits` do. The rule follows the fog pass's inputs, not its drifting
+  banks and clear patches, which live only on the GPU. Tests
+  `the_fog_hides_the_trespassing_stalker_but_not_a_creature_or_arthur` and
+  `a_gun_keeps_the_stalker_locked_in_clear_air_and_lets_them_go_in_the_fog`.
   *Targets:* ground creatures (wildlife and mutants, not birds) in the Zone,
   and the stalker only as a `Trespasser`: crossing from Harmont into the Zone
   on foot within 10 m of the crawl hole marks them; the Institute gate, the
