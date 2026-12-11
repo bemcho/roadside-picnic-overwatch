@@ -815,7 +815,10 @@ mod tests {
             .init_resource::<ButtonInput<MouseButton>>()
             .insert_resource(Terrain::new())
             .insert_resource(crate::world::new_survey())
-            .add_plugins(cutscene::ScenesPlugin)
+            .add_plugins((
+                crate::player::controls::test_actions(),
+                cutscene::ScenesPlugin,
+            ))
             .add_systems(Update, cue_cutscene);
         let world = app.world_mut();
         world.spawn((PlayerCamera, Transform::default()));

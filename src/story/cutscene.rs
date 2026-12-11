@@ -18,6 +18,9 @@ use gt_cutscene::{
     CutsceneSystems, Outcome, PlayCutscene, SkipCutscene, StopCutscene,
 };
 
+use gt_settings::{Actions, Binding, Bindings, SettingsSystems};
+
+use crate::player::controls::GameAction;
 use crate::player::{
     MoveOrder, OrbitCamera, OrbitView, Player, PlayerCamera, Respawn, ViewRoam, recall,
 };
@@ -29,8 +32,9 @@ use super::Epilogue;
 
 pub(super) use gt_cutscene::Mark;
 
-/// Keys a cut scene leaves to the player: playtest quit, mute, save.
-const KEPT: [KeyCode; 3] = [KeyCode::F12, KeyCode::KeyN, KeyCode::F5];
+/// Fixed keys a cut scene leaves to the player: playtest quit and save.
+/// The mute action is kept separately, by its current binding.
+const KEPT: [KeyCode; 2] = [KeyCode::F12, KeyCode::F5];
 /// How fast the colour drains, per second.
 const DRAIN_RATE: f32 = 1.2;
 /// How far the view dims once fully drained, in stops.
@@ -160,6 +164,7 @@ impl Plugin for ScenesPlugin {
                 // just as a scene began.
                 swallow_input
                     .after(InputSystems)
+                    .after(SettingsSystems::Apply)
                     .in_set(InputCapture)
                     .run_if(playing())
                     .run_if(running()),
@@ -219,10 +224,15 @@ fn begin_cutscene(
     mut commands: Commands,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
+    bindings: Res<Bindings<GameAction>>,
+    mut actions: ResMut<Actions<GameAction>>,
     mut orders: Query<&mut MoveOrder, With<Player>>,
     cameras: Query<Entity, With<PlayerCamera>>,
 ) {
-    take_input(&mut keys, &mut mouse);
+    take_input(&mut keys, &mut mouse, bindings.binding(GameAction::Mute));
+    // PreUpdate already sampled the raw input; drop its held and edge states
+    // too, before any of the gameplay readers run in Update.
+    *actions = Actions::default();
     for mut order in &mut orders {
         order.cancel();
     }
@@ -263,26 +273,39 @@ fn end_cutscene(
 fn swallow_input(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
+    bindings: Res<Bindings<GameAction>>,
     mut skips: MessageWriter<SkipCutscene>,
 ) {
     if keys.any_just_pressed([KeyCode::Escape, KeyCode::Enter]) {
         skips.write(SkipCutscene);
     }
-    take_input(&mut keys, &mut mouse);
+    take_input(&mut keys, &mut mouse, bindings.binding(GameAction::Mute));
 }
 
-/// Resets every key but the kept ones, and every mouse button.
-fn take_input(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInput<MouseButton>) {
+/// Resets every input except the fixed exemptions and the bound mute action.
+fn take_input(
+    keys: &mut ButtonInput<KeyCode>,
+    mouse: &mut ButtonInput<MouseButton>,
+    mute: Binding,
+) {
     let swallowed: Vec<KeyCode> = keys
         .get_pressed()
         .chain(keys.get_just_released())
-        .filter(|key| !KEPT.contains(key))
+        .filter(|key| !KEPT.contains(key) && mute != Binding::Key(**key))
         .copied()
         .collect();
     for key in swallowed {
         keys.reset(key);
     }
-    mouse.reset_all();
+    let swallowed: Vec<MouseButton> = mouse
+        .get_pressed()
+        .chain(mouse.get_just_released())
+        .filter(|button| mute != Binding::Mouse(**button))
+        .copied()
+        .collect();
+    for button in swallowed {
+        mouse.reset(button);
+    }
 }
 
 /// The camera a shot moves, grades and takes indoors.
@@ -405,6 +428,7 @@ mod tests {
     use bevy::state::app::StatesPlugin;
 
     use super::*;
+    use crate::player::controls::{TestActions, test_actions};
     use crate::states::AppState;
     use crate::ui::tests::{displayed, hud_app};
 
@@ -425,6 +449,10 @@ mod tests {
 
     /// The glue over the real reel, with one camera and no scene yet.
     fn scene_app() -> App {
+        scene_app_with_actions(test_actions())
+    }
+
+    fn scene_app_with_actions(controls: TestActions) -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(AppState::InGame)
@@ -434,7 +462,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .add_message::<Respawn>()
-            .add_plugins(ScenesPlugin);
+            .add_plugins((controls, ScenesPlugin));
         app.world_mut().spawn((PlayerCamera, Transform::default()));
         app.update();
         app
@@ -520,6 +548,7 @@ mod tests {
         app.add_message::<SkipCutscene>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins(test_actions())
             .add_systems(Update, swallow_input);
         for skip in [KeyCode::Escape, KeyCode::Enter] {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
@@ -533,6 +562,91 @@ mod tests {
             let mut skips = app.world_mut().resource_mut::<Messages<SkipCutscene>>();
             assert_eq!(skips.drain().count(), 1, "{skip:?}");
         }
+    }
+
+    #[test]
+    fn cutscene_entry_clears_cached_gameplay_actions() {
+        let mut app = scene_app();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyT);
+        app.update();
+        assert!(
+            app.world()
+                .resource::<Actions<GameAction>>()
+                .pressed(GameAction::TimeLapse),
+            "time lapse works before the scene"
+        );
+
+        cue(&mut app);
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.clear(); // T remains held, while F and G are new presses.
+        keys.press(KeyCode::KeyF);
+        keys.press(KeyCode::KeyG);
+        app.update();
+        assert_eq!(scene_state(&app), CutScene::Playing);
+        let actions = app.world().resource::<Actions<GameAction>>();
+        for action in [GameAction::TimeLapse, GameAction::Interact, GameAction::Nut] {
+            assert!(!actions.pressed(action), "{action:?} leaked a hold");
+            assert!(!actions.just_pressed(action), "{action:?} leaked a press");
+            assert!(
+                !actions.just_released(action),
+                "{action:?} leaked a release"
+            );
+        }
+    }
+
+    #[test]
+    fn cutscene_keeps_rebound_mute_not_the_old_key() {
+        use gt_settings::Rebind;
+
+        use crate::audio::{AudioMode, toggle_mute};
+
+        let controls = test_actions();
+        let file = controls.file().to_owned();
+        let mut app = scene_app_with_actions(controls);
+        app.init_resource::<AudioMode>()
+            .add_systems(Update, toggle_mute);
+        cue(&mut app);
+        app.update();
+        app.update();
+        assert_eq!(scene_state(&app), CutScene::Playing);
+
+        // The capture must use the current binding, even on the frame a
+        // rebind is applied. The old mute key now means Throw Nut.
+        for (action, binding) in [
+            (GameAction::Mute, Binding::Key(KeyCode::KeyB)),
+            (GameAction::Nut, Binding::Key(KeyCode::KeyN)),
+        ] {
+            app.world_mut().write_message(Rebind { action, binding });
+        }
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyB);
+        keys.press(KeyCode::KeyN);
+        app.update();
+        assert!(*app.world().resource::<AudioMode>() == AudioMode::Muted);
+        let actions = app.world().resource::<Actions<GameAction>>();
+        assert!(actions.just_pressed(GameAction::Mute));
+        assert!(!actions.just_pressed(GameAction::Nut));
+        assert!(!actions.pressed(GameAction::Nut));
+
+        // Mouse bindings are also supported; the spare mouse button can
+        // unmute, but ordinary scene clicks are still swallowed.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut().write_message(Rebind {
+            action: GameAction::Mute,
+            binding: Binding::Mouse(MouseButton::Back),
+        });
+        let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        mouse.press(MouseButton::Back);
+        mouse.press(MouseButton::Left);
+        app.update();
+        assert!(*app.world().resource::<AudioMode>() == AudioMode::Audible);
+        let mouse = app.world().resource::<ButtonInput<MouseButton>>();
+        assert!(!mouse.pressed(MouseButton::Left));
+        let _ = std::fs::remove_file(file);
     }
 
     #[test]
@@ -660,7 +774,7 @@ mod tests {
             mut keys: ResMut<ButtonInput<KeyCode>>,
             mut mouse: ResMut<ButtonInput<MouseButton>>,
         ) {
-            take_input(&mut keys, &mut mouse);
+            take_input(&mut keys, &mut mouse, Binding::Key(KeyCode::KeyN));
         }
 
         let mut app = App::new();

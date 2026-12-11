@@ -69,7 +69,7 @@ Esc pauses the game: a list (`ui/pause.rs`, a `gt_settings` dialog in Roadside's
 Load on the web, which keeps no saves), moved through with Up/Down and picked with Enter or
 a click. Settings opens the settings screen (`ui/settings.rs`, through `gt_settings`) over the
 paused game: Display, Audio (Master and Effects) and Graphics, its volumes live and written at
-once while the display, the preset and the bindings wait for Apply (its Controls tab lists the core actions of `player/controls.rs` in three groups, On foot, View and In a vehicle; the reserved keys of the menus cannot be bound); Esc closes it to the pause
+once while the display, the preset and the bindings wait for Apply (its Controls tab lists the core actions of `player/controls.rs` in three groups, On foot, View and In a vehicle; foot and vehicle movement can share keys, but all other actions conflict with both groups, and a swap is allowed only when the resulting bindings are valid; fixed menu, modifier, Chapter 4 order and testing keys, digits, and the three main mouse buttons are reserved and cannot be bound, except that 2 remains available only for forward roll and 3 only for back roll); Esc closes it to the pause
 list without resuming. While it is up the pause list's words and buttons, and the start screen's
 list when it is opened from there, are hidden under it from the frame the screen opens and come
 back as they were, the row that opened it still lit, on the frame it closes; the pause's dim
@@ -3734,7 +3734,8 @@ the stalker stands still.
   9 s after each stage begins, Red's line (all in `ui/text.rs`); it hides
   during cut scenes and goes once the chapter is done. Kirill and Tender are
   `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `move_crew` keeps and a
-  `death_rig` on their models), so the anomalies judge them as anyone: one taking
+  `gt_anim::OverlayRig` from `death_rig(Rig::Stalker)` on their models), so the
+  anomalies judge them as anyone: one taking
   either plays their death motion, the splash names them ("KIRILL IS GONE") and
   the respawn restarts the chapter with both whole. Only Kirill's brush with the
   Garage's cobweb (`GARAGE_COBWEB`, placement row 10, over the canisters) is
@@ -3817,8 +3818,12 @@ the stalker stands still.
   are constants in `evening.rs`. Every part begins on a cut (tested). While a scene
   plays (`CutScene::Playing`, a sub-state of `InGame`) the follow camera
   stands aside, the stalker's order is cancelled and every key and click is
-  swallowed in `PreUpdate` but F12, N and F5 (F5 opens no save list during
-  a scene: press it again after); Esc or Enter skips; the HUD and
+  swallowed in `PreUpdate` but F12, F5 and the current Mute binding
+  (N by default, or a rebound key or button). The swallow runs after settings
+  apply changes and before actions read them. On entry, after the actions have
+  already sampled the keyboard, `begin_cutscene` also resets the action snapshot
+  (both held keys and edges). F5 opens no save list during
+  a scene: press it again after; Esc or Enter skips; the HUD and
   the story panel hide behind 11% and 15% letterbox bars, captions in the
   lower one. The `ViewFocus` follows the shot's look point, so the place
   streams in (the epilogue's cards cover the Borscht's). A `Respawn` ends a
@@ -4513,7 +4518,7 @@ the stalker stands still.
   knees, face down (2.4 s); Shimmer, drawn out 3× along the heading (1.5 s); Jelly,
   sunk 1.2 m with soft legs (2.5 s); Slump, heart failure's buckle and fold (1.2 s).
   A body already lying is not toppled again. Each mortal model carries a
-  `death_rig(Rig)` (a `gt_anim::OverlayRig`): `Rig::Stalker` names the bones as `tools/rig_stalker.py` does
+  `gt_anim::OverlayRig` made by `death_rig(Rig)`: `Rig::Stalker` names the bones as `tools/rig_stalker.py` does
   (Red, and the scientist and factory worker that Kirill and Tender wear),
   `Rig::Humanoid` as its `HUMANOID_BONES` (Arthur's construction worker; its chest
   role is `Chest`, under `UpperChest`). The roles are tagged when the scene is ready;

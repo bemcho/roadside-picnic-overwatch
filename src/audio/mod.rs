@@ -281,7 +281,7 @@ fn start_ambience(
     }
 }
 
-fn toggle_mute(
+pub(crate) fn toggle_mute(
     actions: Res<Actions<GameAction>>,
     mut mode: ResMut<AudioMode>,
     mut sinks: Query<&mut AudioSink>,

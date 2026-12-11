@@ -2011,14 +2011,19 @@ and its tiles are seamless (tested in the crate).
 ## How to add a key
 
 A key the player may rebind is an action: add a `GameAction` variant and one row of `TABLE` in `player/controls.rs`
-(group, file name, label from `ui/text.rs`, today's key; a default may not be a reserved key, and keys clash only
-within a group), then read it in the system with `Res<Actions<GameAction>>` (`just_pressed`, `pressed`). A system that
+(group, file name, label from `ui/text.rs`, today's key; a default may not be a key reserved for that action). Use `row` for
+mode-specific movement and `concurrent` for actions that must not share a key with either mode. The latter
+adds both movement groups as conflict scopes with `also_conflicts_with`, without changing its screen heading.
+A swap is refused if more than one conflicting holder exists or the exchanged key is invalid. Then read it in the system with `Res<Actions<GameAction>>` (`just_pressed`, `pressed`). A system that
 takes the press from the ones after it calls `actions.consume(..)` (it takes `ResMut`) in place of
 `ButtonInput::clear_just_pressed`, and a key another reader takes raw (the digits) hides its press from the actions
 bound to it with `controls::consume_key`. The actions are read in `PreUpdate` after `InputCapture`, so a note or a
-cut scene that takes the keyboard hides the keys from them too; a system that reads a `KeyboardInput` event orders
+cut scene that takes the keyboard hides the keys from them too. The cut scene
+keeps the current Mute binding, after `SettingsSystems::Apply`. A cut scene entering after `PreUpdate`
+resets the cached actions as well in `begin_cutscene`, before gameplay reads them. A system that reads a `KeyboardInput` event orders
 itself `.after(SettingsSystems::Actions)`. A headless test app that runs a system reading actions adds
-`controls::test_actions()`. A key that stays raw (a modifier, a digit, a typed key) is listed in `controls.rs`' header.
+`controls::test_actions()`. Fixed keyboard and pointer controls must be reserved in `controls.rs`. The map and rescue menu own the digits;
+`reserve_except` lets only forward roll use 2 and only back roll use 3.
 Name it in `controls_hint` (`ui/text.rs`), which still spells the default keys.
 
 ## How to add gameplay events
