@@ -375,6 +375,10 @@ mod tests {
             .binding(action)
     }
 
+    fn snapshot(app: &App) -> [Binding; TODAYS.len()] {
+        TODAYS.map(|(action, _)| binding(app, action))
+    }
+
     fn actions(app: &App) -> &Actions<GameAction> {
         app.world().resource::<Actions<GameAction>>()
     }
@@ -409,6 +413,35 @@ mod tests {
             assert_eq!(binding(&app, action), Binding::Key(key), "{action:?}");
         }
         assert_eq!(TABLE.len(), TODAYS.len());
+    }
+
+    #[test]
+    fn defaults_are_distinct_in_each_conflict_scope() {
+        let (app, _) = app();
+        let bindings = app.world().resource::<Bindings<GameAction>>();
+        for scope in [text::CONTROLS_FOOT, text::CONTROLS_VIEW, text::CONTROLS_CAR] {
+            let mut seen = Vec::new();
+            for row in &TABLE {
+                if row.group == scope || (row.both_modes && scope != text::CONTROLS_VIEW) {
+                    let key = bindings.binding(row.action);
+                    assert!(!seen.contains(&key), "{scope}: duplicate {key:?}");
+                    seen.push(key);
+                }
+            }
+        }
+        // Extra scopes do not change the Controls tab's display headings.
+        for (bound, row) in bindings.iter().zip(&TABLE) {
+            assert_eq!(bound.group, row.group, "{}", row.name);
+        }
+        for (foot, car) in [
+            (Forward, DriveForward),
+            (Back, DriveBack),
+            (Left, DriveLeft),
+            (Right, DriveRight),
+            (Jump, Brake),
+        ] {
+            assert_eq!(binding(&app, foot), binding(&app, car));
+        }
     }
 
     #[test]
@@ -490,25 +523,30 @@ mod tests {
     #[test]
     fn only_the_respective_rolls_may_use_two_and_three() {
         let (mut app, file) = app();
-        for (action, default) in TODAYS {
-            for (roll, digit) in [(RollForward, KeyCode::Digit2), (RollBack, KeyCode::Digit3)] {
+        for (roll, digit) in [(RollForward, KeyCode::Digit2), (RollBack, KeyCode::Digit3)] {
+            // A swap must not move the reserved digit to the other action.
+            let defaults = snapshot(&app);
+            rebind(&mut app, roll, KeyCode::Space);
+            assert_eq!(snapshot(&app), defaults);
+            for (action, _) in TODAYS {
                 if action != roll {
                     rebind(&mut app, action, digit);
-                    assert_eq!(binding(&app, action), Binding::Key(default), "{action:?}");
+                    assert_eq!(snapshot(&app), defaults, "{action:?}, {digit:?}");
                 }
             }
-        }
-        // A swap must not move the reserved digit to the other action.
-        rebind(&mut app, RollForward, KeyCode::Space);
-        assert_eq!(binding(&app, RollForward), Binding::Key(KeyCode::Digit2));
-        assert_eq!(binding(&app, Jump), Binding::Key(KeyCode::Space));
-        // The exemption still lets the player move a roll to a free key,
-        // then restore its own digit.
-        for (roll, digit) in [(RollForward, KeyCode::Digit2), (RollBack, KeyCode::Digit3)] {
+
+            // The digit remains reserved even when nobody holds it.
             rebind(&mut app, roll, KeyCode::KeyB);
             assert_eq!(binding(&app, roll), Binding::Key(KeyCode::KeyB));
+            let with_roll_rebound = snapshot(&app);
+            for (action, _) in TODAYS {
+                if action != roll {
+                    rebind(&mut app, action, digit);
+                    assert_eq!(snapshot(&app), with_roll_rebound, "{action:?}, {digit:?}");
+                }
+            }
             rebind(&mut app, roll, digit);
-            assert_eq!(binding(&app, roll), Binding::Key(digit));
+            assert_eq!(snapshot(&app), defaults);
         }
         let _ = std::fs::remove_file(file);
     }
@@ -535,6 +573,30 @@ mod tests {
         assert_eq!(binding(&app, RollBack), Binding::Key(KeyCode::Digit3));
         assert_eq!(binding(&app, DriveForward), Binding::Key(KeyCode::KeyW));
         assert_eq!(binding(&app, RollLeft), Binding::Key(KeyCode::KeyQ));
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn stored_digits_stay_reserved_when_the_rolls_are_rebound() {
+        let plugin = test_actions();
+        let file = plugin.file().to_owned();
+        std::fs::write(
+            &file,
+            "keys.roll_forward = KeyB\nkeys.roll_back = KeyY\n\
+             keys.drive_forward = Digit2\nkeys.roll_left = Digit3\n",
+        )
+        .expect("write stored bindings");
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, plugin));
+        app.update();
+        for (action, key) in [
+            (RollForward, KeyCode::KeyB),
+            (RollBack, KeyCode::KeyY),
+            (DriveForward, KeyCode::KeyW),
+            (RollLeft, KeyCode::KeyQ),
+        ] {
+            assert_eq!(binding(&app, action), Binding::Key(key), "{action:?}");
+        }
         let _ = std::fs::remove_file(file);
     }
 
@@ -580,39 +642,29 @@ mod tests {
     #[test]
     fn actions_that_can_accompany_movement_never_share_its_key() {
         let (mut app, file) = app();
-        // Foot and car movement can share W and Space. An action that can
-        // accompany either cannot share with even one of those readers.
-        let movement = [
-            Forward,
-            Back,
-            Left,
-            Right,
-            Jump,
-            RollLeft,
-            RollRight,
-            RollForward,
-            RollBack,
-            DriveForward,
-            DriveBack,
-            DriveLeft,
-            DriveRight,
-            Brake,
-        ];
+        // The movement defaults each have two holders. Neither holder can
+        // be swapped with a concurrent action without leaving a clash.
+        let before = snapshot(&app);
         let concurrent = [
             Interact, Rescue, Throw, Drop, Inventory, Nut, Prop, Lamp, Map, FreeCamera, Follow,
             Mute, TimeLapse,
         ];
         for action in concurrent {
-            for key in [KeyCode::KeyW, KeyCode::Space] {
+            for key in [
+                KeyCode::KeyW,
+                KeyCode::KeyS,
+                KeyCode::KeyA,
+                KeyCode::KeyD,
+                KeyCode::Space,
+            ] {
                 rebind(&mut app, action, key);
-                for other in movement {
-                    assert_ne!(
-                        binding(&app, action),
-                        binding(&app, other),
-                        "{action:?} and {other:?}"
-                    );
-                }
+                assert_eq!(snapshot(&app), before, "{action:?}, {key:?}");
             }
+        }
+        // Refuse the reverse swap, too, whichever movement mode requests it.
+        for action in [Forward, DriveForward] {
+            rebind(&mut app, action, KeyCode::KeyF);
+            assert_eq!(snapshot(&app), before, "{action:?}");
         }
         let _ = std::fs::remove_file(file);
     }
@@ -630,10 +682,9 @@ mod tests {
         // The return to W would let a later swap put a view action on
         // a key that was still held by the other movement mode.
         rebind(&mut app, DriveForward, KeyCode::KeyW);
+        let before = snapshot(&app);
         rebind(&mut app, DriveForward, KeyCode::KeyO);
-        assert_ne!(binding(&app, DriveForward), binding(&app, Lamp));
-        assert_ne!(binding(&app, Forward), binding(&app, Lamp));
-        assert_eq!(binding(&app, Forward), Binding::Key(KeyCode::KeyW));
+        assert_eq!(snapshot(&app), before);
         let _ = std::fs::remove_file(file);
     }
 
@@ -662,6 +713,35 @@ mod tests {
             assert_eq!(binding(&app, action), Binding::Key(key), "{action:?}");
         }
         let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn stored_interact_clashes_even_with_just_one_movement_mode() {
+        for (moved, stored) in [
+            (Forward, "keys.forward = KeyB\nkeys.interact = KeyW\n"),
+            (
+                DriveForward,
+                "keys.drive_forward = KeyB\nkeys.interact = KeyW\n",
+            ),
+        ] {
+            let plugin = test_actions();
+            let file = plugin.file().to_owned();
+            std::fs::write(&file, stored).expect("write stored bindings");
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, plugin));
+            app.update();
+            // The invalid shared scope falls back; the other movement
+            // scope keeps its independent, valid customization.
+            for (action, default) in TODAYS {
+                let expected = if action == moved {
+                    KeyCode::KeyB
+                } else {
+                    default
+                };
+                assert_eq!(binding(&app, action), Binding::Key(expected), "{action:?}");
+            }
+            let _ = std::fs::remove_file(file);
+        }
     }
 
     /// Reads `Interact` the way the stash locker does, then consumes it.
