@@ -426,7 +426,7 @@ mod tests {
             .spawn(Transform::from_translation(at).with_rotation(turned))
             .id();
         let living = app.world_mut().spawn(Transform::default()).id();
-        let motion = DeathMotion::Lightning;
+        let motion = DeathMotion::Ghost;
         app.world_mut().entity_mut(body).insert(Dying {
             motion,
             t0: 0.25,
@@ -440,7 +440,7 @@ mod tests {
         let now = pose(motion, 0.5);
         assert_eq!(written.frame, turned.inverse() * Quat::from_rotation_y(0.4));
         assert_eq!((written.offset, written.turn), (now.offset, now.turn));
-        assert!(written.keeps_lie, "lightning topples its body");
+        assert!(written.keeps_lie, "a ghost topples its body");
         for role in BoneRole::ALL {
             assert_eq!(written.role(role), now.bone(role), "{role:?}");
         }
