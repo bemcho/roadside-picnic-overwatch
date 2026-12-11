@@ -771,7 +771,10 @@ load lists and the pause list with its quit question run on its dialogs
 choice does); `gt_save` gives the slot rows (`SlotRow`, `save_rows`,
 `load_rows`) and the dates (`civil_date`); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `DialogSystems::Keys`,
-`audio::toggle_mute` and `states::toggle_pause`); `gt_camera` owns the orbit
+`audio::toggle_mute` and `states::toggle_pause`) and keeps a floating panel off marked text
+(`Floating`, `KeepClear`, `KeepClearPlugin`: the hover tooltip steps clear of the HUD's
+notices and controls hint; `ui/tooltip.rs` keeps the layout and the words, `ui/mod.rs` the
+gap and the open map's gate); `gt_camera` owns the orbit
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
 writes); `gt_npc` steers the guards' beats and Arthur's trail
 (`player/` keeps their motors, gaits and orders); `gt_map` owns the M map's
@@ -818,7 +821,7 @@ primed.
 `gt_settings` also says when a menu's focus moved (`MenuMoved`, from its dialogs and its settings screen) and plays it
 (`MenuSounds`, `MenuSoundPlugin`, `MenuSoundSystems`): `audio/menu.rs` registers the two clips, puts the plugin on the
 effects channel and holds `MenuSoundSystems` while `AudioMode` is `Muted`; the lists that do not use the crate's
-key scheme write `MenuMoved` themselves (`ui/inventory.rs`' `choose_thing`, `ui/map_input.rs`' `tick_pen_colour`). `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
+key scheme write `MenuMoved` themselves (`ui/inventory.rs`' `choose_thing`, `ui/map_input.rs`' `tick_pen_colour`). `gt_sound` is `ears` and the distance law's curve (`gain_with_floor`; `audio/falloff.rs` keeps the `Reach` classes and the 1 m floor).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all twenty `rev`s together, run

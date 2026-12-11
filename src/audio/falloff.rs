@@ -62,28 +62,19 @@ impl Reach {
     }
 
     /// Meters inside which the sound is at full strength, the law's floor
-    /// (never under 1 m).
+    /// (never under 1 m). The law itself takes only the 1 m
+    /// (`gt_sound::gain_with_floor`), so this is read by the tests alone.
+    #[cfg(test)]
     pub(super) fn floor(self) -> f32 {
-        (self.metres() / FLOOR_SHARE).max(1.0)
+        (self.metres() / gt_sound::FLOOR_SHARE).max(1.0)
     }
 }
 
-/// A reach's floor is this share of it.
-const FLOOR_SHARE: f32 = 8.0;
-/// The cut-off takes the last 30% of the reach.
-const CUT_SHARE: f32 = 0.3;
-
 /// Loudness (0 to 1) of a sound of class `reach` heard from `distance`
-/// meters: inverse distance beyond the class's floor, eased smoothly to 0 at
-/// the reach, so it falls monotonely and never ends in a cliff.
+/// meters: `gt_sound`'s law, with the full-strength floor never under 1 m
+/// (the short reaches of the small anomalies).
 pub(super) fn gain(distance: f32, reach: Reach) -> f32 {
-    let (floor, end) = (reach.floor(), reach.metres());
-    if distance >= end {
-        return 0.0;
-    }
-    let inverse = floor / distance.max(floor);
-    let t = ((distance / end - (1.0 - CUT_SHARE)) / CUT_SHARE).clamp(0.0, 1.0);
-    inverse * (1.0 - t * t * (3.0 - 2.0 * t))
+    gt_sound::gain_with_floor(distance, reach.metres(), 1.0)
 }
 
 /// The spatial scale that leaves the loudness to [`gain`]: the engine's own
@@ -132,44 +123,6 @@ mod tests {
         Reach::Rotor,
         Reach::Within(15.0),
     ];
-
-    #[test]
-    fn every_class_is_full_at_one_meter_and_gone_at_its_reach() {
-        for reach in CLASSES {
-            assert_eq!(gain(1.0, reach), 1.0, "{reach:?} at 1 m");
-            assert_eq!(gain(reach.metres(), reach), 0.0, "{reach:?} at its reach");
-            assert_eq!(gain(reach.metres() * 3.0, reach), 0.0, "{reach:?} past it");
-            let middle = gain(reach.metres() * 0.5, reach);
-            assert!(
-                (0.05..0.5).contains(&middle),
-                "{reach:?} at half its reach is {middle}"
-            );
-        }
-    }
-
-    #[test]
-    fn loudness_falls_strictly_beyond_the_floor_and_never_rises() {
-        for reach in CLASSES {
-            let end = reach.metres();
-            let mut last = gain(0.0, reach);
-            for step in 1..=400 {
-                let now = gain(end * step as f32 / 400.0, reach);
-                assert!(now <= last, "{reach:?} rises at step {step}");
-                if end * step as f32 / 400.0 > reach.floor() && now > 0.0 {
-                    assert!(now < last, "{reach:?} does not fall at step {step}");
-                }
-                last = now;
-            }
-        }
-    }
-
-    #[test]
-    fn the_cut_off_is_smooth_not_a_cliff() {
-        for reach in CLASSES {
-            let end = reach.metres();
-            assert!(gain(end - 0.01 * end, reach) < 0.01, "{reach:?}");
-        }
-    }
 
     #[test]
     fn an_anomalys_main_voice_carries_3_m_for_xs_to_25_m_for_xxl() {

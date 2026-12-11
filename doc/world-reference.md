@@ -31,7 +31,8 @@ The things inside it (the exhibits, the locker, the car, the loose props)
 keep their tooltips, another building's is never hidden by the rule, and from
 outside the hall names itself as before. The rule is a table, so a building
 added to it hides its own balloon from inside.
-With the map closed, the hover box is clamped to the window and stays
+With the map closed, the hover box (`gt_hud`'s `Floating` panel, over the
+`KeepClear` HUD text) is clamped to the window and stays
 at the pointer when it clears the visible prompt, notice and controls-hint
 text (including shadows). Otherwise it moves to the nearest clear position,
 preferring an 8 logical-pixel gap where room allows. It can fit beside or
@@ -4314,7 +4315,7 @@ the stalker stands still.
   Playback follows the system's default audio output.
   *Distance law* (`audio/falloff.rs`): every positional sound (creatures,
   guns, blasts, nuts, anomaly cues and hums, rotors) gets its loudness from one
-  pure function, `gain(distance, Reach)`: inverse distance beyond a floor of an
+  pure function, `gain(distance, Reach)` (`gt_sound::gain_with_floor` with a 1 m floor): inverse distance beyond a floor of an
   eighth of the class's reach (at least 1 m, gain 1 inside), times a smoothstep
   cut over the last 30% of the reach, so it falls monotonely and is exactly 0 at
   the reach. The distance is `falloff::distance(ears, source)`: ground plane plus
@@ -4331,7 +4332,7 @@ the stalker stands still.
   (hums, a bald's slam, a ghost's gust, a bolt's crack, the tells' pops and
   crackles) uses `Reach::Within(m)` by its size class, 3 to 25 m from its edge. Before, each
   class had its own near/far and a squared linear fade; pinned in `cargo test`
-  (`falloff::tests`).
+  (`falloff::tests`; `audio/gain_trace.rs` pins every class's curve bit for bit).
   *Footsteps* (`audio/footsteps.rs` maps each `Footing` to a stock `gt_synth::Surface`; `gt_synth::footstep` makes the clips) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each
   synthesized for walking, running and crawling (24 clips), half as loud as the

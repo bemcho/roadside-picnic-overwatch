@@ -36,12 +36,8 @@ use gt_playtest::golden::{
 
 /// Everything the `gt_hud` swap rewrites: the placement function.
 mod adapter {
-    use bevy::prelude::*;
-
     /// Roadside's own placement before the swap; `gt_hud`'s since.
-    pub(super) fn clear_of(panel: Rect, occupied: &[Rect], screen: Vec2, gap: f32) -> Option<Rect> {
-        crate::ui::tooltip::clear_of_notices(panel, occupied, screen, gap)
-    }
+    pub(super) use gt_hud::clear_of;
 }
 
 /// The seeded cases after the hand-made ones.
