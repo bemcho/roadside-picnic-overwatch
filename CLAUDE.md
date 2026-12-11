@@ -391,9 +391,9 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `gt_surface`'s stock sets); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `src/surface/mod.rs` (the bake's entry), `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/sky.rs` (and `gt_atmos`), `world/mod.rs` |
-| Ground fog and clouds | `world/ground_fog.rs`, `ground_fog/`, `shaders/ground_fog.wesl` |
+| Ground fog and clouds (the pass, its library and the fog law are `gt_atmos`'s; Roadside keeps the field, the mist, the shroud and its fragment) | `world/ground_fog.rs`, `ground_fog/{field,trace}.rs`, `world/shroud.rs`, `shaders/ground_fog.wesl` (the fragment) |
 | Scenery (trees, rocks, reeds, tile streaming), tree falls | `world/{scenery,canopy,tree_fall}.rs` |
-| Plants (weeds, bushes, three LOD tiers) | `world/plants.rs`, `shaders/plant_wind.wesl`, `tools/build_far_plant_lods.py` |
+| Plants (weeds, bushes, three LOD tiers; the wind's bend is `gt_atmos`'s) | `world/plants.rs`, `shaders/plant_wind.wesl` (the vertex entry and the anomalies' fold), `tools/build_far_plant_lods.py` |
 | Vegetation (clusters at landmarks) | `world/trees.rs` |
 | Cordons (yard, Perimeter, gates, crawl hole, belts); the weathered cordon concrete in a procedural detail (per-panel tone and stains, the baked `concrete` grain, the weather) and Weathered paints (`Weatherable`, `PlainPaint`, the swap-and-restore, `shaders/weathering/common.wesl`); the abandoned vehicles' paint and rust (`HullMetal`, the vehicle looks in `world/dressing/kit.rs` and the yard's in `world/base.rs`) | `world/cordon.rs`, `world/weathering.rs`, `world/weathering/{shared,cordon,masonry,hull}.rs`, `shaders/weathering/{common,cordon,masonry,hull}.wesl`, `world/surface_sync.rs` |
 | Perimeter guns (laser scan, trespass, tracers, downed creatures) | `world/turrets.rs`, `turrets/{scan,fire,beam}.rs`, `wildlife/downed.rs`, `audio/guns.rs` |
@@ -747,6 +747,16 @@ the bone roles (`BoneRole`, `RoleNames`), the leg binding and the unseen-rig fre
 ground and the sky's light, with the sky's schedule (`AtmosPlugin`, `AtmosSystems::Sky`, `SkyCamera`);
 Roadside keeps its numbers (`world/sky.rs`: `atmos()`), the sky's spawn, the T key's rate, the camera's
 `SkyCamera` (taken off in the Borscht hall, `world/indoors.rs`) and every reader (`world/atmos_trace.rs` is the trace).
+`gt_atmos` also owns the ground fog's and the clouds' law (`FogLaw`, spelled out in `world/sky.rs` as `FOG`: when the fog
+gathers, how the sky lights it, how it drifts), the per-camera `GroundFog` uniform and its feed (`feed_ground_fog` in
+`AtmosSystems::Fog`, from the weather, the wind, the exposure, `DenseFog` and the game's `ViewGround`), the render pass
+(`AtmosPlugin::fog`: `FogPass`), its WESL library (`gt_atmos::plugin::fog::{types,noise,sample,light,layer,clouds}`, embedded
+in the crate: a library edit needs a rebuild) and the plants' wind bend (`WindBuffer`, `AtmosSystems::Bend`,
+`gt_atmos::plugin::fog::bend::bent`). Roadside keeps the fog field (`ground_fog/field.rs`, inserted as `FogField`), the
+Zone mist and the shroud in its own fragment (`shaders/ground_fog.wesl`, which imports the library; the shroud's survey is the
+crate's `FogOverlay`, the game's four lanes are the uniform's `extra`), `feed_zone_fog` (`ViewGround` and the mist's lanes), `in_ground_fog`, the
+distance fog and the vertex entry of the plants; `world/ground_fog/trace.rs` and the fog rows of `tests/terrain_shader.rs`
+(`fog_trace.csv`, `fog_shader_trace.csv`) are the golden traces.
 `gt_surface` owns the procedural surfaces' bake (noise, patterns, the seven stock sets, the `.npy` files), the WESL library
 (`gt_surface::plugin::{noise,filter,layers,wet}`), `SurfaceDetail` and its `SurfaceKey`, and the wetness input
 `SurfaceWater` with `water_stale`; Roadside keeps its materials and shaders, the maps and their encoder, the tier

@@ -928,7 +928,7 @@ sequenceDiagram
    (`:108-115`); its handle goes into `PreloadedAssets` (`:185`), so the splash
    waits for it like a file (inferred: that is why it is an asset at all).
 3. `spawn_world` (`world/mod.rs:405`) calls `landscape.upload`
-   (`landscape.rs:190`), inserts `GroundFogField` (`world/mod.rs:417`) and
+   (`landscape.rs:190`), inserts `gt_atmos::FogField` (`world/mod.rs`, the fog field's texture) and
    `Scenery`, and spawns everything under one `WorldRoot` (`landscape.rs:206`).
    Ground tiles are `NotShadowCaster` while they show the distant mesh.
 4. `stream_ground_detail` (`landscape.rs:50-88`) swaps **one** tile per frame
@@ -1118,7 +1118,7 @@ The fragment (`terrain.wesl:615-825`):
 8. **Fog** (`:809-821`): Bevy's `apply_fog` mixed in by
    `low_ground = 1 - smoothstep(fog_top - 0.7 x height, fog_top, p.y)`.
    `fog_top`/`fog_height` come from `follow_terrain_fog`
-   (`ground_fog.rs:238-254`), written only on a change of 0.25 or more
+   (`ground_fog.rs:177-195`), written only on a change of 0.25 or more
    (`terrain_material.rs:177-194`).
 
 **Why a masked distance fog.** It rolls the low ground into a cloud shelf while
@@ -1342,8 +1342,8 @@ full scan     uhd/ scene via GpuScans    the one nearest plant within 8 m
   (`:134-135`).
 - **Instancing.** "Plants sharing a model are drawn as one GPU instance batch"
   (`:611`); rocks and marsh props use the same trick.
-- **Wind** (`bend_plants`, `:233`) writes two `vec4`s, the wind now and a
-  frame ago, into a `ShaderBuffer` every plant material shares (binding 100,
+- **Wind** (`gt_atmos::bend_wind`, `AtmosSystems::Bend`) writes two `vec4`s, the wind now and a
+  frame ago, into the crate's `WindBuffer`, a `ShaderBuffer` every plant material shares (binding 100,
   `:114`); it runs while paused too, so the plants' motion settles. The
   material's `prepass_vertex_shader` is `plant_wind.wesl` as well: a
   motion-vector prepass (dormant: none runs today) bends each vertex again with last frame's wind
@@ -2537,10 +2537,11 @@ without directly emitting an impact.
 flowchart LR
     R["set_clock_rate"] --> C["advance_clock"] --> W["blow_wind"] --> L["light_the_sky"]
     L --> PL["sway_full_plants"] --> SV["survey_around_stalker"] --> OR["offer_rescue"]
-    OR --> GF["update_ground_fog"] --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
+    OR --> GF["feed_zone_fog (then gt_atmos feed_ground_fog, AtmosSystems::Fog)"] --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
 ```
 
-`bend_plants` runs after the set too, but paused as well. `update_ground_fog`
+`AtmosSystems::Bend` (the crate's `bend_wind`) runs after the sky too, but paused as well. The fog's feed
+(`AtmosSystems::Fog`, `feed_zone_fog` before it)
 must follow `light_the_sky`: it reads the exposure the sky just set, so the fog
 is lit for the same frame as everything else. `light_the_sky` lights only the
 cameras marked `SkyCamera`: the player's camera has it, `world/indoors.rs` takes
@@ -2579,16 +2580,16 @@ can't drift or desynchronise between systems, and time-lapse (T, 40x) is free.
 ```mermaid
 flowchart TD
     subgraph MAIN["Main world"]
-        GF["GroundFog component on the camera: 12 vec4"]
-        FF["GroundFogField: 513 x 513 Rgba16Float, 8 m texels"]
-        SM["ShroudMask: R8"]
+        GF["gt_atmos::GroundFog component on the camera: 17 vec4"]
+        FF["FogField: 513 x 513 Rgba16Float, 8 m texels"]
+        SM["FogOverlay (the shroud's mask): R8"]
     end
     subgraph RENDER["Render world"]
         EX["ExtractComponentPlugin, UniformComponentPlugin"]
         ER["ExtractResourcePlugin for the field and the mask"]
         IP["init_pipeline, RenderStartup"]
         SP["specialize_pipelines, Prepare"]
-        DR["draw_ground_fog node"]
+        DR["gt_atmos draw_ground_fog node"]
     end
     GF --> EX
     FF --> ER
@@ -2599,23 +2600,23 @@ flowchart TD
     DR --> POS["Core3d: after MainPass and render_sky, before EarlyPostProcess"]
 ```
 
-- **Where it sits.** `draw_ground_fog` runs in `Core3d` after the main pass
+- **Where it sits.** The crate's `draw_ground_fog` (`AtmosPlugin::fog`; `gt_atmos/src/plugin/fog.rs`) runs in `Core3d` after the main pass
   (opaque, `render_sky`, transparents) and before `EarlyPostProcess`, so bloom
   and tonemapping see the fog like any other light.
 - **Bindings.** Group 0 is the view's own mesh-view bind group, so the fog is
-  lit by the sun and moon through the view's lights (`render.rs:4`). Group 1
-  (`ground_fog.wesl:52-62`): 0 the `GroundFog` uniform, 1 the depth texture
-  (multisampled or not), 2-3 the fog field and its sampler, 4-5 the shroud mask
+  lit by the sun and moon through the view's lights. Group 1
+  (the library's `types` module): 0 the `GroundFog` uniform, 1 the depth texture
+  (multisampled or not), 2-3 the fog field and its sampler, 4-5 the overlay (the shroud mask)
   and its sampler.
 - **Draw.** One fullscreen triangle, blend `One, OneMinusSrcAlpha`
   (premultiplied), GPU span `ground_fog`, in the main pass's render area
-  (`render.rs:298`: `Viewport::from_viewport_and_override`, smaller under an
+  (`Viewport::from_viewport_and_override`, smaller under an
   upscaler's `MainPassResolutionOverride`; none runs today); the shader maps pixels to NDC through
   `view.main_pass_viewport`, so the fog meets the depth it reads.
 - **Failure mode.** If an extracted resource is missing the node returns
   without drawing: no panic, no fog.
 
-The WGSL (`ground_fog.wesl`):
+The WGSL: the library (`gt_atmos::plugin::fog`, items 1-2) and Roadside's fragment (`ground_fog.wesl`, items 3-5):
 
 1. **`march_ground_fog`**, up to 96 steps: jump to the fog ceiling, drop to the
    local fog top, take short steps through the layer with a jittered first step,
@@ -2634,7 +2635,7 @@ The WGSL (`ground_fog.wesl`):
 5. **Composite**: fog and clouds are ordered by the ray's direction (`ray.y`),
    so looking down shows fog over the clouds' shadow and looking up the reverse.
 
-**The fog field** (`GroundFogField`, built in the landscape task): 513^2 texels
+**The fog field** (`FogField`, built in the landscape task): 513^2 texels
 of 8 m over 4,096 m. Each texel stores the ground height as a coarse step plus a
 remainder, since a half float alone has too little precision at hundreds of
 metres; an affinity of 0.6 pulls fog into hollows; alpha marks Harmont, where
@@ -3660,7 +3661,7 @@ pipelines are specialised to the view's bind group layout: removing
 `DistanceFog` mid-scene drew `ground_fog_pipeline` against a layout without
 it and failed validation. `light_the_sky` lights only the `SkyCamera`
 camera (`world/indoors.rs` takes the marker off and gives it back);
-`update_ground_fog` and `update_distance_fog` filter `Without<Indoors>`.
+`feed_zone_fog` and `update_distance_fog` filter `Without<Indoors>` (the crate's feed reads `SkyCamera`, off indoors).
 
 The collectible spheres are not the hangar showcase (section 6.8): don't
 conflate them. `ZoneRun.artifacts_collected` is still never incremented.
@@ -4255,7 +4256,7 @@ so the next change in the area can fix it.
 3. `gt_synth::Burst::firing` (0.6, for `LIGHT` and `HEAVY`) duplicates `BURST` (`turrets/fire.rs:21`);
    change them together or derive one from the other.
 4. `roads::SWAMP` and `hydrology::SWAMP` share a name for different things.
-5. `despawn_world` leaves `Explored`, `RampCuts` and `ShroudMask` in place.
+5. `despawn_world` leaves `Explored`, `RampCuts` and the `FogOverlay` (the shroud's mask) in place.
    Harmless today because `InGame` is entered once per run.
 6. With no audio device, gun-sound entities never get a sink and so are not
    despawned until the run ends (creature voices expire by timer; steps check
