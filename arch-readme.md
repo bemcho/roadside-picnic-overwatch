@@ -1354,7 +1354,7 @@ Useful query relationships:
 - the HUD reads `ZoneRun`,
 - FPS reads Bevy's smoothed frame-time diagnostic,
 - the position line reads the `Player` transform (the car carries it while driving),
-- the vehicle prompt checks `Seat::can_enter` (the car and the Institute
+- the vehicle prompt checks `gt_drive::Seat::can_enter` (`Seat` is the crate's, the car's is `CAR_SEAT`) (the car and the Institute
   carrier both carry a `Seat`; `interact_vehicle` boards the nearest open one);
   the same line shows F's stash-locker prompt within 2 m and a tip up to 4 m
   (`locker::Use::now`, `locker::tip`), after the vehicle prompt (an artifact

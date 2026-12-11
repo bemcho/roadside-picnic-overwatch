@@ -190,7 +190,7 @@ pub(crate) fn within_reach<'a>(
     };
     // A vehicle at least as near keeps its F (`interact_vehicle`).
     let seat = seats
-        .filter(|(seat, at)| seat.can_enter(locomotion, at, feet))
+        .filter(|(seat, at)| seat.can_enter(locomotion.grounded, at, feet))
         .map(|(seat, at)| seat.distance(at, feet))
         .min_by(f32::total_cmp);
     seat.is_none_or(|seat| seat > near)

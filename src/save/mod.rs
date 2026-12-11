@@ -1103,7 +1103,11 @@ mod tests {
         app.world_mut()
             .entity_mut(car)
             .remove::<(Wrecked, Stranded)>()
-            .insert((Seat::CAR, Slung, Visibility::Inherited));
+            .insert((
+                crate::player::vehicle::CAR_SEAT,
+                Slung,
+                Visibility::Inherited,
+            ));
         app.world_mut().write_message(AppExit::Success);
         app.update();
         let intact = newest(&app).expect("the intact car was saved");

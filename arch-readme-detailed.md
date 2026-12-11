@@ -1440,8 +1440,8 @@ decide which colliders a query sees.
   pillar ahead within ~45 deg of travel) let the stalker stand on and climb
   solids.
 - `fits`, `obstruction` and `ceiling` answer for posture, rolling and rising.
-- Vehicles use a yaw-rotated hull box against pillar discs (`hull_blocked`,
-  `vehicle.rs:873-899`); route planning grows pillars by the mover's radius
+- Vehicles use a yaw-rotated hull box against pillar discs (`gt_drive::hull_blocked`,
+  fed posed pillars by `vehicle.rs`' `hull_blocked`); route planning grows pillars by the mover's radius
   (section 7.3).
 
 **Crushing** (`crush.rs`): `trample_plants` (`:39`) despawns plants under a

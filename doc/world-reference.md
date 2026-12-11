@@ -2300,10 +2300,10 @@ the stalker stands still.
   Slopes beyond tire grip cause downhill sliding; the car and stalker fall at 9.81 m/s².
   F lets the stalker out on the first clear door spot (left, right, back, front,
   0.9 m from the hull) within 1.2 m of the hull's height. On a bank too steep
-  for any (`exit_position`), they bail out onto the roof (`roof_spot`: over the
+  for any (`gt_drive::exit_position`), they bail out onto the roof (`roof_spot`: over the
   middle of the footprint, on the car collider's highest pillar there), so the
   stuck car stays a shelter: F there gets them back in, since entry
-  (`Seat::distance`) reaches from 1.2 m below the hull up to 0.6 m above its
+  (`gt_drive::Seat::distance`) reaches from 1.2 m below the hull up to 0.6 m above its
   roof, within 1.65 m of its footprint. With the roof blocked too, they step
   out on the clear door spot nearest the hull's height, so a car stuck there
   never traps its driver. Only solids or the map's edge on all four sides and

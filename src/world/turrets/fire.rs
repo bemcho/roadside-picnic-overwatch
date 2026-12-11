@@ -1022,11 +1022,11 @@ mod tests {
             stalker(line.over(0.6), STANDING).blocks(muzzle, &creature),
             "a standing body still reaches them where they are 0.6 m up"
         );
-        // The armored car's hull: `Seat::CAR`'s half hull, from 3.5 cm over
+        // The armored car's hull: `CAR_SEAT`'s half hull, from 3.5 cm over
         // the ground, so it reaches the line where a standing body does and
         // higher, up to its 2.44 m roof.
         let car = |ground: Vec3| {
-            let half = Seat::CAR.half_hull();
+            let half = crate::player::vehicle::CAR_SEAT.half_hull();
             let hull = crate::player::vehicle::parked_vehicle(ground);
             Body {
                 entity: Entity::from_raw_u32(8).expect("a valid index"),

@@ -29,7 +29,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAsset, WorldInstanceReady};
-use gt_drive::{AutopilotRules, Build, Chassis, DriveRules, Ground, Leg, Wheeled};
+use gt_drive::{AutopilotRules, Build, Chassis, DriveRules, Ground, Leg, PosedPillar, Wheeled};
 
 use crate::assets;
 use crate::states::Expedition;
@@ -46,6 +46,7 @@ use super::{
 };
 
 pub(super) use gt_drive::DriveInput;
+pub(crate) use gt_drive::Seat;
 
 const MODEL_SCALE: f32 = 5.2;
 const WHEEL_RADIUS: f32 = 0.1008 * MODEL_SCALE;
@@ -53,13 +54,6 @@ const WHEELBASE: f32 = 2.8;
 const HALF_EXTENTS: Vec2 = Vec2::new(0.283 * MODEL_SCALE, 0.5 * MODEL_SCALE);
 const HULL_HEIGHT: f32 = 0.47 * MODEL_SCALE;
 const GROUND_CLEARANCE: f32 = 0.035;
-const ENTRY_REACH: f32 = 1.65;
-/// How far below the hull's origin, or above its roof, the stalker may stand
-/// and still reach in, in metres.
-const ENTRY_DROP: f32 = 1.2;
-const ROOF_REACH: f32 = 0.6;
-/// How far beside a seat the stalker is put when saved while driving.
-const STEP_OUT: f32 = 2.0;
 pub(super) const FORD_DEPTH: f32 = CAR_BUILD.rules.ford_depth;
 pub(super) const MAX_GRIP_GRADE: f32 = CAR_BUILD.rules.max_grip_grade;
 const FORWARD: Vec3 = Vec3::Z;
@@ -92,6 +86,8 @@ pub(super) const CAR_BUILD: Build = Build {
         ],
     },
 };
+/// The armored car's seat: its footprint and the hull's height.
+pub(crate) const CAR_SEAT: Seat = Seat::new(HALF_EXTENTS, HULL_HEIGHT);
 #[allow(clippy::approx_constant, reason = "Measured model coordinates")]
 const COLLISION: &[Pillar] = include!("../world/pillars/armored_vehicle.rs");
 /// Its hull lying on its roof (a whirl's wreck), the root raised to where
@@ -139,7 +135,7 @@ pub(crate) type Solids<'w, 's> = Query<
 /// The armored car's wheeled body (`gt_drive`'s, its fields read through
 /// `Deref`) and the seat that comes with it.
 #[derive(Component, Default, Deref, DerefMut)]
-#[require(Seat = Seat::CAR)]
+#[require(Seat = CAR_SEAT)]
 pub(crate) struct Vehicle(pub(crate) Wheeled);
 
 #[derive(Component)]
@@ -153,57 +149,6 @@ pub(crate) struct ImpactYield {
     pub(super) remaining: f32,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) reported_unsafe_retreat: bool,
-}
-
-/// Something the stalker can climb into and drive: its footprint, which
-/// they reach for its door and step out beside, and whether it stands still
-/// for them to get in.
-#[derive(Component, Clone, Copy)]
-pub(crate) struct Seat {
-    half_extents: Vec2,
-    /// The hull's height over its origin.
-    height: f32,
-    pub(crate) open: bool,
-}
-
-impl Seat {
-    pub(crate) const CAR: Self = Self::new(HALF_EXTENTS, HULL_HEIGHT);
-
-    pub(crate) const fn new(half_extents: Vec2, height: f32) -> Self {
-        Self {
-            half_extents,
-            height,
-            open: true,
-        }
-    }
-
-    /// The hull's half size: its footprint's half extents and half its height.
-    pub(crate) fn half_hull(&self) -> Vec3 {
-        Vec3::new(self.half_extents.x, self.height / 2.0, self.half_extents.y)
-    }
-
-    /// How far `point` is from the footprint posed at `at`: infinitely far
-    /// when it lies well below the hull or above its roof. Standing on the roof
-    /// counts as beside it, so a car the stalker bailed out of onto its roof is
-    /// still a shelter to climb back into.
-    pub(crate) fn distance(&self, at: &Transform, point: Vec3) -> f32 {
-        let offset = at.rotation.inverse() * (point - at.translation);
-        if offset.y <= -ENTRY_DROP || offset.y >= self.height + ROOF_REACH {
-            return f32::INFINITY;
-        }
-        (offset.xz().abs() - self.half_extents)
-            .max(Vec2::ZERO)
-            .length()
-    }
-
-    pub(crate) fn can_enter(&self, locomotion: &Locomotion, at: &Transform, point: Vec3) -> bool {
-        self.open && locomotion.grounded && self.distance(at, point) <= ENTRY_REACH
-    }
-
-    /// A spot a stride out from its left side, on the ground plane.
-    pub(crate) fn beside(&self, at: &Transform) -> Vec3 {
-        at.translation + at.rotation * Vec3::X * (self.half_extents.x + STEP_OUT)
-    }
 }
 
 pub(super) type Driver<'w, 's> = Query<
@@ -318,7 +263,17 @@ pub(crate) fn clear_exit(
                 posed_pillars(other_colliders(colliders, vehicle, STALKER)),
             ) == point.xz()
     };
-    exit_position(at, seat.half_extents, terrain, None, free)
+    with_car_ground(terrain, |ground| {
+        gt_drive::exit_position(
+            at,
+            seat.half_extents,
+            ground,
+            super::EDGE_MARGIN,
+            STANDING.radius,
+            None,
+            free,
+        )
+    })
 }
 
 pub(crate) fn spawn_vehicle(
@@ -533,13 +488,23 @@ pub(crate) fn interact_vehicle(
         // galosh) only while it stands open.
         if seat.open
             && vehicle.as_ref().is_none_or(|vehicle| vehicle.grounded)
-            && let Some(exit) = exit_position(at, seat.half_extents, &terrain, roof, |point| {
-                PILLARS.push_out(
-                    point.xz(),
-                    point.y,
-                    STANDING,
-                    posed_pillars(other_colliders(&colliders, entity, STALKER)),
-                ) == point.xz()
+            && let Some(exit) = with_car_ground(&terrain, |ground| {
+                gt_drive::exit_position(
+                    at,
+                    seat.half_extents,
+                    ground,
+                    super::EDGE_MARGIN,
+                    STANDING.radius,
+                    roof,
+                    |point| {
+                        PILLARS.push_out(
+                            point.xz(),
+                            point.y,
+                            STANDING,
+                            posed_pillars(other_colliders(&colliders, entity, STALKER)),
+                        ) == point.xz()
+                    },
+                )
             })
         {
             if let Some(vehicle) = vehicle.as_mut() {
@@ -555,7 +520,7 @@ pub(crate) fn interact_vehicle(
         }
     } else if let Some((entity, _, at, _)) = seats
         .iter()
-        .filter(|(_, seat, at, _)| seat.can_enter(&locomotion, at, feet.translation))
+        .filter(|(_, seat, at, _)| seat.can_enter(locomotion.grounded, at, feet.translation))
         .min_by(|(_, a_seat, a, _), (_, b_seat, b, _)| {
             a_seat
                 .distance(a, feet.translation)
@@ -582,33 +547,6 @@ pub(crate) fn grounded_idle() -> Locomotion {
     }
 }
 
-/// Where the stalker steps out: the first door spot (left, right, back, front)
-/// within an easy step of the hull's height; on a bank too steep for any, the
-/// `roof`, where they can climb back in from; with the roof blocked too, the
-/// clear door spot nearest the hull's height, so a stuck car never traps its
-/// driver.
-fn exit_position(
-    at: &Transform,
-    half_extents: Vec2,
-    terrain: &Terrain,
-    roof: Option<Vec3>,
-    clear: impl Fn(Vec3) -> bool,
-) -> Option<Vec3> {
-    let rise = |exit: &&Vec3| (exit.y - at.translation.y).abs();
-    let spots: Vec<Vec3> = door_spots(at, half_extents, terrain, &clear).collect();
-    spots
-        .iter()
-        .find(|exit| rise(exit) <= EASY_STEP)
-        .copied()
-        .or_else(|| roof.filter(|&roof| clear(roof)))
-        .or_else(|| {
-            spots
-                .iter()
-                .min_by(|a, b| rise(a).total_cmp(&rise(b)))
-                .copied()
-        })
-}
-
 /// Where a stalker stands on the roof of a hull posed at `at`: over the middle
 /// of its footprint, on the highest of its `collider`'s pillars there, as
 /// `support_height` holds them up once they stand on it.
@@ -623,42 +561,6 @@ fn roof_spot(at: &Transform, collider: &Collider) -> Option<Vec3> {
             collider.posed(&pose),
         )
         .map(|top| Vec3::new(middle.x, top, middle.y))
-}
-
-/// How far up or down from the hull a door spot may be and still be stepped
-/// onto, in metres.
-const EASY_STEP: f32 = 1.2;
-
-/// The spots beside each door, in order, that lie on the map, out of deep
-/// water and clear of solids, at any height.
-fn door_spots<'a>(
-    at: &'a Transform,
-    half_extents: Vec2,
-    terrain: &'a Terrain,
-    clear: impl Fn(Vec3) -> bool + 'a,
-) -> impl Iterator<Item = Vec3> + 'a {
-    let (side, end) = (half_extents.x, half_extents.y);
-    let heading = gt_drive::heading(at.rotation);
-    [
-        Vec3::X * side,
-        Vec3::NEG_X * side,
-        -FORWARD * end,
-        FORWARD * end,
-    ]
-    .into_iter()
-    .filter_map(move |edge| {
-        let sample = |reach: f32| {
-            let mut point = at.translation + heading * (edge + edge.normalize() * reach);
-            point.y = terrain.mesh_height_at(point.xz());
-            point
-        };
-        let exit = sample(0.9);
-        (exit.xz().abs().max_element() < TERRAIN_HALF_SIZE - super::EDGE_MARGIN
-            && terrain.water_depth_at(exit.x, exit.z) <= 0.75
-            && clear(sample(STANDING.radius))
-            && clear(exit))
-        .then_some(exit)
-    })
 }
 
 /// The keys that drive whatever the stalker sits in.
@@ -812,32 +714,22 @@ pub(crate) fn blocked<'a>(
 fn hull_blocked<'a>(
     at: &Transform,
     half_extents: Vec2,
-    (step, height): (f32, f32),
+    hull: (f32, f32),
     colliders: impl Iterator<Item = (&'a Collider, &'a GlobalTransform)>,
 ) -> bool {
-    let heading = gt_drive::heading(at.rotation);
-    let world_to_vehicle = heading.inverse();
-    let up = at.rotation * Vec3::Y;
-    colliders.into_iter().any(|(collider, transform)| {
+    let posts = colliders.flat_map(|(collider, transform)| {
         let (scale, _, _) = transform.to_scale_rotation_translation();
-        collider.0.iter().any(|pillar| {
+        collider.0.iter().map(move |pillar| {
             let center = transform.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
-            let local = (world_to_vehicle * (center - at.translation)).xz();
-            if (local.abs() - half_extents)
-                .max(Vec2::ZERO)
-                .length_squared()
-                >= (pillar.radius * scale.x).powi(2)
-            {
-                return false;
+            PosedPillar {
+                center,
+                radius: pillar.radius * scale.x,
+                bottom: center.y + pillar.bottom * scale.y,
+                top: center.y + pillar.top * scale.y,
             }
-            let p = local.clamp(-half_extents, half_extents);
-            let offset = heading * Vec3::new(p.x, 0.0, p.y);
-            let base = at.translation.y - up.dot(offset) / up.y;
-            let top = center.y + pillar.top * scale.y;
-            let bottom = center.y + pillar.bottom * scale.y;
-            top > base + step && bottom < base + height
         })
-    })
+    });
+    gt_drive::hull_blocked(at, half_extents, hull, posts)
 }
 
 /// The suspension slot of a wheel pivot in the car's model, front wheels first.
@@ -993,7 +885,7 @@ mod tests {
             .get::<Transform>(player)
             .expect("player")
             .translation;
-        assert!(Seat::CAR.distance(&driven, feet) >= STANDING.radius);
+        assert!(CAR_SEAT.distance(&driven, feet) >= STANDING.radius);
         assert_eq!(app.world().get::<Transform>(vehicle), Some(&driven));
     }
 
@@ -1410,38 +1302,27 @@ mod tests {
         );
     }
 
-    #[test]
-    fn vehicle_stops_at_obstacles_but_clears_their_high_and_low_edges() {
-        const SHAPE: &[Pillar] = &[Pillar {
-            top: 1.0,
-            ..Pillar::centered(0.35, 0.0)
-        }];
-        let obstacle = Collider(SHAPE);
-        let at = Transform::default().with_rotation(Quat::from_rotation_y(0.5));
-        let forward = at.rotation * FORWARD;
-        let placed = |y, z| GlobalTransform::from_translation(forward * z + Vec3::Y * y);
-        assert!(blocked(
-            &at,
-            [(&obstacle, &placed(0.0, HALF_EXTENTS.y + 0.2))].into_iter()
-        ));
-        for (height, distance) in [(-0.7, 0.0), (HULL_HEIGHT + 0.1, 0.0), (0.0, 3.2)] {
-            assert!(!blocked(
-                &at,
-                [(&obstacle, &placed(height, distance))].into_iter()
-            ));
-        }
-    }
+    /// `gt_drive`'s easy step: a door spot within it of the hull is stepped onto.
+    const EASY_STEP: f32 = 1.2;
 
-    #[test]
-    fn a_blocked_driver_side_exits_on_the_other_side() {
-        let terrain = Terrain::new();
-        let y = terrain.height_at(BASE.0, BASE.1);
-        let at = Transform::from_xyz(BASE.0, y, BASE.1);
-        let exit = exit_position(&at, HALF_EXTENTS, &terrain, None, |point| {
-            point.x < at.translation.x
-        });
-        assert!(exit.is_some_and(|point| point.x < at.translation.x - HALF_EXTENTS.x));
-        assert!(exit_position(&at, HALF_EXTENTS, &terrain, None, |_| false).is_none());
+    /// Where the stalker steps out of the car on the real terrain.
+    fn exit_position(
+        at: &Transform,
+        terrain: &Terrain,
+        roof: Option<Vec3>,
+        clear: impl Fn(Vec3) -> bool,
+    ) -> Option<Vec3> {
+        with_car_ground(terrain, |ground| {
+            gt_drive::exit_position(
+                at,
+                HALF_EXTENTS,
+                ground,
+                super::super::EDGE_MARGIN,
+                STANDING.radius,
+                roof,
+                clear,
+            )
+        })
     }
 
     #[test]
@@ -1451,12 +1332,12 @@ mod tests {
         let terrain = Terrain::new();
         let at = Transform::from_xyz(-1183.8304, -51.47224, 78.002075)
             .with_rotation(Quat::from_rotation_y(-3.0035748));
-        let exit = exit_position(&at, HALF_EXTENTS, &terrain, None, |_| true)
-            .expect("the stalker gets out somewhere");
+        let exit =
+            exit_position(&at, &terrain, None, |_| true).expect("the stalker gets out somewhere");
         assert!(exit.xz().distance(at.translation.xz()) <= 8.0, "{exit:?}");
         assert_eq!(exit.y, terrain.mesh_height_at(exit.xz()));
         assert!(
-            exit_position(&at, HALF_EXTENTS, &terrain, None, |_| false).is_none(),
+            exit_position(&at, &terrain, None, |_| false).is_none(),
             "never into a solid"
         );
     }
@@ -1470,25 +1351,12 @@ mod tests {
             .with_rotation(Quat::from_rotation_y(-3.0035748))
             .with_scale(Vec3::splat(MODEL_SCALE));
         let roof = roof_spot(&at, &Collider(COLLISION));
-        let exit = exit_position(&at, HALF_EXTENTS, &terrain, roof, |_| true)
-            .expect("the stalker gets out");
+        let exit = exit_position(&at, &terrain, roof, |_| true).expect("the stalker gets out");
         assert!(
             exit.y > at.translation.y + EASY_STEP,
             "onto the roof: {exit:?}"
         );
-        assert!(Seat::CAR.can_enter(&grounded_idle(), &at, exit));
-    }
-
-    #[test]
-    fn a_stalker_on_the_roof_can_get_in() {
-        let at = Transform::from_xyz(3.0, 1.0, -2.0).with_rotation(Quat::from_rotation_y(0.7));
-        let roof = at.translation + Vec3::Y * HULL_HEIGHT;
-        assert!(Seat::CAR.distance(&at, roof) <= ENTRY_REACH);
-        assert_eq!(
-            Seat::CAR.distance(&at, roof + Vec3::Y * 1.0),
-            f32::INFINITY,
-            "not from a ledge well above the roof"
-        );
+        assert!(CAR_SEAT.can_enter(grounded_idle().grounded, &at, exit));
     }
 
     fn press(app: &mut App, key: KeyCode) {
