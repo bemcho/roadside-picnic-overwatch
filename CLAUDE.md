@@ -32,7 +32,9 @@ line of its own under it).
 
 The core keys below are rebindable in Settings > Controls (`player/controls.rs`:
 the walking and roll keys, Jump, F, H, G, R, U, J, I, O, M, P, C, N, T and the car's own
-W/A/S/D and Space; a clash swaps within a group, the car's keys are a group of their own).
+W/A/S/D and Space). Walking and driving have independent movement bindings; other
+actions conflict with both movement groups. A clash swaps only if both resulting
+bindings are valid, otherwise the binding is refused.
 The hint still names the defaults. Stay fixed: the modifiers (Shift, Ctrl, Alt), the digits
 (the map's swatches and the helicopter's menu), a map note's typed keys, Esc, Enter, Tab,
 the arrows, Backspace, Delete, L, X, Z, V, K, F1–F3 and F5–F12, plus the left,

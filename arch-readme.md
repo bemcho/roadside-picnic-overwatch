@@ -2008,8 +2008,10 @@ and its tiles are seamless (tested in the crate).
 ## How to add a key
 
 A key the player may rebind is an action: add a `GameAction` variant and one row of `TABLE` in `player/controls.rs`
-(group, file name, label from `ui/text.rs`, today's key; a default may not be a reserved key, and keys clash only
-within a group), then read it in the system with `Res<Actions<GameAction>>` (`just_pressed`, `pressed`). A system that
+(group, file name, label from `ui/text.rs`, today's key; a default may not be a reserved key). Use `row` for
+mode-specific movement and `concurrent` for actions that must not share a key with either mode. The latter
+adds both movement groups as conflict scopes with `also_conflicts_with`, without changing its screen heading.
+A swap is refused if more than one conflicting holder exists or the exchanged key is invalid. Then read it in the system with `Res<Actions<GameAction>>` (`just_pressed`, `pressed`). A system that
 takes the press from the ones after it calls `actions.consume(..)` (it takes `ResMut`) in place of
 `ButtonInput::clear_just_pressed`, and a key another reader takes raw (the digits) hides its press from the actions
 bound to it with `controls::consume_key`. The actions are read in `PreUpdate` after `InputCapture`, so a note or a

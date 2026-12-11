@@ -50,10 +50,12 @@ pub(crate) enum GameAction {
 
 use GameAction::*;
 
-/// One action as the settings file and screen have it. Keys clash only
-/// within a group, so the car's own keys leave the stalker's alone.
+/// One action as the settings file and screen have it. The display group
+/// is a conflict scope; actions read alongside either movement mode also
+/// belong to both movement scopes.
 struct Row {
     group: &'static str,
+    both_modes: bool,
     /// The key of the action in the settings file.
     name: &'static str,
     label: &'static str,
@@ -70,10 +72,25 @@ const fn row(
 ) -> Row {
     Row {
         group,
+        both_modes: false,
         name,
         label,
         action,
         default,
+    }
+}
+
+/// An action that must not share a key with either movement mode.
+const fn concurrent(
+    group: &'static str,
+    name: &'static str,
+    label: &'static str,
+    action: GameAction,
+    default: KeyCode,
+) -> Row {
+    Row {
+        both_modes: true,
+        ..row(group, name, label, action, default)
     }
 }
 
@@ -89,19 +106,19 @@ const TABLE: [Row; 27] = [
     row(text::CONTROLS_FOOT, "roll_right", text::ACTION_ROLL_RIGHT, RollRight, KeyCode::KeyE),
     row(text::CONTROLS_FOOT, "roll_forward", text::ACTION_ROLL_FORWARD, RollForward, KeyCode::Digit2),
     row(text::CONTROLS_FOOT, "roll_back", text::ACTION_ROLL_BACK, RollBack, KeyCode::Digit3),
-    row(text::CONTROLS_FOOT, "interact", text::ACTION_INTERACT, Interact, KeyCode::KeyF),
-    row(text::CONTROLS_FOOT, "rescue", text::ACTION_RESCUE, Rescue, KeyCode::KeyH),
-    row(text::CONTROLS_FOOT, "throw", text::ACTION_THROW, Throw, KeyCode::KeyJ),
-    row(text::CONTROLS_FOOT, "drop", text::ACTION_DROP, Drop, KeyCode::KeyU),
-    row(text::CONTROLS_FOOT, "inventory", text::ACTION_INVENTORY, Inventory, KeyCode::KeyI),
-    row(text::CONTROLS_FOOT, "nut", text::ACTION_NUT, Nut, KeyCode::KeyG),
-    row(text::CONTROLS_FOOT, "prop", text::ACTION_PROP, Prop, KeyCode::KeyR),
-    row(text::CONTROLS_FOOT, "lamp", text::ACTION_LAMP, Lamp, KeyCode::KeyO),
-    row(text::CONTROLS_VIEW, "map", text::ACTION_MAP, Map, KeyCode::KeyM),
-    row(text::CONTROLS_VIEW, "free_camera", text::ACTION_FREE_CAMERA, FreeCamera, KeyCode::KeyP),
-    row(text::CONTROLS_VIEW, "follow", text::ACTION_FOLLOW, Follow, KeyCode::KeyC),
-    row(text::CONTROLS_VIEW, "mute", text::ACTION_MUTE, Mute, KeyCode::KeyN),
-    row(text::CONTROLS_VIEW, "time_lapse", text::ACTION_TIME_LAPSE, TimeLapse, KeyCode::KeyT),
+    concurrent(text::CONTROLS_FOOT, "interact", text::ACTION_INTERACT, Interact, KeyCode::KeyF),
+    concurrent(text::CONTROLS_FOOT, "rescue", text::ACTION_RESCUE, Rescue, KeyCode::KeyH),
+    concurrent(text::CONTROLS_FOOT, "throw", text::ACTION_THROW, Throw, KeyCode::KeyJ),
+    concurrent(text::CONTROLS_FOOT, "drop", text::ACTION_DROP, Drop, KeyCode::KeyU),
+    concurrent(text::CONTROLS_FOOT, "inventory", text::ACTION_INVENTORY, Inventory, KeyCode::KeyI),
+    concurrent(text::CONTROLS_FOOT, "nut", text::ACTION_NUT, Nut, KeyCode::KeyG),
+    concurrent(text::CONTROLS_FOOT, "prop", text::ACTION_PROP, Prop, KeyCode::KeyR),
+    concurrent(text::CONTROLS_FOOT, "lamp", text::ACTION_LAMP, Lamp, KeyCode::KeyO),
+    concurrent(text::CONTROLS_VIEW, "map", text::ACTION_MAP, Map, KeyCode::KeyM),
+    concurrent(text::CONTROLS_VIEW, "free_camera", text::ACTION_FREE_CAMERA, FreeCamera, KeyCode::KeyP),
+    concurrent(text::CONTROLS_VIEW, "follow", text::ACTION_FOLLOW, Follow, KeyCode::KeyC),
+    concurrent(text::CONTROLS_VIEW, "mute", text::ACTION_MUTE, Mute, KeyCode::KeyN),
+    concurrent(text::CONTROLS_VIEW, "time_lapse", text::ACTION_TIME_LAPSE, TimeLapse, KeyCode::KeyT),
     row(text::CONTROLS_CAR, "drive_forward", text::ACTION_DRIVE_FORWARD, DriveForward, KeyCode::KeyW),
     row(text::CONTROLS_CAR, "drive_back", text::ACTION_DRIVE_BACK, DriveBack, KeyCode::KeyS),
     row(text::CONTROLS_CAR, "drive_left", text::ACTION_DRIVE_LEFT, DriveLeft, KeyCode::KeyA),
@@ -159,9 +176,14 @@ const FIXED_MOUSE: [MouseButton; 3] = [MouseButton::Left, MouseButton::Right, Mo
 /// The core actions on the settings plugin, with today's keys.
 pub(crate) fn declare(plugin: SettingsPlugin<GameAction>) -> SettingsPlugin<GameAction> {
     let plugin = TABLE.iter().fold(plugin, |plugin, row| {
-        plugin
+        let plugin = plugin
             .action_in(row.group, row.name, row.action, Binding::Key(row.default))
-            .label(row.name, row.label)
+            .label(row.name, row.label);
+        if row.both_modes {
+            plugin.also_conflicts_with(row.name, &[text::CONTROLS_FOOT, text::CONTROLS_CAR])
+        } else {
+            plugin
+        }
     });
     plugin
         .reserve(&RESERVED.map(Binding::Key))
@@ -494,11 +516,13 @@ mod tests {
     }
 
     #[test]
-    fn a_clash_inside_foot_swaps_and_one_across_groups_does_not() {
+    fn independent_movement_groups_keep_their_own_swaps() {
         let (mut app, file) = app();
-        rebind(&mut app, Interact, KeyCode::KeyW);
-        assert_eq!(binding(&app, Interact), Binding::Key(KeyCode::KeyW));
-        assert_eq!(binding(&app, Forward), Binding::Key(KeyCode::KeyF));
+        rebind(&mut app, Forward, KeyCode::KeyS);
+        assert_eq!(binding(&app, Forward), Binding::Key(KeyCode::KeyS));
+        assert_eq!(binding(&app, Back), Binding::Key(KeyCode::KeyW));
+        assert_eq!(binding(&app, DriveForward), Binding::Key(KeyCode::KeyW));
+        assert_eq!(binding(&app, DriveBack), Binding::Key(KeyCode::KeyS));
         let foot: Vec<_> = TABLE[..17]
             .iter()
             .map(|row| binding(&app, row.action))
@@ -513,6 +537,93 @@ mod tests {
             .map(|row| binding(&app, row.action))
             .collect();
         assert_eq!(foot, after);
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn actions_that_can_accompany_movement_never_share_its_key() {
+        let (mut app, file) = app();
+        // Foot and car movement can share W and Space. An action that can
+        // accompany either cannot share with even one of those readers.
+        let movement = [
+            Forward,
+            Back,
+            Left,
+            Right,
+            Jump,
+            RollLeft,
+            RollRight,
+            RollForward,
+            RollBack,
+            DriveForward,
+            DriveBack,
+            DriveLeft,
+            DriveRight,
+            Brake,
+        ];
+        let concurrent = [
+            Interact, Rescue, Throw, Drop, Inventory, Nut, Prop, Lamp, Map, FreeCamera, Follow,
+            Mute, TimeLapse,
+        ];
+        for action in concurrent {
+            for key in [KeyCode::KeyW, KeyCode::Space] {
+                rebind(&mut app, action, key);
+                for other in movement {
+                    assert_ne!(
+                        binding(&app, action),
+                        binding(&app, other),
+                        "{action:?} and {other:?}"
+                    );
+                }
+            }
+        }
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn a_single_cross_scope_conflict_swaps_in_either_direction() {
+        let (mut app, file) = app();
+        rebind(&mut app, DriveForward, KeyCode::KeyB);
+        rebind(&mut app, Map, KeyCode::KeyB);
+        assert_eq!(binding(&app, DriveForward), Binding::Key(KeyCode::KeyM));
+        assert_eq!(binding(&app, Map), Binding::Key(KeyCode::KeyB));
+        rebind(&mut app, DriveForward, KeyCode::KeyB);
+        assert_eq!(binding(&app, DriveForward), Binding::Key(KeyCode::KeyB));
+        assert_eq!(binding(&app, Map), Binding::Key(KeyCode::KeyM));
+        // The return to W would let a later swap put a view action on
+        // a key that was still held by the other movement mode.
+        rebind(&mut app, DriveForward, KeyCode::KeyW);
+        rebind(&mut app, DriveForward, KeyCode::KeyO);
+        assert_ne!(binding(&app, DriveForward), binding(&app, Lamp));
+        assert_ne!(binding(&app, Forward), binding(&app, Lamp));
+        assert_eq!(binding(&app, Forward), Binding::Key(KeyCode::KeyW));
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn stored_bindings_cannot_share_a_key_with_concurrent_actions() {
+        let plugin = test_actions();
+        let file = plugin.file().to_owned();
+        std::fs::write(
+            &file,
+            "keys.interact = KeyW\nkeys.map = Space\nkeys.mute = KeyG\n",
+        )
+        .expect("write stored bindings");
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, plugin));
+        app.update();
+        for (action, key) in [
+            (Interact, KeyCode::KeyF),
+            (Map, KeyCode::KeyM),
+            (Mute, KeyCode::KeyN),
+            (Forward, KeyCode::KeyW),
+            (DriveForward, KeyCode::KeyW),
+            (Jump, KeyCode::Space),
+            (Brake, KeyCode::Space),
+            (Nut, KeyCode::KeyG),
+        ] {
+            assert_eq!(binding(&app, action), Binding::Key(key), "{action:?}");
+        }
         let _ = std::fs::remove_file(file);
     }
 
