@@ -1204,7 +1204,7 @@ pub(crate) mod tests {
         .add_sub_state::<InventoryView>()
         .init_resource::<crate::zone::inventory::Inventory>()
         .init_resource::<crate::zone::locker::Stored>()
-        .init_resource::<ButtonInput<KeyCode>>()
+        .add_plugins(crate::player::controls::test_actions())
         .init_resource::<ButtonInput<MouseButton>>()
         // The keys condition of the pause list and the save menu; the HUD
         // plugin that keeps it current is not part of these apps.

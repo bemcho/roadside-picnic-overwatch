@@ -162,7 +162,7 @@ mod adapter {
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
             .init_asset::<ScatteringMedium>()
             .init_asset::<ShaderBuffer>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .init_resource::<VaporFog>()
             .init_resource::<ScriptedWind>()
             .insert_resource(Terrain::new())

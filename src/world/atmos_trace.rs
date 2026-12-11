@@ -113,7 +113,7 @@ mod adapter {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<ScatteringMedium>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(crate::player::controls::test_actions())
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
             .add_plugins(AtmosPlugin::new(atmos()))
             .add_observer(indoors::go_indoors)
