@@ -763,6 +763,11 @@ pub(crate) fn share_sight_with_leaders(
     }
 }
 
+// A child of this module, to read what `Pedestrian` keeps private.
+#[cfg(test)]
+#[path = "townsfolk_trace.rs"]
+mod townsfolk_trace;
+
 #[cfg(test)]
 mod tests {
     use super::*;
