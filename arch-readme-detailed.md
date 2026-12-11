@@ -2544,13 +2544,18 @@ without directly emitting an impact.
 flowchart LR
     R["set_clock_rate"] --> C["advance_clock"] --> W["blow_wind"] --> L["light_the_sky"]
     L --> PL["sway_full_plants"] --> SV["survey_around_stalker"] --> OR["offer_rescue"]
-    OR --> GF["feed_zone_fog (then gt_atmos feed_ground_fog, AtmosSystems::Fog)"] --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
+    OR --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
+    OR --> MP["move_player"] --> OC["OrbitCameraPlace"] --> VP["ViewPlacement"] --> GF["feed_zone_fog"] --> FF["AtmosSystems::Fog (feed_ground_fog)"]
+    L --> GF
 ```
 
 `AtmosSystems::Bend` (the crate's `bend_wind`) runs after the sky too, but paused as well. The fog's feed
 (`AtmosSystems::Fog`, `feed_zone_fog` before it)
 must follow `light_the_sky`: it reads the exposure the sky just set, so the fog
-is lit for the same frame as everything else. `light_the_sky` lights only the
+is lit for the same frame as everything else. The feeds also follow
+`ViewPlacement` (the set for `place_ears`, after the ordinary orbit placement);
+the focus-derived ground and mist parameters must use the same camera
+placement as the overview fade. `light_the_sky` lights only the
 cameras marked `SkyCamera`: the player's camera has it, `world/indoors.rs` takes
 it off in an interior and gives it back on leaving.
 

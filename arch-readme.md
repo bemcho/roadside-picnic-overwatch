@@ -779,6 +779,9 @@ marches in the order the ray meets them: clouds first looking down, the ground
 fog first looking up. `gt_atmos::feed_ground_fog` (after `feed_zone_fog`, in `AtmosSystems::Fog`) feeds the cover in
 `GroundFog::clouds`, 0.3 on a clear day up to 0.6 in rain
 (`Weather::cloud`).
+The two feeds are ordered after the game's `ViewPlacement` set (the focus
+placement, after `OrbitCameraPlace`), so the mist and overview fade can use one
+camera/focus sample.
 
 The pass also draws the fog of war. Where the depth buffer meets unsurveyed
 ground (`shroud_at`, in Roadside's fragment: the overlay at the hit, its edge wobbled), the ground

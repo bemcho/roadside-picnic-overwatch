@@ -661,7 +661,10 @@ the stalker stands still.
   nor between the camera and the focus (up to 250 m), so walking to the edge
   never blinds the player while the bank wraps round. It fades with the far
   world (1.4-2 km, farther from a higher camera) and keeps 30% in the
-  overview, where the Zone ends in a sea of mist. 16 jittered samples, only
+  overview, where the Zone ends in a sea of mist. Both ground-fog feeds are
+  ordered after `ViewPlacement` (the focus placement after `OrbitCameraPlace`),
+  with `feed_zone_fog` first: the mist and overview fade must describe the
+  same frame's camera and focus. 16 jittered samples, only
   over the ray's span through the three boxes that hold it; the ceiling is
   measured once from the terrain (`zone_mist`). The player stops at the old
   limit (`TERRAIN_HALF_SIZE - EDGE_MARGIN`) inside it.

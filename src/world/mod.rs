@@ -293,9 +293,10 @@ impl Plugin for WorldPlugin {
             Update,
             gt_atmos::AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
         )
-        // The ground fog's feed (the crate's, `AtmosSystems::Fog`) runs after the sky while
-        // the game does; the game gives it the ground under the view and fills the mist's
-        // lanes first.
+        // The ground fog's two feeds must see the same camera and focus, after both
+        // have been placed. Give the crate the ground under the view and fill the
+        // mist's lanes before it calculates the overview fade.
+        .configure_sets(Update, ViewPlacement.after(gt_camera::OrbitCameraPlace))
         .configure_sets(
             Update,
             gt_atmos::AtmosSystems::Fog.run_if(in_state(InGamePhase::Running)),
@@ -304,6 +305,7 @@ impl Plugin for WorldPlugin {
             Update,
             ground_fog::feed_zone_fog
                 .after(gt_atmos::AtmosSystems::Sky)
+                .after(ViewPlacement)
                 .before(gt_atmos::AtmosSystems::Fog)
                 .run_if(in_state(InGamePhase::Running)),
         )
@@ -482,6 +484,11 @@ pub struct Streamed;
 #[derive(Component, Default)]
 pub struct ViewFocus;
 
+/// Places the view focus after the orbit camera, so consumers can read both
+/// transforms from the same frame.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct ViewPlacement;
+
 /// Terrain tiles holding a stream anchor, sorted so unchanged sets compare equal.
 fn anchor_tiles<'a>(anchors: impl IntoIterator<Item = &'a Transform>) -> Vec<IVec2> {
     let mut tiles: Vec<IVec2> = anchors
@@ -653,9 +660,66 @@ fn despawn_world(mut commands: Commands, roots: Query<Entity, With<WorldRoot>>) 
 mod tests {
     use bevy::asset::AssetPlugin;
     use bevy::camera::CameraPlugin;
+    use bevy::ecs::schedule::{IntoSystemSet, NodeId};
     use bevy::mesh::MeshPlugin;
+    use bevy::render::storage::ShaderBuffer;
+    use bevy::shader::Shader;
+    use bevy::state::app::StatesPlugin;
 
     use super::*;
+
+    /// Inspect the registered Update graph rather than relying on the
+    /// executor's incidental order on a particular machine.
+    #[test]
+    fn fog_feeds_follow_camera_and_focus_placement() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Shader>()
+            .init_asset::<ShaderBuffer>()
+            .add_plugins((WorldPlugin, crate::player::PlayerPlugin));
+
+        let graph = app.get_schedule(Update).expect("game Update").graph();
+        let set_node = |set: bevy::ecs::schedule::InternedSystemSet| {
+            NodeId::Set(graph.system_sets.get_key(set).expect("registered set"))
+        };
+        let hierarchy = graph.hierarchy().graph();
+        let system_node = |set| {
+            hierarchy
+                .neighbors(set_node(set))
+                .next()
+                .expect("registered system")
+        };
+        let camera = set_node(gt_camera::OrbitCameraPlace.intern());
+        let placement = set_node(ViewPlacement.intern());
+        let sky = set_node(gt_atmos::AtmosSystems::Sky.intern());
+        let fog = set_node(gt_atmos::AtmosSystems::Fog.intern());
+        let zone = system_node(ground_fog::feed_zone_fog.into_system_set().intern());
+        let ground = system_node(gt_atmos::feed_ground_fog.into_system_set().intern());
+        let dependencies = graph
+            .dependency()
+            .clone()
+            .analyze()
+            .expect("acyclic Update dependencies");
+        let ordered = dependencies.transitive_closure();
+
+        assert!(
+            ordered.contains_edge(camera, placement),
+            "place the camera before the focus"
+        );
+        assert!(
+            ordered.contains_edge(placement, zone),
+            "the zone fog must see this frame's camera and focus"
+        );
+        assert!(
+            hierarchy
+                .neighbors(placement)
+                .any(|node| matches!(node, NodeId::System(_))),
+            "the focus placement set must contain its system"
+        );
+        assert!(ordered.contains_edge(sky, zone));
+        assert!(ordered.contains_edge(zone, fog));
+        assert!(hierarchy.contains_edge(fog, ground));
+    }
 
     #[test]
     fn uhd_files_list_each_scan_once_trees_first() {
