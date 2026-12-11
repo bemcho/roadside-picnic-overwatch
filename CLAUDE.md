@@ -744,7 +744,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx`, `gt_drive` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
-`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-11-3`).
+`roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-11-4`).
 The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
 native-only); Roadside has adopted all four, each proved bit for bit by a golden trace.
 `gt_anim` owns the stalker's leg IK (`solve_two_link`, the joint turns), the stride curves and phase,
