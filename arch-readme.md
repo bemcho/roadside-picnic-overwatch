@@ -139,16 +139,16 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx`, `gt_drive` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
 `rev = "ebff09875ca4992f5797a68cf41fc35e60417d04"` (tagged
-`roadside-pin-2026-12-11-3` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
+`roadside-pin-2026-12-11-3` there, so it stays reachable; all twenty-one are template crates; `gt_drive` is adopted for the car's body, autopilot and tyre fit). `gt_anim` owns the leg IK,
 the stride curves, the bone roles, the leg binding and the unseen-rig freeze; `gt_atmos` owns the clock, the
 sun and moon, the climate, the wind, the water on the ground and the sky's light (`world/sky.rs` keeps
 the numbers, the sky's spawn and the T key); `gt_surface` the surfaces' bake, WESL library, `SurfaceDetail` and
 the wetness input (Roadside keeps the materials, the tier policy and `surface_water`); `gt_vfx` the blast and the
-wreck bends (Roadside keeps who sets a blast off, its sound and `zone/wreck.rs` `choose`). `gt_settings` owns
+wreck bends (Roadside keeps who sets a blast off, its sound and `zone/wreck.rs` `choose`); `gt_drive` the wheeled body: `Wheeled::step`/`advance`, the four-tyre fit `sample`, `autopilot` and `bend_limit` on a `Leg`, and `pose_wheel` (Roadside keeps `CAR_BUILD`, `drive_vehicle`, the keys, the solids, the lamps and the other four motors; `vehicle/{drive,seat}_trace.rs` are the golden traces). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game, and keeps a
@@ -195,8 +195,8 @@ nut and ambience content, every playback rule and the `Footing` to `Surface` map
 `MenuSoundPlugin` plays `MenuSounds` for it (see **Audio**). `gt_sound` is `ears` and the distance law's curve (`gain_with_floor`); `audio/falloff.rs` keeps the `Reach` classes and the 1 m floor.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all twenty `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx`, then the Roadside gate.
+  so GitHub has the commit; change all twenty-one `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx -p gt_drive`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -226,6 +226,7 @@ gt_synth = { path = "/path/to/rust-game-template/crates/gt_synth" }
 gt_surface = { path = "/path/to/rust-game-template/crates/gt_surface" }
 gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
 gt_vfx = { path = "/path/to/rust-game-template/crates/gt_vfx" }
+gt_drive = { path = "/path/to/rust-game-template/crates/gt_drive" }
 ```
 
 ## Bird's-eye runtime graph
@@ -308,7 +309,7 @@ flowchart LR
 | GPU check | `src/render/mod.rs` (`gpu_check`) | `gt_gpu::GpuCheckPlugin` (native, the cfg of the direct `wgpu` dependency) with the game's texts from `ui/text.rs`: in `PreStartup` it logs the chosen adapter and the sysfs display devices and applies `verdict` (CPU rasterizer, or integrated while an NVIDIA device is unmatched: `AppExit::error()` with a message on stderr and the desktop; `--allow-slow-gpu` or `ROADSIDE_ALLOW_SLOW_GPU=1` runs on) |
 | RAM and GPU | `src/assets/mod.rs` (`ram_fill`, `uhd`, `UhdFiles`), `assets/gpu_scans.rs`, `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash (`gt_stream`'s `RamFillPlugin` with the game's words), `assets::uhd` (`gt_stream::from_ram`), `GpuScansPlugin` (Roadside's values for `gt_stream`'s `StreamPlugin`, `note_respawn_coming`, the fill's sizes and the prefill over `UhdFiles`); `gt_stream` holds `GpuScans`' budget, admission, prefill and eviction, the held-back loads, paced upload (`UploadQueue`), render-world residency, the live `VK_EXT_memory_budget` reading and the out-of-memory recovery; `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV's columns (`FrameColumnsPlugin`; `gt_playtest` writes the file) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp with the **O** key's automatic/on/off toggle, galosh bow lamp) |
-| Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
+| Vehicle | `src/player/vehicle.rs` (the body, tyre fit, autopilot and wheel pose are `gt_drive`'s) | `CAR_BUILD`, `drive_vehicle` (keys, order, solids), wheels, spotlight |
 | World | `src/world/mod.rs` | World plugin, terrain/material setup, sky, fog, spawn and teardown |
 | Terrain | `src/world/terrain.rs`, `hydrology.rs`, `roads.rs` | Deterministic heights, water, road grading and masks |
 | Quarry ramp | `src/world/quarry_ramp.rs`, `ramp_cut.rs`, `assets/shaders/ramp_cut.wesl` | The haul roads down the Quarry rim's pit and the Golden Sphere's crater: per cut scan (`CutScan`), the pillars dropped from its cut corridor (`CutScan::pillars`), and its cut image and `RampCutMaterial` that hide the scan's stone over the road (and, in the core, over its dark generated backdrop) |
@@ -1359,7 +1360,7 @@ Useful query relationships:
 - the HUD reads `ZoneRun`,
 - FPS reads Bevy's smoothed frame-time diagnostic,
 - the position line reads the `Player` transform (the car carries it while driving),
-- the vehicle prompt checks `Seat::can_enter` (the car and the Institute
+- the vehicle prompt checks `gt_drive::Seat::can_enter` (`Seat` is the crate's, the car's is `CAR_SEAT`) (the car and the Institute
   carrier both carry a `Seat`; `interact_vehicle` boards the nearest open one);
   the same line shows F's stash-locker prompt within 2 m and a tip up to 4 m
   (`locker::Use::now`, `locker::tip`), after the vehicle prompt (an artifact
@@ -2349,8 +2350,8 @@ car's type exactly, so grep for `Vehicle` and `Carrier` to find each place:
 | What | Where | Why |
 |---|---|---|
 | Marker with `#[require(Seat)]`, spawned in `OnEnter(AppState::InGame)` | its own module under `player/vehicle/` | `Seat` is the shared contract: `interact_vehicle` (F), the HUD prompt and the Golden Sphere's reflections take any `Seat` |
-| Size, speeds, steering, ford depth, grip grade | constants beside the marker (the car's are at the top of `vehicle.rs`) | one place to tune |
-| Tyre contact points | `TIRE_POINTS` in `vehicle/contact.rs` for a new wheeled chassis | the car's are hard-coded there |
+| Size, speeds, steering, ford depth, grip grade | a `gt_drive::Build` beside the marker (the car's is `CAR_BUILD` at the top of `vehicle.rs`: `DriveRules::STOCK` and the model's `Chassis`) | one place to tune |
+| Tyre contact points | `Chassis::tires` (and the wheel travel, the crest probes) in the new `Build` | the car's are in `CAR_BUILD`; `gt_drive::sample` fits the four tyres |
 | Mass | a `Crusher` constant, like `CAR` | it flattens plants and knocks down anything lighter (`world/crush.rs`); without a `Weight` it never moves when hit |
 | Click-to-drive footprint | its arm in the router choice in `player/orders.rs` (`CAR` or `CARRIER_ROUTING`) | the A* grid depends on the hull's width and turning |
 | Engine sound | its arm in `sync_engine` (`src/audio/mod.rs`) and an `engine_load` | the engine loop pitches with load |

@@ -818,7 +818,7 @@ fn update_vehicle_prompt(
         using.map_or("", |using| locker_words(using, true))
     } else if seats
         .iter()
-        .any(|(seat, at)| seat.can_enter(locomotion, at, feet.translation))
+        .any(|(seat, at)| seat.can_enter(locomotion.grounded, at, feet.translation))
     {
         text::HUD_ENTER_VEHICLE
     } else if let Some(using) = tip {
@@ -1277,7 +1277,8 @@ pub(crate) mod tests {
             .get_mut::<Locomotion>(player)
             .expect("player locomotion")
             .grounded = true;
-        app.world_mut().spawn((Seat::CAR, Transform::IDENTITY));
+        app.world_mut()
+            .spawn((crate::player::vehicle::CAR_SEAT, Transform::IDENTITY));
         let mut camera = Camera::default();
         let mut window = Window::default();
         if let Some(size) = size {

@@ -1440,8 +1440,8 @@ decide which colliders a query sees.
   pillar ahead within ~45 deg of travel) let the stalker stand on and climb
   solids.
 - `fits`, `obstruction` and `ceiling` answer for posture, rolling and rising.
-- Vehicles use a yaw-rotated hull box against pillar discs (`hull_blocked`,
-  `vehicle.rs:873-899`); route planning grows pillars by the mover's radius
+- Vehicles use a yaw-rotated hull box against pillar discs (`gt_drive::hull_blocked`,
+  fed posed pillars by `vehicle.rs`' `hull_blocked`); route planning grows pillars by the mover's radius
   (section 7.3).
 
 **Crushing** (`crush.rs`): `trample_plants` (`:39`) despawns plants under a
@@ -2344,7 +2344,7 @@ producers and complete lifecycle verification.
 ```mermaid
 flowchart TD
     I["W/S, A/D, Space, or the autopilot"] --> SS["substeps = ceil dt times max 40, predicted travel over 0.25 m"]
-    SS --> ST["drive_step per substep"]
+    SS --> ST["gt_drive Wheeled::step per substep"]
     ST --> T["four tire contacts: heights, traction, grade"]
     T --> H{"hull blocked or too steep?"}
     H -- "no" --> MV["move and pose"]
@@ -2355,22 +2355,26 @@ flowchart TD
     MV --> W["pose_wheels, sync_spotlight"]
 ```
 
-- **Substeps.** `drive_vehicle` runs `ceil(dt x max(40, predicted / 0.25))`
-  substeps, so no step moves more than 0.25 m: "bound travel per sweep even at
-  the higher top speed and when sliding" (`vehicle.rs:513`).
-- **Contact.** `drive_step` samples four tire points on `mesh_height_at`,
-  derives pitch, roll and traction, and refuses a step whose hull overlaps a
-  pillar (`hull_blocked`, `vehicle.rs:873-899`). If the turn is what blocks it,
-  a straight step is tried (`vehicle.rs:708-710`), so the car slides along a
-  wall instead of sticking.
-- **Autopilot.** It follows `MoveOrder::steer` (look-ahead with 1.7 m slack):
+- **Substeps.** `drive_vehicle` calls `gt_drive`'s `Wheeled::advance`, which
+  runs `ceil(dt x max(40, predicted / 0.25))` substeps, so no step moves more
+  than 0.25 m: "bound travel per sweep even at the higher top speed and when
+  sliding". The numbers are `CAR_BUILD`'s (`DriveRules::STOCK`); the ground is
+  a `Ground` of closures over `Terrain` (`with_car_ground`).
+- **Contact.** `Wheeled::step` samples four tire points on `mesh_height_at`
+  (`gt_drive::sample`), derives pitch, roll and traction, and refuses a step
+  whose hull overlaps a pillar (`hull_blocked`, which `drive_vehicle` reaches
+  through the `collides` closure). If the turn is what blocks it, a straight
+  step is tried, so the car slides along a wall instead of sticking.
+- **Autopilot.** `gt_drive::autopilot` reads a `Leg` that Roadside's thin
+  `autopilot` wrapper fills after asking `MoveOrder::steer` (look-ahead with
+  1.7 m slack; arriving clears the order):
   - throttle drops when the stop is within the stopping distance `v^2 / 16`;
   - steering is the heading error times 2.2, clamped;
   - **bend braking** (`bend_limit`): a turn of over 0.35 rad within 8 m, seen 5
     m ahead, caps speed at `sqrt(bend^2 + 16 x room)`, with a bend speed of 8
     m/s for the car and 5 for the carrier. "At 8 m/s it turns an 8.7 m circle
     (the crater road's bends are 9.5-15 m), at its 24 m/s top speed 24 m"
-    (`vehicle.rs:572-574`).
+    (`CAR_BEND_SPEED`).
   - **Back-off.** `track_progress` calls a stall when speed stays under 0.15 of
     the intended speed for 0.8 s; the vehicle then reverses (throttle -1) up to
     6 m and retries the leg: a car pressed nose-first against a rock cannot turn

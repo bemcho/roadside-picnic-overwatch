@@ -60,12 +60,13 @@ use crate::world::{BASE, Collider, Pillar, SWAMP, TERRAIN_HALF_SIZE, Terrain};
 /// the swap: `gt_drive`'s.
 mod adapter {
     use bevy::prelude::*;
+    use gt_drive::AutopilotRules;
 
     use crate::player::orders::MoveOrder;
     use crate::world::Terrain;
 
+    use super::super::{CAR_BUILD, autopilot, with_car_ground};
     pub(super) use super::super::{DriveInput, Vehicle};
-    use super::super::{apply_drive_controls, autopilot, contact, drive_step, pose_wheel as pose};
 
     /// What the driver asks.
     pub(super) fn input(throttle: f32, steering: f32, brake: bool) -> DriveInput {
@@ -81,7 +82,7 @@ mod adapter {
         Vehicle::default()
     }
 
-    /// `apply_drive_controls(vehicle, input, depth, road, dt)`.
+    /// `Wheeled::controls(rules, input, depth, road, dt)`.
     pub(super) fn controls(
         vehicle: &mut Vehicle,
         input: DriveInput,
@@ -89,10 +90,10 @@ mod adapter {
         road: f32,
         dt: f32,
     ) {
-        apply_drive_controls(vehicle, input, depth, road, dt);
+        vehicle.0.controls(&CAR_BUILD.rules, input, depth, road, dt);
     }
 
-    /// `drive_step(vehicle, at, terrain, input, dt, collides)`; returns the turn.
+    /// `Wheeled::step(build, ground, at, input, dt, collides)`; returns the turn.
     pub(super) fn step(
         vehicle: &mut Vehicle,
         at: &mut Transform,
@@ -101,14 +102,18 @@ mod adapter {
         dt: f32,
         collides: &dyn Fn(&Transform) -> bool,
     ) -> f32 {
-        drive_step(vehicle, at, terrain, input, dt, collides)
+        with_car_ground(terrain, |ground| {
+            vehicle.0.step(&CAR_BUILD, ground, at, input, dt, collides)
+        })
     }
 
     /// The tyre fit at `center` facing `yaw` on the terrain: rotation, height
     /// and suspension.
     pub(super) fn fit(terrain: &Terrain, center: Vec2, yaw: Quat) -> (Quat, f32, [Vec3; 4]) {
-        let fit = contact::sample(center, yaw, |p| terrain.mesh_height_at(p));
-        (fit.rotation, fit.height, fit.suspension())
+        let fit = gt_drive::sample(&CAR_BUILD.chassis, center, yaw, |p| {
+            terrain.mesh_height_at(p)
+        });
+        (fit.rotation, fit.height, fit.suspension(&CAR_BUILD.chassis))
     }
 
     /// The autopilot's input for an order (`order.steer` first, then the rest).
@@ -122,7 +127,7 @@ mod adapter {
     }
 
     pub(super) fn bend_limit(at: Vec2, path: &[[f32; 2]], bend_speed: f32) -> f32 {
-        super::super::bend_limit(at, path, bend_speed)
+        gt_drive::bend_limit(&AutopilotRules::STOCK, at, path, bend_speed)
     }
 
     pub(super) fn engine_load(vehicle: &Vehicle) -> f32 {
@@ -138,7 +143,7 @@ mod adapter {
         rest: Vec3,
     ) -> Transform {
         let mut transform = Transform::default();
-        pose(&mut transform, slot, rest, (steer, roll, suspension));
+        gt_drive::pose_wheel(&mut transform, slot, rest, (steer, roll, suspension));
         transform
     }
 }

@@ -48,23 +48,23 @@ use crate::world::{BASE, Collider, Pillar, STEP_HEIGHT, SWAMP, TERRAIN_HALF_SIZE
 mod adapter {
     use bevy::prelude::*;
 
-    use crate::player::Locomotion;
+    use crate::player::{EDGE_MARGIN, STANDING};
     use crate::world::{Collider, Terrain};
 
     pub(super) use super::super::Seat;
-    use super::super::{DECK, exit_position, hull_blocked as test_hull};
+    use super::super::{CAR_SEAT, DECK, hull_blocked as test_hull, with_car_ground};
 
     /// A seat by kind: `car`, `carrier`, `galosh`, `small` or `shut` (the car's,
     /// its door shut).
     pub(super) fn seat(kind: &str) -> Seat {
         match kind {
-            "car" => Seat::CAR,
+            "car" => CAR_SEAT,
             // The carrier's footprint and height, 7 times its model.
             "carrier" => Seat::new(Vec2::new(0.26 * 7.0, 0.5 * 7.0), 0.56 * 7.0),
             "galosh" => Seat::new(Vec2::new(1.0, 3.5), DECK),
             "small" => Seat::new(Vec2::new(1.0, 1.0), 1.5),
             _ => {
-                let mut seat = Seat::CAR;
+                let mut seat = CAR_SEAT;
                 seat.open = false;
                 seat
             }
@@ -76,14 +76,7 @@ mod adapter {
     }
 
     pub(super) fn can_enter(seat: &Seat, grounded: bool, at: &Transform, point: Vec3) -> bool {
-        let rider = Locomotion {
-            motion: gt_collision::Walker {
-                grounded,
-                ..default()
-            },
-            ..default()
-        };
-        seat.can_enter(&rider, at, point)
+        seat.can_enter(grounded, at, point)
     }
 
     pub(super) fn beside(seat: &Seat, at: &Transform) -> Vec3 {
@@ -102,7 +95,17 @@ mod adapter {
         roof: Option<Vec3>,
         clear: &dyn Fn(Vec3) -> bool,
     ) -> Option<Vec3> {
-        exit_position(at, half_extents, terrain, roof, clear)
+        with_car_ground(terrain, |ground| {
+            gt_drive::exit_position(
+                at,
+                half_extents,
+                ground,
+                EDGE_MARGIN,
+                STANDING.radius,
+                roof,
+                clear,
+            )
+        })
     }
 
     /// Whether a hull posed at `at` would stand in one of `obstacles`.

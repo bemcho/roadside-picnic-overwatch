@@ -815,6 +815,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::player::vehicle::CAR_SEAT;
     use crate::world::cordon::PERIMETER_X;
     use crate::world::helicopters::fly_helicopters;
 
@@ -858,7 +859,7 @@ mod tests {
             let car = world
                 .spawn((
                     Recoverable,
-                    Seat::CAR,
+                    CAR_SEAT,
                     Vehicle::default(),
                     Describe {
                         place: Place::Vehicle,

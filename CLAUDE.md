@@ -413,7 +413,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Townsfolk (New Harmont pedestrians, scientists at the Institute; their walk is `gt_npc`'s `WalkRoute`: the town's routes and pauses, the Institute door, the kerb hold and the body mirror are Roadside's) | `world/townsfolk.rs` |
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, seeded walking-creature anomaly sense, Mutts' whine and bolt, other mutants' snort and keep-out, anomaly carcasses, machine wrecks and flies kept for good, their scorched and jelly looks) | `world/wildlife.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed,looks}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
-| Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
+| Armored vehicle (the car's step, tyre fit, autopilot, hull test, seat and wheel pose are `gt_drive`'s; `vehicle.rs` keeps `CAR_BUILD`, the glue, the keys, the solids and the content); Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned; the saturation wave, its ghost classes, shimmer sizes and bolts); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,tells/vapor,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze,saturation}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Zone dressing (one tile index of baked models, particles and seeded environmental remains; tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved,particles}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `world/dressing/particles/rows.rs`, `zone/stash/rows.rs`, `zone/remains/{seeded,seeded_rows}.rs`, `shaders/leaf_fall.wesl` |
@@ -741,7 +741,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
 `gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`,
-`gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
+`gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx`, `gt_drive` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
 `roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-11-3`).
@@ -777,6 +777,13 @@ blast's parts, kit and motion (`VfxPlugin`) and the bends that wreck a mesh (`sq
 running), the ground (a clone of `Terrain`, its drawn surface), which bend each anomaly gives
 (`zone/wreck.rs` `choose`) and the wreck lifecycle; `world/blast_trace.rs` and `zone/wreck_trace.rs` are
 the golden traces.
+`gt_drive` owns the wheeled body: the car's sub-step (`Wheeled::step`, `advance`: traction, steering by
+wheelbase, the ford, the road, the grip grade, the slide and the fall), the four-tyre ground fit (`sample`), the
+autopilot and its bend slowing (`autopilot`, `bend_limit` on a `Leg`), the hull test, the seat and its door spots and
+the wheel pose (`pose_wheel`); it has no plugin and no system. Roadside keeps `CAR_BUILD` (its numbers and the model's
+measure), `drive_vehicle` (keys, driver, order, camera, the solids that stop the hull), `interact_vehicle`, the lamps,
+the content and the four other motors (carrier, galosh, traffic, patrol); `player/vehicle/drive_trace.rs` and
+`seat_trace.rs` are the golden traces.
 `gt_settings` owns the
 settings file, the actions and their rebinding (Roadside declares its core actions in `player/controls.rs`: `GameAction`, `declare`, and `ControlsPlugin`, which reads `Actions` after `InputCapture`; the readers take `Actions<GameAction>`, `reserve` keeps the menus' keys off the actions and `Actions::consume` takes the place of `clear_just_pressed` for F), the window, the volume channels, the pointer's hover (`Hoverable`: a
 clickable node with no cursor, `HoverItem`: which one the pointer is over,
@@ -846,8 +853,8 @@ effects channel and holds `MenuSoundSystems` while `AudioMode` is `Muted`; the l
 key scheme write `MenuMoved` themselves (`ui/inventory.rs`' `choose_thing`, `ui/map_input.rs`' `tick_pen_colour`). `gt_sound` is `ears` and the distance law's curve (`gain_with_floor`; `audio/falloff.rs` keeps the `Reach` classes and the 1 m floor).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all twenty `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx`, then the Roadside gate.
+  so GitHub has the commit; change all twenty-one `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx -p gt_drive`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -877,6 +884,7 @@ gt_synth = { path = "/path/to/rust-game-template/crates/gt_synth" }
 gt_surface = { path = "/path/to/rust-game-template/crates/gt_surface" }
 gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
 gt_vfx = { path = "/path/to/rust-game-template/crates/gt_vfx" }
+gt_drive = { path = "/path/to/rust-game-template/crates/gt_drive" }
 ```
 
 ## Testing

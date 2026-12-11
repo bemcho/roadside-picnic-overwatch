@@ -3,7 +3,6 @@
 
 mod carrier;
 mod carrier_track;
-mod contact;
 #[cfg(test)]
 mod drive_trace;
 #[cfg(test)]
@@ -25,11 +24,12 @@ pub(super) use patrol::{Patrol, drive_patrol, spawn_patrol};
 pub(crate) use traffic::stage_crossing;
 pub(super) use traffic::{Traffic, drive_traffic, flash_beacons, spawn_traffic};
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAsset, WorldInstanceReady};
+use gt_drive::{AutopilotRules, Build, Chassis, DriveRules, Ground, Leg, PosedPillar, Wheeled};
 use gt_settings::Actions;
 
 use crate::assets;
@@ -41,41 +41,55 @@ use crate::world::{
 use crate::zone::{HullKind, Wrecked};
 
 use super::{
-    GRAVITY, Locomotion, Player, STALKER, STANDING,
+    Locomotion, Player, STALKER, STANDING,
     camera::OrbitCamera,
     controls::GameAction,
-    freefall,
     orders::{MoveOrder, Turning},
-    response,
 };
+
+pub(super) use gt_drive::DriveInput;
+pub(crate) use gt_drive::Seat;
 
 const MODEL_SCALE: f32 = 5.2;
 const WHEEL_RADIUS: f32 = 0.1008 * MODEL_SCALE;
-const BLOCKED_WHEEL_SPEED: f32 = 3.6;
-const DRIVE_ACCELERATION: f32 = 6.0;
-const MAX_STEER: f32 = 0.48;
-const FAST_STEER: f32 = 0.27;
-const LOW_RANGE_SPEED: f32 = 10.0;
-const FORWARD_SPEED: f32 = 16.0;
-const ROAD_FORWARD_SPEED: f32 = 24.0;
-const REVERSE_SPEED: f32 = 4.0;
 const WHEELBASE: f32 = 2.8;
-const DRIVE_STEP: f32 = 0.025;
-const MAX_STEP_TRAVEL: f32 = 0.25;
 const HALF_EXTENTS: Vec2 = Vec2::new(0.283 * MODEL_SCALE, 0.5 * MODEL_SCALE);
 const HULL_HEIGHT: f32 = 0.47 * MODEL_SCALE;
 const GROUND_CLEARANCE: f32 = 0.035;
-const ENTRY_REACH: f32 = 1.65;
-/// How far below the hull's origin, or above its roof, the stalker may stand
-/// and still reach in, in metres.
-const ENTRY_DROP: f32 = 1.2;
-const ROOF_REACH: f32 = 0.6;
-/// How far beside a seat the stalker is put when saved while driving.
-const STEP_OUT: f32 = 2.0;
-pub(super) const FORD_DEPTH: f32 = 0.60;
-pub(super) const MAX_GRIP_GRADE: f32 = 0.66;
-const CONTACT_SNAP: f32 = 0.014;
+pub(super) const FORD_DEPTH: f32 = CAR_BUILD.rules.ford_depth;
+pub(super) const MAX_GRIP_GRADE: f32 = CAR_BUILD.rules.max_grip_grade;
 const FORWARD: Vec3 = Vec3::Z;
+/// The armored car's feel (`gt_drive`'s stock numbers) and measure: the model's
+/// tyre centres on the ground plane under each hub (front right and left, rear
+/// right and left, in model coordinates), its wheel travel and the probes that
+/// keep the chassis clear of a crest between the axles (x, z in model units).
+pub(super) const CAR_BUILD: Build = Build {
+    rules: DriveRules::STOCK,
+    chassis: Chassis {
+        scale: MODEL_SCALE,
+        wheel_radius: WHEEL_RADIUS,
+        wheelbase: WHEELBASE,
+        half_extents: [HALF_EXTENTS.x, HALF_EXTENTS.y],
+        height: HULL_HEIGHT,
+        clearance: GROUND_CLEARANCE,
+        tires: [
+            [-0.2131, 0.0, 0.3223],
+            [0.2119, 0.0, 0.3247],
+            [-0.2129, 0.0, -0.2761],
+            [0.2134, 0.0, -0.2759],
+        ],
+        wheel_travel: 0.32,
+        crest_probes: [
+            [0.0, 0.0],
+            [-0.95, 0.0],
+            [0.95, 0.0],
+            [0.0, 2.35],
+            [0.0, -2.35],
+        ],
+    },
+};
+/// The armored car's seat: its footprint and the hull's height.
+pub(crate) const CAR_SEAT: Seat = Seat::new(HALF_EXTENTS, HULL_HEIGHT);
 #[allow(clippy::approx_constant, reason = "Measured model coordinates")]
 const COLLISION: &[Pillar] = include!("../world/pillars/armored_vehicle.rs");
 /// Its hull lying on its roof (a whirl's wreck), the root raised to where
@@ -120,35 +134,11 @@ pub(crate) type Solids<'w, 's> = Query<
     ),
 >;
 
-#[derive(Component)]
-#[require(Seat = Seat::CAR)]
-pub(crate) struct Vehicle {
-    speed: f32,
-    throttle: f32,
-    roll: f32,
-    steer: f32,
-    slide: Vec2,
-    vertical_speed: f32,
-    grounded: bool,
-    road: f32,
-    suspension: [Vec3; 4],
-}
-
-impl Default for Vehicle {
-    fn default() -> Self {
-        Self {
-            speed: 0.0,
-            throttle: 0.0,
-            roll: 0.0,
-            steer: 0.0,
-            slide: Vec2::ZERO,
-            vertical_speed: 0.0,
-            grounded: true,
-            road: 0.0,
-            suspension: [Vec3::ZERO; 4],
-        }
-    }
-}
+/// The armored car's wheeled body (`gt_drive`'s, its fields read through
+/// `Deref`) and the seat that comes with it.
+#[derive(Component, Default, Deref, DerefMut)]
+#[require(Seat = CAR_SEAT)]
+pub(crate) struct Vehicle(pub(crate) Wheeled);
 
 #[derive(Component)]
 pub(crate) struct Driving(pub(crate) Entity);
@@ -161,57 +151,6 @@ pub(crate) struct ImpactYield {
     pub(super) remaining: f32,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) reported_unsafe_retreat: bool,
-}
-
-/// Something the stalker can climb into and drive: its footprint, which
-/// they reach for its door and step out beside, and whether it stands still
-/// for them to get in.
-#[derive(Component, Clone, Copy)]
-pub(crate) struct Seat {
-    half_extents: Vec2,
-    /// The hull's height over its origin.
-    height: f32,
-    pub(crate) open: bool,
-}
-
-impl Seat {
-    pub(crate) const CAR: Self = Self::new(HALF_EXTENTS, HULL_HEIGHT);
-
-    pub(crate) const fn new(half_extents: Vec2, height: f32) -> Self {
-        Self {
-            half_extents,
-            height,
-            open: true,
-        }
-    }
-
-    /// The hull's half size: its footprint's half extents and half its height.
-    pub(crate) fn half_hull(&self) -> Vec3 {
-        Vec3::new(self.half_extents.x, self.height / 2.0, self.half_extents.y)
-    }
-
-    /// How far `point` is from the footprint posed at `at`: infinitely far
-    /// when it lies well below the hull or above its roof. Standing on the roof
-    /// counts as beside it, so a car the stalker bailed out of onto its roof is
-    /// still a shelter to climb back into.
-    pub(crate) fn distance(&self, at: &Transform, point: Vec3) -> f32 {
-        let offset = at.rotation.inverse() * (point - at.translation);
-        if offset.y <= -ENTRY_DROP || offset.y >= self.height + ROOF_REACH {
-            return f32::INFINITY;
-        }
-        (offset.xz().abs() - self.half_extents)
-            .max(Vec2::ZERO)
-            .length()
-    }
-
-    pub(crate) fn can_enter(&self, locomotion: &Locomotion, at: &Transform, point: Vec3) -> bool {
-        self.open && locomotion.grounded && self.distance(at, point) <= ENTRY_REACH
-    }
-
-    /// A spot a stride out from its left side, on the ground plane.
-    pub(crate) fn beside(&self, at: &Transform) -> Vec3 {
-        at.translation + at.rotation * Vec3::X * (self.half_extents.x + STEP_OUT)
-    }
 }
 
 pub(super) type Driver<'w, 's> = Query<
@@ -244,24 +183,28 @@ pub(crate) fn parked_vehicle(floor: Vec3) -> Transform {
 
 impl Vehicle {
     pub(crate) fn engine_load(&self) -> f32 {
-        let scale = if self.speed < 0.0 {
-            LOW_RANGE_SPEED
-        } else {
-            FORWARD_SPEED + (ROAD_FORWARD_SPEED - FORWARD_SPEED) * self.road
-        };
-        (self.speed.abs() / scale).min(1.0)
+        self.0.engine_load(&CAR_BUILD.rules)
     }
 
     pub(crate) fn park(&mut self) {
-        self.speed = 0.0;
-        self.throttle = 0.0;
-        self.steer = 0.0;
+        self.0.park();
     }
 
     /// Rolling under power, as an anomaly that takes what moves sees it.
     pub(crate) fn under_way(&self) -> bool {
-        self.speed.abs() > UNDER_WAY
+        self.0.under_way(UNDER_WAY)
     }
+}
+
+/// The terrain as the car's motor reads it: the rendered surface, the water's
+/// depth, the road mask and the map's half width.
+fn with_car_ground<R>(terrain: &Terrain, run: impl FnOnce(&Ground) -> R) -> R {
+    run(&Ground {
+        height: &|p| terrain.mesh_height_at(p),
+        water_depth: &|at| terrain.water_depth_at(at.x, at.y),
+        road: &|at| terrain.road_mask(at.x, at.y),
+        half_size: TERRAIN_HALF_SIZE,
+    })
 }
 
 /// Slower than this (m/s), a vehicle stands.
@@ -270,7 +213,9 @@ pub(crate) const UNDER_WAY: f32 = 0.3;
 /// The sandbox's deterministic straight crossing uses the stock tire fit.
 #[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
 pub(super) fn experiment_car_pose(at: Vec2, heading: Quat, terrain: &Terrain) -> Transform {
-    let fit = contact::sample(at, heading, |point| terrain.mesh_height_at(point));
+    let fit = gt_drive::sample(&CAR_BUILD.chassis, at, heading, |point| {
+        terrain.mesh_height_at(point)
+    });
     Transform::from_xyz(at.x, fit.height, at.y)
         .with_rotation(fit.rotation)
         .with_scale(Vec3::splat(MODEL_SCALE))
@@ -320,7 +265,17 @@ pub(crate) fn clear_exit(
                 posed_pillars(other_colliders(colliders, vehicle, STALKER)),
             ) == point.xz()
     };
-    exit_position(at, seat.half_extents, terrain, None, free)
+    with_car_ground(terrain, |ground| {
+        gt_drive::exit_position(
+            at,
+            seat.half_extents,
+            ground,
+            super::EDGE_MARGIN,
+            STANDING.radius,
+            None,
+            free,
+        )
+    })
 }
 
 pub(crate) fn spawn_vehicle(
@@ -535,13 +490,23 @@ pub(crate) fn interact_vehicle(
         // galosh) only while it stands open.
         if seat.open
             && vehicle.as_ref().is_none_or(|vehicle| vehicle.grounded)
-            && let Some(exit) = exit_position(at, seat.half_extents, &terrain, roof, |point| {
-                PILLARS.push_out(
-                    point.xz(),
-                    point.y,
-                    STANDING,
-                    posed_pillars(other_colliders(&colliders, entity, STALKER)),
-                ) == point.xz()
+            && let Some(exit) = with_car_ground(&terrain, |ground| {
+                gt_drive::exit_position(
+                    at,
+                    seat.half_extents,
+                    ground,
+                    super::EDGE_MARGIN,
+                    STANDING.radius,
+                    roof,
+                    |point| {
+                        PILLARS.push_out(
+                            point.xz(),
+                            point.y,
+                            STANDING,
+                            posed_pillars(other_colliders(&colliders, entity, STALKER)),
+                        ) == point.xz()
+                    },
+                )
             })
         {
             if let Some(vehicle) = vehicle.as_mut() {
@@ -557,7 +522,7 @@ pub(crate) fn interact_vehicle(
         }
     } else if let Some((entity, _, at, _)) = seats
         .iter()
-        .filter(|(_, seat, at, _)| seat.can_enter(&locomotion, at, feet.translation))
+        .filter(|(_, seat, at, _)| seat.can_enter(locomotion.grounded, at, feet.translation))
         .min_by(|(_, a_seat, a, _), (_, b_seat, b, _)| {
             a_seat
                 .distance(a, feet.translation)
@@ -584,33 +549,6 @@ pub(crate) fn grounded_idle() -> Locomotion {
     }
 }
 
-/// Where the stalker steps out: the first door spot (left, right, back, front)
-/// within an easy step of the hull's height; on a bank too steep for any, the
-/// `roof`, where they can climb back in from; with the roof blocked too, the
-/// clear door spot nearest the hull's height, so a stuck car never traps its
-/// driver.
-fn exit_position(
-    at: &Transform,
-    half_extents: Vec2,
-    terrain: &Terrain,
-    roof: Option<Vec3>,
-    clear: impl Fn(Vec3) -> bool,
-) -> Option<Vec3> {
-    let rise = |exit: &&Vec3| (exit.y - at.translation.y).abs();
-    let spots: Vec<Vec3> = door_spots(at, half_extents, terrain, &clear).collect();
-    spots
-        .iter()
-        .find(|exit| rise(exit) <= EASY_STEP)
-        .copied()
-        .or_else(|| roof.filter(|&roof| clear(roof)))
-        .or_else(|| {
-            spots
-                .iter()
-                .min_by(|a, b| rise(a).total_cmp(&rise(b)))
-                .copied()
-        })
-}
-
 /// Where a stalker stands on the roof of a hull posed at `at`: over the middle
 /// of its footprint, on the highest of its `collider`'s pillars there, as
 /// `support_height` holds them up once they stand on it.
@@ -625,42 +563,6 @@ fn roof_spot(at: &Transform, collider: &Collider) -> Option<Vec3> {
             collider.posed(&pose),
         )
         .map(|top| Vec3::new(middle.x, top, middle.y))
-}
-
-/// How far up or down from the hull a door spot may be and still be stepped
-/// onto, in metres.
-const EASY_STEP: f32 = 1.2;
-
-/// The spots beside each door, in order, that lie on the map, out of deep
-/// water and clear of solids, at any height.
-fn door_spots<'a>(
-    at: &'a Transform,
-    half_extents: Vec2,
-    terrain: &'a Terrain,
-    clear: impl Fn(Vec3) -> bool + 'a,
-) -> impl Iterator<Item = Vec3> + 'a {
-    let (side, end) = (half_extents.x, half_extents.y);
-    let heading = contact::heading(at.rotation);
-    [
-        Vec3::X * side,
-        Vec3::NEG_X * side,
-        -FORWARD * end,
-        FORWARD * end,
-    ]
-    .into_iter()
-    .filter_map(move |edge| {
-        let sample = |reach: f32| {
-            let mut point = at.translation + heading * (edge + edge.normalize() * reach);
-            point.y = terrain.mesh_height_at(point.xz());
-            point
-        };
-        let exit = sample(0.9);
-        (exit.xz().abs().max_element() < TERRAIN_HALF_SIZE - super::EDGE_MARGIN
-            && terrain.water_depth_at(exit.x, exit.z) <= 0.75
-            && clear(sample(STANDING.radius))
-            && clear(exit))
-        .then_some(exit)
-    })
 }
 
 /// The actions that drive whatever the stalker sits in.
@@ -732,21 +634,11 @@ pub(crate) fn drive_vehicle(
             }
         });
         let from = at.translation.xz();
-        // Bound travel per sweep even at the higher top speed and when sliding.
-        let predicted_speed =
-            vehicle.speed.abs() + vehicle.slide.length() + (DRIVE_ACCELERATION + GRAVITY) * dt;
-        let steps = (dt * (1.0 / DRIVE_STEP).max(predicted_speed / MAX_STEP_TRAVEL)).ceil() as u32;
-        let mut turned = 0.0;
-        for _ in 0..steps {
-            turned += drive_step(
-                &mut vehicle,
-                &mut at,
-                &terrain,
-                input,
-                dt / steps as f32,
-                |next| blocked(next, other_colliders(&colliders, entity, CAR)),
-            );
-        }
+        let turned = with_car_ground(&terrain, |ground| {
+            vehicle.advance(&CAR_BUILD, ground, &mut at, input, dt, |next| {
+                blocked(next, other_colliders(&colliders, entity, CAR))
+            })
+        });
         if let Some(order) = order.as_mut() {
             order.track_progress(
                 at.translation.xz(),
@@ -768,29 +660,8 @@ pub(crate) fn drive_vehicle(
     }
 }
 
-#[derive(Clone, Copy)]
-struct DriveInput {
-    throttle: f32,
-    steering: f32,
-    brake: bool,
-}
-
 /// Slower progress than this counts as blocked for a point-and-click order.
 const AUTOPILOT_MIN_SPEED: f32 = 3.0;
-/// Throttle the autopilot backs away from an obstacle with: full, so the car
-/// clears its back-off distance in about two seconds.
-const AUTOPILOT_REVERSE: f32 = 1.0;
-/// Deceleration assumed when planning the stop at the target, or the slowdown
-/// for a bend, in m/s².
-const AUTOPILOT_BRAKING: f32 = 8.0;
-/// Turns adding up to this much (20°) within [`BEND_SPAN`] of the route make a
-/// bend the autopilot slows for.
-const BEND_TURN: f32 = 0.35;
-/// The length of route over which a bend's turns add up, in meters.
-const BEND_SPAN: f32 = 8.0;
-/// How far before a waypoint a vehicle turns onto the next leg: about where
-/// [`MoveOrder::steer`] passes it (5.1 m for a vehicle).
-const BEND_LEAD: f32 = 5.0;
 /// The car's speed through a bend: at 8 m/s it turns an 8.7 m circle (the
 /// crater road's bends are 9.5-15 m), at its 24 m/s top speed 24 m.
 const CAR_BEND_SPEED: f32 = 8.0;
@@ -798,7 +669,8 @@ const CAR_BEND_SPEED: f32 = 8.0;
 /// Steers toward the next waypoint of a point-and-click order, easing off for
 /// sharp turns, slowing to `bend_speed` for the route's bends and braking in
 /// time to stop at the target. After a stall it first backs away, swinging
-/// the nose toward the new leg.
+/// the nose toward the new leg. The order is asked for its direction first:
+/// arriving clears it.
 fn autopilot(
     order: &mut MoveOrder,
     at: &Transform,
@@ -807,284 +679,18 @@ fn autopilot(
 ) -> Option<DriveInput> {
     let position = at.translation.xz();
     let toward = order.steer(position)?;
-    let forward = (contact::heading(at.rotation) * FORWARD)
-        .xz()
-        .normalize_or_zero();
-    let angle = (forward.y * toward.x - forward.x * toward.y).atan2(forward.dot(toward));
-    if order.backing_off() {
-        // Reversing turns the hull the other way for the same wheel angle.
-        return Some(DriveInput {
-            throttle: -AUTOPILOT_REVERSE,
-            steering: (-angle * 2.2).clamp(-1.0, 1.0),
-            brake: false,
-        });
-    }
-    let remaining = order.remaining(position);
-    let stopping = speed * speed / (2.0 * AUTOPILOT_BRAKING);
-    let bend = bend_limit(position, order.waypoint_slice(), bend_speed);
-    let brake = remaining < stopping + 1.0 || speed.abs() > bend;
-    let corner = if angle.abs() > 1.2 { 0.45 } else { 1.0 };
-    Some(DriveInput {
-        throttle: if brake {
-            0.0
-        } else {
-            (remaining / 25.0).clamp(0.3, 1.0) * corner
+    Some(gt_drive::autopilot(
+        &AutopilotRules::STOCK,
+        at,
+        speed,
+        bend_speed,
+        Leg {
+            toward,
+            backing_off: order.backing_off(),
+            remaining: order.remaining(position),
+            path: order.waypoint_slice(),
         },
-        steering: (angle * 2.2).clamp(-1.0, 1.0),
-        brake,
-    })
-}
-
-/// The fastest a vehicle at `at` may go along `path` (world x, z) and still
-/// slow, at [`AUTOPILOT_BRAKING`], to `bend_speed` by each bend ahead.
-fn bend_limit(at: Vec2, path: &[[f32; 2]], bend_speed: f32) -> f32 {
-    // How far along the route each waypoint lies, and how sharply it turns.
-    let mut turns = Vec::with_capacity(path.len());
-    let (mut along, mut previous) = (0.0, at);
-    for (i, corner) in path.iter().copied().map(Vec2::from).enumerate() {
-        along += previous.distance(corner);
-        if let Some(next) = path.get(i + 1).copied().map(Vec2::from) {
-            let (into, out) = (
-                (corner - previous).normalize_or_zero(),
-                (next - corner).normalize_or_zero(),
-            );
-            turns.push((along, into.perp_dot(out).atan2(into.dot(out)).abs()));
-        }
-        previous = corner;
-    }
-    let mut limit = f32::INFINITY;
-    for (i, &(start, _)) in turns.iter().enumerate() {
-        let turn: f32 = turns[i..]
-            .iter()
-            .take_while(|(along, _)| along - start < BEND_SPAN)
-            .map(|(_, turn)| turn)
-            .sum();
-        if turn > BEND_TURN {
-            let room = (start - BEND_LEAD).max(0.0);
-            limit = limit.min((bend_speed * bend_speed + 2.0 * AUTOPILOT_BRAKING * room).sqrt());
-        }
-    }
-    limit
-}
-
-fn drive_step(
-    vehicle: &mut Vehicle,
-    at: &mut Transform,
-    terrain: &Terrain,
-    input: DriveInput,
-    dt: f32,
-    collides: impl Fn(&Transform) -> bool,
-) -> f32 {
-    let from = at.translation.xz();
-    let yaw = contact::heading(at.rotation);
-    let sample = |center, heading| contact::sample(center, heading, |p| terrain.mesh_height_at(p));
-    let contact = sample(from, yaw);
-    let grounded = vehicle.grounded && at.translation.y <= contact.height + CONTACT_SNAP;
-    if grounded {
-        apply_traction(
-            vehicle,
-            terrain,
-            from,
-            yaw * FORWARD,
-            contact.up(),
-            input,
-            dt,
-        );
-    }
-    let turn = if grounded {
-        vehicle.steer.tan() * vehicle.speed * dt / WHEELBASE
-    } else {
-        0.0
-    };
-    let pushing = vehicle.speed != 0.0 || vehicle.slide != Vec2::ZERO;
-    // The hull after a step turning it by `turn`, unless a bank too steep to
-    // grip, the map's edge, deep water or a solid stops it there.
-    let step = |turn: f32| {
-        let heading = Quat::from_rotation_y(turn) * yaw;
-        let delta = ((heading * FORWARD).xz() * vehicle.speed + vehicle.slide) * dt;
-        let to = from + delta;
-        let destination = sample(to, heading);
-        let climbs_bank =
-            grounded && destination.height - contact.height > MAX_GRIP_GRADE * delta.length();
-        if !pushing
-            || climbs_bank
-            || to.abs().max_element() > TERRAIN_HALF_SIZE - HALF_EXTENTS.length()
-            || !terrain.can_wade(from, to, FORD_DEPTH)
-        {
-            return None;
-        }
-        let mut next = *at;
-        next.translation.x = to.x;
-        next.translation.z = to.y;
-        let settled = settle(
-            &mut next,
-            at,
-            &destination,
-            vehicle.vertical_speed,
-            grounded,
-            turn,
-            dt,
-        );
-        (!collides(&next)).then_some((next, destination, settled, turn))
-    };
-    // A turning hull can swing a corner into a rock (or up a bank) it could
-    // still back or pull straight away from: then the step goes without the
-    // turn.
-    let stepped = step(turn).or_else(|| (turn != 0.0).then(|| step(0.0)).flatten());
-    let moved = stepped.is_some();
-    let (next, support, (vy, landed), turn) = stepped.unwrap_or_else(|| {
-        let mut next = *at;
-        let settled = settle(
-            &mut next,
-            at,
-            &contact,
-            vehicle.vertical_speed,
-            grounded,
-            0.0,
-            dt,
-        );
-        (next, contact, settled, 0.0)
-    });
-    if !moved && pushing {
-        vehicle.speed = 0.0;
-        vehicle.slide = Vec2::ZERO;
-    }
-    if grounded && landed {
-        let distance = if moved {
-            let forward = (next.rotation * FORWARD).xz();
-            (next.translation.xz() - from).dot(forward) / forward.length_squared()
-        } else if !input.brake {
-            vehicle.throttle * BLOCKED_WHEEL_SPEED * dt
-        } else {
-            0.0
-        };
-        vehicle.roll = (vehicle.roll + distance / WHEEL_RADIUS).rem_euclid(TAU);
-    }
-    vehicle.grounded = landed;
-    vehicle.vertical_speed = vy;
-    vehicle.suspension = if landed {
-        support.suspension()
-    } else {
-        [Vec3::ZERO; 4]
-    };
-    *at = next;
-    turn
-}
-
-fn apply_traction(
-    vehicle: &mut Vehicle,
-    terrain: &Terrain,
-    at: Vec2,
-    forward: Vec3,
-    up: Vec3,
-    input: DriveInput,
-    dt: f32,
-) {
-    apply_drive_controls(
-        vehicle,
-        input,
-        terrain.water_depth_at(at.x, at.y),
-        terrain.road_mask(at.x, at.y),
-        dt,
-    );
-
-    let downhill = up.xz();
-    if downhill.length() > MAX_GRIP_GRADE * up.y && downhill.dot(forward.xz()) * vehicle.speed < 0.0
-    {
-        vehicle.speed = 0.0;
-    }
-    // Resolve gravity and available tire friction along the ground plane.
-    vehicle.slide = (vehicle.slide + downhill * (GRAVITY * up.y * dt))
-        .move_towards(Vec2::ZERO, MAX_GRIP_GRADE * GRAVITY * up.y * up.y * dt)
-        .clamp_length_max(12.0);
-}
-
-fn apply_drive_controls(vehicle: &mut Vehicle, input: DriveInput, depth: f32, road: f32, dt: f32) {
-    let reversing = input.throttle * vehicle.speed < 0.0;
-    let pedal = if input.brake || reversing {
-        0.0
-    } else {
-        input.throttle
-    };
-    if pedal == 0.0 || pedal * vehicle.throttle < 0.0 {
-        vehicle.throttle = 0.0;
-    }
-    vehicle.throttle += (pedal - vehicle.throttle) * response(9.0, dt);
-
-    let water = depth.min(FORD_DEPTH);
-    // Drop to the original speed range in wadable water.
-    let wading = (water / 0.25).clamp(0.0, 1.0);
-    vehicle.road = road.clamp(0.0, 1.0);
-    let dry_speed = FORWARD_SPEED + (ROAD_FORWARD_SPEED - FORWARD_SPEED) * vehicle.road;
-    let top_speed = if pedal >= 0.0 {
-        dry_speed + (LOW_RANGE_SPEED - dry_speed) * wading
-    } else {
-        REVERSE_SPEED
-    };
-    let target = pedal * top_speed * (1.0 - 0.60 * water);
-    let acceleration = if input.brake {
-        18.0
-    } else if reversing {
-        8.0
-    } else if pedal == 0.0 || vehicle.speed.abs() > target.abs() {
-        3.5
-    } else {
-        DRIVE_ACCELERATION * vehicle.throttle.abs()
-    };
-    let error = target - vehicle.speed;
-    let step = if pedal != 0.0 && error.abs() >= 0.02 {
-        error * response(5.5, dt)
-    } else {
-        error
-    };
-    let limit = acceleration * dt;
-    vehicle.speed += step.clamp(-limit, limit);
-
-    let speed = vehicle.speed.abs();
-    let fast = (speed / LOW_RANGE_SPEED).min(1.0);
-    let maximum = if speed <= LOW_RANGE_SPEED {
-        MAX_STEER + (FAST_STEER - MAX_STEER) * fast
-    } else {
-        // Keep a full steering input from increasing the old maximum turn rate.
-        (FAST_STEER.tan() * LOW_RANGE_SPEED / speed).atan()
-    };
-    let target_steer = input.steering * maximum;
-    let steer_error = target_steer - vehicle.steer;
-    if steer_error.abs() < 0.002 {
-        vehicle.steer = target_steer;
-    } else {
-        vehicle.steer += steer_error * response(8.5 - fast * 2.5, dt);
-    }
-}
-
-fn settle(
-    next: &mut Transform,
-    from: &Transform,
-    support: &contact::Contact,
-    vy: f32,
-    grounded: bool,
-    turn: f32,
-    dt: f32,
-) -> (f32, bool) {
-    let prior_up = from.rotation * Vec3::Y;
-    let travel = next.translation.xz() - from.translation.xz();
-    let vy = if grounded {
-        -prior_up.xz().dot(travel) / (prior_up.y * dt)
-    } else {
-        vy
-    };
-    let (fall_y, vy) = freefall(from.translation.y, vy, dt);
-    if fall_y <= support.height + CONTACT_SNAP {
-        next.translation.y = support.height;
-        if travel != Vec2::ZERO || from.rotation.dot(support.rotation).abs() < 0.9999999 {
-            next.rotation = support.rotation;
-        }
-        (0.0, true)
-    } else {
-        next.translation.y = fall_y;
-        next.rotation = Quat::from_rotation_y(turn) * from.rotation;
-        (vy, false)
-    }
+    ))
 }
 
 fn axis(actions: &Actions<GameAction>, positive: GameAction, negative: GameAction) -> f32 {
@@ -1117,32 +723,22 @@ pub(crate) fn blocked<'a>(
 fn hull_blocked<'a>(
     at: &Transform,
     half_extents: Vec2,
-    (step, height): (f32, f32),
+    hull: (f32, f32),
     colliders: impl Iterator<Item = (&'a Collider, &'a GlobalTransform)>,
 ) -> bool {
-    let heading = contact::heading(at.rotation);
-    let world_to_vehicle = heading.inverse();
-    let up = at.rotation * Vec3::Y;
-    colliders.into_iter().any(|(collider, transform)| {
+    let posts = colliders.flat_map(|(collider, transform)| {
         let (scale, _, _) = transform.to_scale_rotation_translation();
-        collider.0.iter().any(|pillar| {
+        collider.0.iter().map(move |pillar| {
             let center = transform.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
-            let local = (world_to_vehicle * (center - at.translation)).xz();
-            if (local.abs() - half_extents)
-                .max(Vec2::ZERO)
-                .length_squared()
-                >= (pillar.radius * scale.x).powi(2)
-            {
-                return false;
+            PosedPillar {
+                center,
+                radius: pillar.radius * scale.x,
+                bottom: center.y + pillar.bottom * scale.y,
+                top: center.y + pillar.top * scale.y,
             }
-            let p = local.clamp(-half_extents, half_extents);
-            let offset = heading * Vec3::new(p.x, 0.0, p.y);
-            let base = at.translation.y - up.dot(offset) / up.y;
-            let top = center.y + pillar.top * scale.y;
-            let bottom = center.y + pillar.bottom * scale.y;
-            top > base + step && bottom < base + height
         })
-    })
+    });
+    gt_drive::hull_blocked(at, half_extents, hull, posts)
 }
 
 /// The suspension slot of a wheel pivot in the car's model, front wheels first.
@@ -1156,22 +752,13 @@ fn wheel_slot(name: &Name) -> Option<usize> {
     }
 }
 
-/// Springs a wheel pivot from its rest position, rolls it, and steers it if
-/// it is a front wheel.
-fn pose_wheel(transform: &mut Transform, slot: usize, rest: Vec3, gear: (f32, f32, [Vec3; 4])) {
-    let (steer, roll, suspension) = gear;
-    let steer = if slot < 2 { steer } else { 0.0 };
-    transform.translation = rest + suspension[slot];
-    transform.rotation = Quat::from_rotation_y(steer) * Quat::from_rotation_x(roll);
-}
-
 pub(super) fn pose_wheels(vehicles: Query<&Vehicle>, mut wheels: Query<(&Wheel, &mut Transform)>) {
     for (wheel, mut transform) in &mut wheels {
         let Ok(vehicle) = vehicles.get(wheel.vehicle) else {
             continue;
         };
         let gear = (vehicle.steer, vehicle.roll, vehicle.suspension);
-        pose_wheel(&mut transform, wheel.slot, wheel.rest, gear);
+        gt_drive::pose_wheel(&mut transform, wheel.slot, wheel.rest, gear);
     }
 }
 
@@ -1183,202 +770,6 @@ mod tests {
 
     use super::*;
     use crate::world::{BASE, SWAMP};
-
-    #[test]
-    fn road_boost_preserves_steering_ford_limits_and_reverse_speed() {
-        let forward = DriveInput {
-            throttle: 1.0,
-            steering: 1.0,
-            brake: false,
-        };
-        let mut dry = Vehicle::default();
-        let mut road = Vehicle::default();
-        let mut ford = Vehicle::default();
-        for _ in 0..250 {
-            apply_drive_controls(&mut dry, forward, 0.0, 0.0, 0.02);
-            apply_drive_controls(&mut road, forward, 0.0, 1.0, 0.02);
-            apply_drive_controls(&mut ford, forward, 0.32, 1.0, 0.02);
-        }
-        assert!((15.9..=16.0).contains(&dry.speed));
-        assert!((23.9..=24.0).contains(&road.speed));
-        assert!((8.0..8.2).contains(&ford.speed));
-        assert!((0.99..=1.0).contains(&road.engine_load()));
-        let turn_rate = road.steer.tan() * road.speed / WHEELBASE;
-        assert!((0.85..1.0).contains(&turn_rate));
-
-        let mut reverse = Vehicle::default();
-        for _ in 0..150 {
-            apply_drive_controls(
-                &mut reverse,
-                DriveInput {
-                    throttle: -1.0,
-                    ..forward
-                },
-                0.0,
-                1.0,
-                0.02,
-            );
-        }
-        assert!((-4.0..-3.95).contains(&reverse.speed));
-    }
-
-    #[test]
-    fn live_terrain_road_mask_selects_the_faster_forward_speed() {
-        let terrain = Terrain::new();
-        let off_road = Vec2::new(BASE.0, BASE.1);
-        // On the drive north from the yard gate.
-        let road = Vec2::new(BASE.0 - 1.0, BASE.1 + 120.0);
-        assert!(terrain.road_mask(off_road.x, off_road.y) < 0.05);
-        assert!(terrain.road_mask(road.x, road.y) > 0.99);
-
-        let input = DriveInput {
-            throttle: 1.0,
-            steering: 0.0,
-            brake: false,
-        };
-        let mut dirt = Vehicle::default();
-        let mut paved = Vehicle::default();
-        for _ in 0..250 {
-            apply_traction(&mut dirt, &terrain, off_road, Vec3::Z, Vec3::Y, input, 0.02);
-            apply_traction(&mut paved, &terrain, road, Vec3::Z, Vec3::Y, input, 0.02);
-        }
-        assert!((15.9..=16.0).contains(&dirt.speed));
-        assert!((23.9..=24.0).contains(&paved.speed));
-    }
-
-    #[test]
-    fn throttle_eases_in_and_fast_steering_stays_gentle() {
-        let terrain = Terrain::new();
-        let origin = Vec2::new(BASE.0, BASE.1);
-        let support = contact::sample(origin, Quat::IDENTITY, |at| terrain.mesh_height_at(at));
-        let mut at =
-            Transform::from_xyz(origin.x, support.height, origin.y).with_rotation(support.rotation);
-        let mut vehicle = Vehicle::default();
-        let input = DriveInput {
-            throttle: 1.0,
-            steering: 0.0,
-            brake: false,
-        };
-        drive_step(&mut vehicle, &mut at, &terrain, input, 0.02, |_| false);
-        assert!(
-            (0.005..0.08).contains(&vehicle.speed),
-            "abrupt launch: {}",
-            vehicle.speed
-        );
-        for _ in 0..105 {
-            drive_step(&mut vehicle, &mut at, &terrain, input, 0.02, |_| false);
-        }
-
-        assert!(vehicle.speed > 9.0, "throttle never built up");
-        let turn = DriveInput {
-            steering: 1.0,
-            ..input
-        };
-        drive_step(&mut vehicle, &mut at, &terrain, turn, 0.02, |_| false);
-        assert!(vehicle.steer > 0.0 && vehicle.steer < 0.046);
-        for _ in 0..20 {
-            drive_step(&mut vehicle, &mut at, &terrain, turn, 0.02, |_| false);
-        }
-        assert!(
-            (0.17..0.32).contains(&vehicle.steer),
-            "steering at speed: {}",
-            vehicle.steer
-        );
-        let steer = vehicle.steer;
-        drive_step(&mut vehicle, &mut at, &terrain, input, 0.02, |_| false);
-        assert!((0.7 * steer..steer).contains(&vehicle.steer));
-
-        let mut parked = Vehicle::default();
-        let turn_in_place = DriveInput {
-            throttle: 0.0,
-            ..turn
-        };
-        for _ in 0..25 {
-            apply_drive_controls(&mut parked, turn_in_place, 0.0, 0.0, 0.02);
-        }
-        assert!(parked.steer > 0.44, "lost low-speed steering lock");
-    }
-
-    #[test]
-    fn switching_direction_stops_before_reversing_and_the_brake_takes_priority() {
-        let mut vehicle = Vehicle {
-            speed: 5.0,
-            throttle: 1.0,
-            ..default()
-        };
-        let reverse = DriveInput {
-            throttle: -1.0,
-            steering: 0.0,
-            brake: false,
-        };
-        apply_drive_controls(&mut vehicle, reverse, 0.0, 0.0, 0.02);
-        assert!(vehicle.speed > 4.7);
-        let mut stopped = false;
-        for _ in 0..54 {
-            apply_drive_controls(&mut vehicle, reverse, 0.0, 0.0, 0.02);
-            stopped |= vehicle.speed == 0.0;
-        }
-        assert!(stopped && vehicle.speed < -1.0);
-        let pre_brake = vehicle.speed;
-        let brake = DriveInput {
-            brake: true,
-            ..reverse
-        };
-        apply_drive_controls(&mut vehicle, brake, 0.0, 0.0, 0.02);
-        assert!(vehicle.speed - pre_brake >= 0.35);
-        for _ in 0..20 {
-            apply_drive_controls(&mut vehicle, brake, 0.0, 0.0, 0.02);
-        }
-        assert_eq!(vehicle.speed, 0.0);
-    }
-
-    #[test]
-    fn throttle_spins_blocked_wheels_in_either_direction_but_braking_stops_them() {
-        let terrain = Terrain::new();
-        let origin = Vec2::new(BASE.0, BASE.1);
-        let support = contact::sample(origin, Quat::IDENTITY, |at| terrain.mesh_height_at(at));
-        let rest =
-            Transform::from_xyz(origin.x, support.height, origin.y).with_rotation(support.rotation);
-        for throttle in [-1.0, 1.0] {
-            let mut at = rest;
-            let mut vehicle = Vehicle::default();
-            for _ in 0..10 {
-                let before = vehicle.roll;
-                drive_step(
-                    &mut vehicle,
-                    &mut at,
-                    &terrain,
-                    DriveInput {
-                        throttle,
-                        steering: 0.0,
-                        brake: false,
-                    },
-                    0.02,
-                    |_| true,
-                );
-                let spin = (vehicle.roll - before + PI).rem_euclid(TAU) - PI;
-                assert!(spin * throttle > 0.005);
-                assert_eq!(at.translation, rest.translation);
-                assert_eq!(vehicle.speed, 0.0);
-            }
-            let before = vehicle.roll;
-            for brake in [true, false] {
-                drive_step(
-                    &mut vehicle,
-                    &mut at,
-                    &terrain,
-                    DriveInput {
-                        throttle: if brake { throttle } else { 0.0 },
-                        steering: 0.0,
-                        brake,
-                    },
-                    0.02,
-                    |_| true,
-                );
-                assert_eq!(vehicle.roll, before);
-            }
-        }
-    }
 
     #[test]
     fn enters_drives_and_exits_with_one_press_each() {
@@ -1503,7 +894,7 @@ mod tests {
             .get::<Transform>(player)
             .expect("player")
             .translation;
-        assert!(Seat::CAR.distance(&driven, feet) >= STANDING.radius);
+        assert!(CAR_SEAT.distance(&driven, feet) >= STANDING.radius);
         assert_eq!(app.world().get::<Transform>(vehicle), Some(&driven));
     }
 
@@ -1558,7 +949,9 @@ mod tests {
         // The north face of the mountain south of the pass.
         let from = Vec2::new(-800.0, -290.0);
         let yaw = Quat::from_rotation_y(PI);
-        let support = contact::sample(from, yaw, |at| terrain.mesh_height_at(at));
+        let support = gt_drive::sample(&CAR_BUILD.chassis, from, yaw, |at| {
+            terrain.mesh_height_at(at)
+        });
         assert!(support.up().z > MAX_GRIP_GRADE * support.up().y);
         for brake in [false, true] {
             let mut at =
@@ -1569,9 +962,11 @@ mod tests {
                 steering: 0.0,
                 brake,
             };
-            for _ in 0..50 {
-                drive_step(&mut vehicle, &mut at, &terrain, input, 0.02, |_| false);
-            }
+            with_car_ground(&terrain, |ground| {
+                for _ in 0..50 {
+                    vehicle.step(&CAR_BUILD, ground, &mut at, input, 0.02, |_| false);
+                }
+            });
             assert!(
                 at.translation.z > from.y + 0.7,
                 "car clung to the wall at {at:?}"
@@ -1916,38 +1311,27 @@ mod tests {
         );
     }
 
-    #[test]
-    fn vehicle_stops_at_obstacles_but_clears_their_high_and_low_edges() {
-        const SHAPE: &[Pillar] = &[Pillar {
-            top: 1.0,
-            ..Pillar::centered(0.35, 0.0)
-        }];
-        let obstacle = Collider(SHAPE);
-        let at = Transform::default().with_rotation(Quat::from_rotation_y(0.5));
-        let forward = at.rotation * FORWARD;
-        let placed = |y, z| GlobalTransform::from_translation(forward * z + Vec3::Y * y);
-        assert!(blocked(
-            &at,
-            [(&obstacle, &placed(0.0, HALF_EXTENTS.y + 0.2))].into_iter()
-        ));
-        for (height, distance) in [(-0.7, 0.0), (HULL_HEIGHT + 0.1, 0.0), (0.0, 3.2)] {
-            assert!(!blocked(
-                &at,
-                [(&obstacle, &placed(height, distance))].into_iter()
-            ));
-        }
-    }
+    /// `gt_drive`'s easy step: a door spot within it of the hull is stepped onto.
+    const EASY_STEP: f32 = 1.2;
 
-    #[test]
-    fn a_blocked_driver_side_exits_on_the_other_side() {
-        let terrain = Terrain::new();
-        let y = terrain.height_at(BASE.0, BASE.1);
-        let at = Transform::from_xyz(BASE.0, y, BASE.1);
-        let exit = exit_position(&at, HALF_EXTENTS, &terrain, None, |point| {
-            point.x < at.translation.x
-        });
-        assert!(exit.is_some_and(|point| point.x < at.translation.x - HALF_EXTENTS.x));
-        assert!(exit_position(&at, HALF_EXTENTS, &terrain, None, |_| false).is_none());
+    /// Where the stalker steps out of the car on the real terrain.
+    fn exit_position(
+        at: &Transform,
+        terrain: &Terrain,
+        roof: Option<Vec3>,
+        clear: impl Fn(Vec3) -> bool,
+    ) -> Option<Vec3> {
+        with_car_ground(terrain, |ground| {
+            gt_drive::exit_position(
+                at,
+                HALF_EXTENTS,
+                ground,
+                super::super::EDGE_MARGIN,
+                STANDING.radius,
+                roof,
+                clear,
+            )
+        })
     }
 
     #[test]
@@ -1957,12 +1341,12 @@ mod tests {
         let terrain = Terrain::new();
         let at = Transform::from_xyz(-1183.8304, -51.47224, 78.002075)
             .with_rotation(Quat::from_rotation_y(-3.0035748));
-        let exit = exit_position(&at, HALF_EXTENTS, &terrain, None, |_| true)
-            .expect("the stalker gets out somewhere");
+        let exit =
+            exit_position(&at, &terrain, None, |_| true).expect("the stalker gets out somewhere");
         assert!(exit.xz().distance(at.translation.xz()) <= 8.0, "{exit:?}");
         assert_eq!(exit.y, terrain.mesh_height_at(exit.xz()));
         assert!(
-            exit_position(&at, HALF_EXTENTS, &terrain, None, |_| false).is_none(),
+            exit_position(&at, &terrain, None, |_| false).is_none(),
             "never into a solid"
         );
     }
@@ -1976,25 +1360,12 @@ mod tests {
             .with_rotation(Quat::from_rotation_y(-3.0035748))
             .with_scale(Vec3::splat(MODEL_SCALE));
         let roof = roof_spot(&at, &Collider(COLLISION));
-        let exit = exit_position(&at, HALF_EXTENTS, &terrain, roof, |_| true)
-            .expect("the stalker gets out");
+        let exit = exit_position(&at, &terrain, roof, |_| true).expect("the stalker gets out");
         assert!(
             exit.y > at.translation.y + EASY_STEP,
             "onto the roof: {exit:?}"
         );
-        assert!(Seat::CAR.can_enter(&grounded_idle(), &at, exit));
-    }
-
-    #[test]
-    fn a_stalker_on_the_roof_can_get_in() {
-        let at = Transform::from_xyz(3.0, 1.0, -2.0).with_rotation(Quat::from_rotation_y(0.7));
-        let roof = at.translation + Vec3::Y * HULL_HEIGHT;
-        assert!(Seat::CAR.distance(&at, roof) <= ENTRY_REACH);
-        assert_eq!(
-            Seat::CAR.distance(&at, roof + Vec3::Y * 1.0),
-            f32::INFINITY,
-            "not from a ledge well above the roof"
-        );
+        assert!(CAR_SEAT.can_enter(grounded_idle().grounded, &at, exit));
     }
 
     fn press(app: &mut App, key: KeyCode) {
