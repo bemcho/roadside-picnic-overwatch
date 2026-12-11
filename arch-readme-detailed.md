@@ -2932,7 +2932,8 @@ flowchart LR
   Each is a `Pedestrian` (the town's facts: its `Layout` of route, crossings and
   door, its pace, seed and pauses) with a `WalkRoute` (`WhenBlocked::WaitOn`), an
   `Npc` (`ignores` the pedestrian tag, `way_height` 3 m, `stop_gap` 0.7 m so the
-  stop stays 1.2 m from a centre) and a `Body`. The crate waits for what stands
+  stop stays 1.2 m from a centre, `stuck_s: f32::MAX` so intermittent blockage
+  never ends the route) and a `Body`. The crate waits for what stands
   in the corridor ahead (a person beside the sidewalk no longer stops them).
   `mirror_bodies` gives every `Describe` and the stalker a `Body`;
   `hold_at_kerbs` holds a walker at the ring street's kerb while a vehicle is

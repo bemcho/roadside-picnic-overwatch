@@ -1568,7 +1568,10 @@ the stalker stands still.
   `gt_npc`'s `WalkRoute`: they wait for what stands in a corridor ahead (the
   stalker or anything described, 1.6 m ahead of a person, as before; a person
   beside the sidewalk no longer stops them), never for each other, nor for what
-  flies 3 m above or below. They hold
+  flies 3 m above or below. Entities with a `Body` already (such as guards)
+  bypass the `Describe` mirror: the head-on stopping distance for a guard is
+  1.37 m rather than 1.7 m, and oncoming NPCs may pass on the right instead of waiting.
+  Routes wait indefinitely, even through intermittent blockages. They hold
   at the ring street's kerb (`WalkRoute::hold`) until no vehicle (anything described wider
   than 1.5 m, on the ground) is within 90 m. Routes and start points are
   fixed tables; meshes fade out 150 m beyond the strategy reach, like the
@@ -3718,7 +3721,10 @@ the stalker stands still.
   `until_evening`), and the epilogue runs as a cut scene: decontamination and
   the bonus on cards, then the evening inside the Borscht (below). The crew are the townsfolk's rigged
   scientist and factory-worker models (1.84×, idle and walk clips) with
-  tooltips and no collider. The full empty is `ARTIFACT_PREVIEWS[11]`, true to
+  tooltips and no collider. Kirill's stand-off reads Red's previous-frame
+  position (one frame of lag); the golden crew trace measured 0.140 m within
+  its 0.15 m tolerance, not an equivalence bound for close crossings.
+  The full empty is `ARTIFACT_PREVIEWS[11]`, true to
   the novel at scale 1 (its discs 46 cm apart); the canisters are a Tripo
   model (`assets::CANISTERS`, task `canisters-f6e031e0`) at 1.6×. The HUD
   panel (`story/hud.rs`) shows the chapter's title, the objective and, for
@@ -3787,9 +3793,9 @@ the stalker stands still.
   (`Shot::inside`) put `world::Indoors` on the camera: only layer 3 (the
   sun, the moon and the town stay out, as Bevy keeps a view's lights to its
   layers), EV 5, no terrain clamp, the `ViewFocus` left outdoors so Harmont
-  keeps streaming, and the fogs kept on but cleared (`light_the_sky`
-  (through `SkyCamera`, which `indoors.rs` takes off and gives back),
-  `feed_ground_fog` (the cleared `GroundFog` keeps its `SkyCamera` off) and `update_distance_fog` skip an `Indoors` camera; a
+  keeps streaming, and the fogs kept on but cleared (`feed_ground_fog` and
+  `update_distance_fog` skip an `Indoors` camera; `indoors.rs` independently
+  takes off `SkyCamera` so `light_the_sky` skips it, and gives it back on exit; a
   view that lost its `DistanceFog` mid-scene failed pipeline validation).
   The eight people (`models/borscht/medium/*.glb`, Tripo models rigged by
   `tools/rig_stalker.py --a-pose --tavern --drape`, 1.62-2.00 m at 1.84×;

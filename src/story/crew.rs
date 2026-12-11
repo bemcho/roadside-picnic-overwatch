@@ -259,31 +259,18 @@ pub(super) fn animate_crew(
     }
 }
 
-/// Where Kirill heads on foot in the Garage stages, given Red and the empty.
-/// `gt_npc` walks it: the Lifting route as a `WalkRoute`; the Garage's and the
-/// Carry's point is the one a `StandOff` keeps from Red.
-fn kirill_goal(stage: Stage, kirill: Vec2, red: Vec2, entered: bool) -> Option<Vec<Vec2>> {
+/// Kirill's Lifting route: round the empty to its far side, stepping back by
+/// the canisters into the threads strung above them, which tear without a sound.
+fn lifting_path(kirill: Vec2, red: Vec2) -> [Vec2; 3] {
     let empty = garage::full_empty().xz();
-    match stage {
-        // Step for step, a couple of paces behind.
-        Stage::Garage => Some(vec![red + (kirill - red).normalize_or(Vec2::X) * FOLLOW]),
-        // Round to the empty's far side, stepping back by the canisters,
-        // into the threads strung above them, which tear without a sound.
-        Stage::Lifting if entered => {
-            let canisters = garage::canisters().xz();
-            let out = (empty - canisters).normalize_or(Vec2::X);
-            // Past the empty on his own side of it, never through it.
-            let side = out.perp() * (kirill - empty).dot(out.perp()).signum();
-            let round = empty + side * ROUND_EMPTY;
-            let web = canisters + out * scene::CANISTER_REACH;
-            let across = empty + (empty - red).normalize_or(Vec2::X) * 0.9;
-            Some(vec![round, web, across])
-        }
-        Stage::Carry => Some(vec![
-            red + (kirill - red).normalize_or(Vec2::X) * CARRY_SPAN,
-        ]),
-        _ => None,
-    }
+    let canisters = garage::canisters().xz();
+    let out = (empty - canisters).normalize_or(Vec2::X);
+    // Past the empty on his own side of it, never through it.
+    let side = out.perp() * (kirill - empty).dot(out.perp()).signum();
+    let round = empty + side * ROUND_EMPTY;
+    let web = canisters + out * scene::CANISTER_REACH;
+    let across = empty + (empty - red).normalize_or(Vec2::X) * 0.9;
+    [round, web, across]
 }
 
 /// A crew member still on their feet: a dying one is left to the death motion.
@@ -345,11 +332,10 @@ fn move_systems() -> ScheduleConfigs<ScheduleSystem> {
 }
 
 /// Notes who rides the galosh's deck before the walk and the anomalies' judge
-/// read it: the stage decides the seats, and `steer_crew` sends a crew member
-/// off in the same frame that stage lets them walk, so the marker cannot wait
-/// for `seat_crew`'s PostUpdate pose. The same-frame remark holds for a
-/// companion who sits down as the stage turns: they are spared from that
-/// frame, not the next.
+/// read it: the stage decides the seats this frame, even though
+/// `steer_crew` takes up the new stage's walk next frame. The marker cannot
+/// wait for `seat_crew`'s PostUpdate pose: a companion who sits down as the
+/// stage turns is spared from that frame, not the next.
 pub(crate) fn note_crew_seats(
     mut commands: Commands,
     chapter: Res<Chapter>,
@@ -371,10 +357,11 @@ pub(crate) fn note_crew_seats(
     }
 }
 
-/// Gives Kirill the walk of the stage he has just entered: a `StandOff` from
+/// Gives Kirill the walk of the stage entered last frame: a `StandOff` from
 /// Red (a couple of paces behind him on foot, the carrying span with the empty
 /// between them), a route round the full empty, or none. A stage with nowhere
-/// to walk (aboard, or after a restart) stands him still.
+/// to walk (aboard, or after a restart) stands him still. The stand-off reads
+/// Red's previous-frame position: `NpcSystems` run before `PlayerMotion`.
 pub(crate) fn steer_crew(
     mut commands: Commands,
     chapter: Res<Chapter>,
@@ -408,8 +395,8 @@ pub(crate) fn steer_crew(
         }
         Stage::Lifting => {
             let at = pose.translation.xz();
-            let path = kirill_goal(chapter.stage, at, red_at.translation.xz(), true);
-            if let Some(route) = path.and_then(|path| round_the_empty(&path)) {
+            let path = lifting_path(at, red_at.translation.xz());
+            if let Some(route) = round_the_empty(&path) {
                 walker.arrived = false;
                 crew.insert(WalkRoute::new(route));
             }
@@ -814,12 +801,7 @@ mod tests {
     fn kirill_comes_round_the_empty_by_way_of_the_cobweb() {
         let empty = garage::full_empty().xz();
         let red = empty + Vec2::new(1.5, 0.0);
-        let Some(path) = kirill_goal(Stage::Lifting, red + Vec2::Y * 2.0, red, true) else {
-            panic!("a way round");
-        };
-        let [round, web, across] = path[..] else {
-            panic!("round, by the cobweb and across: {path:?}");
-        };
+        let [round, web, across] = lifting_path(red + Vec2::Y * 2.0, red);
         assert!(
             (round.distance(empty) - ROUND_EMPTY).abs() < 1e-3,
             "round it"
@@ -834,17 +816,6 @@ mod tests {
             across.distance(red) > empty.distance(red),
             "across from Red"
         );
-        // Once on his way, he keeps to it.
-        assert!(kirill_goal(Stage::Lifting, path[0], red, false).is_none());
-    }
-
-    #[test]
-    fn on_foot_kirill_keeps_a_couple_of_paces_behind_red() {
-        let red = Vec2::new(10.0, 0.0);
-        let Some(path) = kirill_goal(Stage::Garage, Vec2::ZERO, red, false) else {
-            panic!("following");
-        };
-        assert!((path[0].distance(red) - FOLLOW).abs() < 1e-4);
     }
 
     #[test]
@@ -859,11 +830,8 @@ mod tests {
             let angle = i as f32 / 16.0 * std::f32::consts::TAU;
             let red = empty + Vec2::from_angle(angle) * 1.5;
             let kirill = red + Vec2::from_angle(angle + 0.8) * FOLLOW;
-            let Some(path) = kirill_goal(Stage::Lifting, kirill, red, true) else {
-                panic!("a way round");
-            };
             let mut from = kirill;
-            for to in path {
+            for to in lifting_path(kirill, red) {
                 let near = pit - from;
                 let along = (to - from).normalize_or_zero();
                 let t = near.dot(along).clamp(0.0, from.distance(to));

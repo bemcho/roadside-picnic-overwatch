@@ -803,7 +803,8 @@ gap and the open map's gate); `gt_camera` owns the orbit
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
 writes); `gt_npc` steers the guards' beats, Arthur's trail, the townsfolk's routes
 (`world/townsfolk.rs`: their `Npc` ignores each other and what is 3 m above or below
-them, a `Body` mirror of every `Describe` and the stalker, a kerb `hold`, the pauses
+them, routes wait indefinitely even through intermittent blockage, a `Body` mirror
+of every `Describe` and the stalker, a kerb `hold`, the pauses
 and the Institute door rolled on `PointReached`) and Kirill (`story/crew.rs`: a
 `StandOff` from Red in the Garage and Carry stages, a `WalkRoute` round the empty in
 Lifting); Roadside keeps the motors, gaits and orders; `gt_map` owns the M map's
