@@ -20,6 +20,9 @@ gt_camera = { git = "https://github.com/bemcho/rust-game-template", rev = "b9a7e
 # (rust-game-template); Roadside keeps its colliders' content, weights,
 # streaming, and the motors but the stalker's (the crate's walker).
 gt_collision = { git = "https://github.com/bemcho/rust-game-template", rev = "b9a7eab4b9865bb4e98d1c6068cb0b219b8af3df" }
+# A wheeled body: the car's rules, the four-tyre ground fit, the autopilot, the hull test
+# and the seat (rust-game-template); Roadside keeps its vehicles, numbers and keys.
+gt_drive = { git = "https://github.com/bemcho/rust-game-template", rev = "b9a7eab4b9865bb4e98d1c6068cb0b219b8af3df" }
 # Cut scenes: the reel, its marks and the letterbox (rust-game-template);
 # Roadside keeps its shots, input, drain, interiors and death.
 gt_cutscene = { git = "https://github.com/bemcho/rust-game-template", rev = "b9a7eab4b9865bb4e98d1c6068cb0b219b8af3df" }
