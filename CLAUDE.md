@@ -765,6 +765,8 @@ Zone mist and the shroud in its own fragment (`shaders/ground_fog.wesl`, which i
 crate's `FogOverlay`, the game's four lanes are the uniform's `extra`), `feed_zone_fog` (`ViewGround` and the mist's lanes), `in_ground_fog`, the
 distance fog and the vertex entry of the plants; `world/ground_fog/trace.rs` and the fog rows of `tests/terrain_shader.rs`
 (`fog_trace.csv`, `fog_shader_trace.csv`) are the golden traces.
+The Update order for the two ground fog feeds is `OrbitCameraPlace` → `ViewPlacement` (where `place_ears`
+must belong) → `feed_zone_fog` → `AtmosSystems::Fog`; both feeds still run only while Running, after the sky.
 `gt_surface` owns the procedural surfaces' bake (noise, patterns, the seven stock sets, the `.npy` files), the WESL library
 (`gt_surface::plugin::{noise,filter,layers,wet}`), `SurfaceDetail` and its `SurfaceKey`, and the wetness input
 `SurfaceWater` with `water_stale`; Roadside keeps its materials and shaders, the maps and their encoder, the tier
